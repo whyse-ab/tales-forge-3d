@@ -57,7 +57,8 @@ fn mug(mut out: Vec<f32>, x: f32, y: f32, z: f32) {
     inn.mesh.tube(mut out, inn.mesh.v3(x, y, z), 0.07, 0.08, 0.16, 8, shade(inn.mesh.SMOKE, 0.8))
 }
 
-pub fn build() -> Vec<f32> {
+// The seed is available for later asset variations. Today every seed builds the same inn.
+pub fn build(_seed: u32) -> Vec<f32> {
     let out: Vec<f32> = []
     let w = rules.place.WIDTH
     let d = rules.place.DEPTH
