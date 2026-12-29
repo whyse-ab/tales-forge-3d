@@ -4,7 +4,7 @@
 
 ## Decision
 
-The 3D Valley Inn spike lives in its own private repo, `whyse-ab/valley-inn-3d`, not inside `whyse-ab/ex-tales-forge`.
+The 3D Valley Inn spike lives in its own private repo, `whyse-ab/tales-forge-3d`, not inside `whyse-ab/ex-tales-forge`.
 
 ## Why
 

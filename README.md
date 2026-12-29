@@ -6,11 +6,11 @@ The Valley Inn from [Tales Forge](https://github.com/whyse-ab/ex-tales-forge), a
 
 ## Play
 
-Play the spike at [The Valley Inn on GitHub Pages](https://whyse-ab.github.io/valley-inn-3d/).
+Play the spike at [The Valley Inn on GitHub Pages](https://whyse-ab.github.io/tales-forge-3d/).
 
 ## Status
 
-Spike. The first step is to find out whether our look and our characters work in Blood, in the browser only. See the [open issues](https://github.com/whyse-ab/valley-inn-3d/issues) and [decision 0002](docs/decisions/0002-blood-spike-go-or-no-go.md).
+Spike. The first step is to find out whether our look and our characters work in Blood, in the browser only. See the [open issues](https://github.com/whyse-ab/tales-forge-3d/issues) and [decision 0002](docs/decisions/0002-blood-spike-go-or-no-go.md).
 
 ## Build
 
