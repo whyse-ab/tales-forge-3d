@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 jobs:
@@ -47,3 +48,31 @@ jobs:
           path: web
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang and wasm-ld
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+      - name: Install Blood 0.0.21
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh --version 0.0.21
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Build and test
+        run: ./build.sh
+      - name: Pack the web client
+        run: tar -czf tales-forge-3d-web.tar.gz -C web .
+      - name: Upload to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" tales-forge-3d-web.tar.gz --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" tales-forge-3d-web.tar.gz --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          fi

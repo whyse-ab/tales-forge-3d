@@ -291,4 +291,51 @@ pub fn inn_z(h: u64) -> f32 {
     z
 }
 
+@export("inn_near_brenna")
+pub fn inn_near_brenna(h: u64) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let near = if rules.place.near_brenna(g.player) { 1 } else { 0 }
+    std.hot.box_put<Game>(h, move g)
+    near
+}
+
+@export("inn_set_live")
+pub fn inn_set_live(h: u64, live: u32) {
+    let g = std.hot.box_take<Game>(h)
+    g.talk = rules.talk.set_live(g.talk, live != 0)
+    std.hot.box_put<Game>(h, move g)
+}
+
+@export("inn_talk_start")
+pub fn inn_talk_start(h: u64) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let before = g.talk.phase
+    g.talk.near = rules.place.near_brenna(g.player)
+    g.talk = rules.talk.start_live(g.talk)
+    let started = if !(before is .Waiting) && g.talk.phase is .Waiting { 1 } else { 0 }
+    std.hot.box_put<Game>(h, move g)
+    started
+}
+
+@export("inn_talk_reply")
+pub fn inn_talk_reply(h: u64) -> u32 {
+    finish_talk(h, false)
+}
+
+@export("inn_talk_fail")
+pub fn inn_talk_fail(h: u64) -> u32 {
+    finish_talk(h, true)
+}
+
+// Returns 1 when the reply goes to the scroll.
+fn finish_talk(h: u64, fallback: bool) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let waiting = g.talk.phase is .Waiting
+    g.talk.near = rules.place.near_brenna(g.player)
+    g.talk = if fallback { rules.talk.receive_fallback(g.talk) } else { rules.talk.receive_reply(g.talk) }
+    let shown = if waiting && g.talk.phase is .Showing { 1 } else { 0 }
+    std.hot.box_put<Game>(h, move g)
+    shown
+}
+
 pub fn main() -> u8 { 0 }

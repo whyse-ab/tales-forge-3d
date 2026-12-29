@@ -19,11 +19,50 @@
   #hint { position: fixed; top: 10px; left: 12px; right: 70px; color: #dce3ea; opacity: .75; font-size: 14px; pointer-events: none; }
   #fps { position: fixed; top: 10px; right: 12px; color: #dce3ea; opacity: .75; font: 13px sans-serif; pointer-events: none; }
   #error { position: fixed; inset: 0; display: none; place-items: center; color: #efe4c9; padding: 24px; text-align: center; }
+  [hidden] { display: none !important; }
+  body.chatting #scroll { bottom: calc(6vh + 60px); }
+  #scroll span { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #scroll-note { display: block; margin-top: 8px; font: 13px sans-serif; }
+  #chat {
+    position: fixed; left: 50%; bottom: 6vh; transform: translateX(-50%);
+    width: min(86vw, 420px); box-sizing: border-box; display: flex; gap: 6px; padding: 6px;
+    background: #efe4c9; border: 2px solid #82572d; border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.35);
+  }
+  #chat input { flex: 1; min-width: 0; }
+  #chat input, #access input, button {
+    font: 16px Georgia, "Times New Roman", serif; color: #2a2016;
+    background: #f7efdc; border: 1px solid #82572d; border-radius: 4px; padding: 7px 9px;
+  }
+  button { background: #e4d3ad; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  #access { position: fixed; right: 12px; top: 36px; color: #dce3ea; font-size: 14px; text-align: right; text-shadow: 0 1px 2px #1b2030; }
+  #access summary { cursor: pointer; opacity: .8; list-style: none; }
+  #access-panel { text-shadow: none; margin-top: 6px; padding: 12px; background: #efe4c9; color: #2a2016; border: 1px solid #82572d; border-radius: 6px; text-align: left; }
+  #access-panel a { color: #8e2a22; }
+  #reviewer { display: flex; gap: 6px; margin-top: 10px; }
+  #reviewer input { width: 150px; min-width: 0; }
+  #reviewer-note { max-width: 240px; margin: 6px 0 0; }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
-<div id="scroll"><b>Brenna Holt</b><span>Welcome to the Valley Inn. Sit by the fire, and I will bring you something warm.</span></div>
+<div id="scroll"><b>Brenna Holt</b><span>Welcome to the Valley Inn. Sit by the fire, and I will bring you something warm.</span><small id="scroll-note" hidden></small></div>
+<form id="chat" hidden>
+  <input id="chat-words" type="text" maxlength="500" autocomplete="off" enterkeyhint="send" placeholder="Say something to Brenna" aria-label="Say something to Brenna">
+  <button id="chat-send" type="submit">Send</button>
+</form>
+<details id="access" hidden>
+  <summary>Talk to Brenna live</summary>
+  <div id="access-panel">
+    <a href="/sign-in">Sign in</a>
+    <form id="reviewer">
+      <input id="reviewer-code" type="password" autocomplete="off" placeholder="Reviewer access code" aria-label="Reviewer access code">
+      <button type="submit">Enter</button>
+    </form>
+    <p id="reviewer-note"></p>
+  </div>
+</details>
 <div id="hint">Walk with WASD, or tap or click to go. Walk up to Brenna at the bar.</div>
 <div id="fps"></div>
 <div id="error"></div>
