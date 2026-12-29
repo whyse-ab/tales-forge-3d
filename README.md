@@ -35,6 +35,25 @@ Open http://localhost:8123/.
 - Walk up to the bar to talk to Brenna.
 - Add `?freeze=1` to the address to see Brenna stand still while she waits for the reply.
 
+## Reviewing assets
+
+Open `?asset=inn&seed=2&light=day` to see one asset from a fixed camera at a fixed time.
+
+- `asset=inn` shows the whole inn.
+- `seed` takes a whole number from 0 to 4294967295. Today the inn looks the same for every seed.
+- `light=dusk` uses the normal lighting and is the default. `light=day` uses brighter, cooler light for review.
+
+An unknown asset or a missing seed shows the normal game.
+
+To make a sheet locally, use Node 24 and Chrome or Chromium:
+
+```
+./build.sh
+node tools/contact_sheet.mjs
+```
+
+The script writes `contact-sheet.png` in the repository root. Pull requests that change assets or their tools run the **Contact sheet** workflow. Open the workflow run's summary and download the `contact-sheet` artifact.
+
 ## Layout
 
 - `rules/`: the place, collision, click-to-go paths and Brenna's talk, with unit tests.

@@ -1,11 +1,26 @@
 import { Socket } from "./phoenix.js";
 
 // Connects the Blood WebAssembly build to the browser: WebGL2, keys, taps and the scroll.
+const params = new URLSearchParams(location.search);
+// Later assets add their review drawing function here.
+const assets = new Map([
+  ["inn", (exports, game, seed, light) => exports.inn_review(game, seed, light === "day" ? 1 : 0)],
+]);
+const seedText = params.get("seed") ?? "";
+const seed = Number(seedText);
+const light = params.get("light") === "day" ? "day" : "dusk";
+const review = /^\d+$/.test(seedText) && seed <= 4294967295 ? assets.get(params.get("asset")) : null;
+
+if (review) {
+  for (const id of ["scroll", "chat", "access", "hint", "fps"]) {
+    document.getElementById(id).hidden = true;
+  }
+}
 const canvas = document.getElementById("view");
 const scroll = document.getElementById("scroll");
 const fpsBox = document.getElementById("fps");
 const errorBox = document.getElementById("error");
-const gl = canvas.getContext("webgl2", { antialias: true });
+const gl = canvas.getContext("webgl2", review ? { antialias: true, preserveDrawingBuffer: true } : { antialias: true });
 
 function fail(message) {
   errorBox.style.display = "grid";
@@ -78,6 +93,10 @@ e = instance.exports;
 if (e.__wasm_call_ctors) e.__wasm_call_ctors();
 const game = e.inn_new(keepMoving);
 
+function listen(target, type, handler) {
+  if (!review) target.addEventListener(type, handler);
+}
+
 function resize() {
   const dpr = Math.min(devicePixelRatio || 1, 2);
   const w = Math.round(canvas.clientWidth * dpr);
@@ -88,11 +107,17 @@ function resize() {
   }
   e.inn_resize(game, w, h);
 }
-addEventListener("resize", resize);
+addEventListener("resize", review ? drawReview : resize);
+
+function drawReview() {
+  resize();
+  review(e, game, seed, light);
+  document.body.dataset.assetReady = "true";
+}
 
 const keys = new Set();
 const bit = { KeyW: 1, ArrowUp: 1, KeyS: 2, ArrowDown: 2, KeyA: 4, ArrowLeft: 4, KeyD: 8, ArrowRight: 8 };
-addEventListener("keydown", (ev) => {
+listen(window, "keydown", (ev) => {
   if (ev.target instanceof HTMLInputElement) return;
   if (bit[ev.code]) { keys.add(bit[ev.code]); ev.preventDefault(); }
 });
@@ -100,9 +125,9 @@ for (const input of document.querySelectorAll("input")) {
   input.addEventListener("focus", () => keys.clear());
   input.addEventListener("keydown", (ev) => ev.stopPropagation());
 }
-addEventListener("keyup", (ev) => { if (bit[ev.code]) keys.delete(bit[ev.code]); });
+listen(window, "keyup", (ev) => { if (bit[ev.code]) keys.delete(bit[ev.code]); });
 
-canvas.addEventListener("pointerdown", (ev) => {
+listen(canvas, "pointerdown", (ev) => {
   const r = canvas.getBoundingClientRect();
   const x = ((ev.clientX - r.left) / r.width) * 2 - 1;
   const y = 1 - ((ev.clientY - r.top) / r.height) * 2;
@@ -241,6 +266,7 @@ function connect(params) {
 }
 
 async function startConnection() {
+  if (review) return;
   try {
     const response = await fetch("/3d/token");
     if (!response.ok) return;
@@ -310,6 +336,10 @@ function renderChat() {
 startConnection();
 
 function frame(now) {
+  if (review) {
+    drawReview();
+    return;
+  }
   resize();
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
