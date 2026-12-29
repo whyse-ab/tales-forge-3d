@@ -14,6 +14,7 @@ Judge every change by one question: does it make the next change easier or harde
 6. **Pinned Blood compiler version.** Blood is early pre-alpha. The build script and CI use one recorded version, and changing it is its own change.
 7. **Procedural assets in code.** Models, textures and animation are generated in code, not loaded from asset files.
 8. **Plain English in player-facing text.** Use everyday words, such as "old mine tunnel" rather than specialist terms.
+9. **Code is in English.** File and folder names, functions, uniforms, shader names and comments are in English. Blood World's Spanish names are not reused.
 
 ## Vocabulary
 
