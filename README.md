@@ -41,7 +41,9 @@ Open `?asset=inn&seed=2&light=day` to see one asset from a fixed camera at a fix
 
 - `asset=inn` shows the whole inn.
 - `asset=fire` shows the hearth close up.
-- `seed` takes a whole number from 0 to 4294967295. The seed changes the shape of the flame.
+- `asset=stone` shows the stone hearth and floor close up.
+- `asset=wood` shows the wooden bar and the plaster wall close up.
+- `seed` takes a whole number from 0 to 4294967295. The seed changes the shape of the flame and the surface texture.
 - `light=dusk` uses the normal lighting and is the default. `light=day` uses brighter, cooler light for review.
 
 An unknown asset or a missing seed shows the normal game.
@@ -53,11 +55,11 @@ To make a sheet locally, use Node 24 and Chrome or Chromium:
 node tools/contact_sheet.mjs
 ```
 
-The script writes `contact-sheet.png` in the repository root. It shows the inn and the fire. Add the name of one asset, such as `node tools/contact_sheet.mjs fire`, to show only that asset. Pull requests that change assets or their tools run the **Contact sheet** workflow. Open the workflow run's summary and download the `contact-sheet` artifact.
+The script writes `contact-sheet.png` in the repository root. It shows the inn, the fire, the stone and the wood. Add the name of one asset, such as `node tools/contact_sheet.mjs fire`, to show only that asset. Pull requests that change assets or their tools run the **Contact sheet** workflow. Open the workflow run's summary and download the `contact-sheet` artifact.
 
 ## Layout
 
-- `rules/`: the place, collision, click-to-go paths and Brenna's talk, with unit tests.
+- `rules/`: the place, collision, click-to-go paths, Brenna's talk and the surface texture, with unit tests.
 - `inn/`: the browser build. It builds the room and the people in code and draws them with WebGL2.
 - `web/`: the static page and the JavaScript host that connects Blood to WebGL2.
 

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'inn/**'
+      - 'rules/surface_noise.blood'
       - 'web/**'
       - 'tools/**'
       - 'build.sh'

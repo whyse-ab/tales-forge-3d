@@ -1,4 +1,4 @@
-// Triangle meshes built in code. Each vertex has a position, a normal and a colour.
+// Triangle meshes built in code. Each vertex has a position, a normal, a colour and a material id.
 namespace inn.mesh
 
 @derive(Copy)
@@ -28,6 +28,23 @@ pub const PARCHMENT: u32 = 0xefe4c9
 pub const INK: u32 = 0x2a2016
 pub const RUBRIC: u32 = 0x8e2a22
 
+pub const STRIDE: u64 = 10
+
+// Material ids. Wood has one id for each direction of its grain.
+pub const PLAIN: f32 = 0.0
+pub const STONE: f32 = 1.0
+pub const PLASTER: f32 = 2.0
+pub const WOOD_X: f32 = 3.0
+pub const WOOD_Y: f32 = 4.0
+pub const WOOD_Z: f32 = 5.0
+
+// Sets the material of every vertex added since start.
+pub fn set_material(mut out: Vec<f32>, start: u64, material: f32) {
+    for i in (start / STRIDE)..(out.len() / STRIDE) {
+        out[i * STRIDE + 9] = material
+    }
+}
+
 fn push_v(mut out: Vec<f32>, p: V3, n: V3, c: V3) {
     out.push(p.x)
     out.push(p.y)
@@ -38,6 +55,7 @@ fn push_v(mut out: Vec<f32>, p: V3, n: V3, c: V3) {
     out.push(c.x)
     out.push(c.y)
     out.push(c.z)
+    out.push(PLAIN)
 }
 
 pub fn tri(mut out: Vec<f32>, a: V3, b: V3, c: V3, colour: V3) {
@@ -86,9 +104,34 @@ pub fn cube(mut out: Vec<f32>, spot: V3, size: V3, yaw: f32, lean: f32, colour: 
     quad(mut out, p[0], p[1], p[5], p[4], colour) // bottom
 }
 
+// A wooden box. Its grain runs along its longest side.
+pub fn wood_cube(mut out: Vec<f32>, spot: V3, size: V3, yaw: f32, lean: f32, colour: V3) {
+    let start = out.len()
+    cube(mut out, spot, size, yaw, lean, colour)
+    let axis = if size.x >= size.y && size.x >= size.z {
+        v3(1.0, 0.0, 0.0)
+    } else if size.y >= size.z {
+        v3(0.0, 1.0, 0.0)
+    } else {
+        v3(0.0, 0.0, 1.0)
+    }
+    let d = place(axis, v3(0.0, 0.0, 0.0), yaw, lean)
+    let x = std.f32.abs(d.x)
+    let y = std.f32.abs(d.y)
+    let z = std.f32.abs(d.z)
+    let material = if x >= y && x >= z { WOOD_X } else if y >= z { WOOD_Y } else { WOOD_Z }
+    set_material(mut out, start, material)
+}
+
 // A box that stands on the floor, from y0 to y1, over a floor rectangle.
-pub fn block(mut out: Vec<f32>, x0: f32, z0: f32, x1: f32, z1: f32, y0: f32, y1: f32, colour: u32) {
+pub fn block(mut out: Vec<f32>, x0: f32, z0: f32, x1: f32, z1: f32, y0: f32, y1: f32, colour: u32, material: f32 = 0.0) {
+    let start = out.len()
     cube(mut out, v3((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0), v3(x1 - x0, y1 - y0, z1 - z0), 0.0, 0.0, rgb(colour))
+    set_material(mut out, start, material)
+}
+
+pub fn wood_block(mut out: Vec<f32>, x0: f32, z0: f32, x1: f32, z1: f32, y0: f32, y1: f32, colour: u32) {
+    wood_cube(mut out, v3((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0), v3(x1 - x0, y1 - y0, z1 - z0), 0.0, 0.0, rgb(colour))
 }
 
 // A cylinder or cone standing on its base.

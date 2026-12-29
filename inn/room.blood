@@ -23,20 +23,21 @@ fn floor(mut out: Vec<f32>) {
             inn.mesh.quad(mut out, inn.mesh.v3(x0, 0.0, z0), inn.mesh.v3(x0, 0.0, z1), inn.mesh.v3(x1, 0.0, z1), inn.mesh.v3(x1, 0.0, z0), c)
         }
     }
+    inn.mesh.set_material(mut out, 0, inn.mesh.STONE)
 }
 
 fn chair(mut out: Vec<f32>, x: f32, z: f32, yaw: f32) {
     let oak = inn.mesh.rgb(inn.mesh.OAK)
     let timber = inn.mesh.rgb(inn.mesh.TIMBER)
-    inn.mesh.cube(mut out, inn.mesh.v3(x, 0.45, z), inn.mesh.v3(0.5, 0.08, 0.5), yaw, 0.0, oak)
+    inn.mesh.wood_cube(mut out, inn.mesh.v3(x, 0.45, z), inn.mesh.v3(0.5, 0.08, 0.5), yaw, 0.0, oak)
     for sx in [-0.2f32, 0.2] {
         for sz in [-0.2f32, 0.2] {
             let p = inn.mesh.place(inn.mesh.v3(sx, 0.22, sz), inn.mesh.v3(x, 0.0, z), yaw, 0.0)
-            inn.mesh.cube(mut out, p, inn.mesh.v3(0.07, 0.44, 0.07), yaw, 0.0, timber)
+            inn.mesh.wood_cube(mut out, p, inn.mesh.v3(0.07, 0.44, 0.07), yaw, 0.0, timber)
         }
     }
     let back = inn.mesh.place(inn.mesh.v3(0.0, 0.8, -0.22), inn.mesh.v3(x, 0.0, z), yaw, 0.0)
-    inn.mesh.cube(mut out, back, inn.mesh.v3(0.5, 0.65, 0.07), yaw, 0.0, oak)
+    inn.mesh.wood_cube(mut out, back, inn.mesh.v3(0.5, 0.65, 0.07), yaw, 0.0, oak)
 }
 
 fn barrel(mut out: Vec<f32>, b: rules.place.Box2) {
@@ -70,21 +71,21 @@ pub fn build(_seed: u32) -> Vec<f32> {
     floor(mut out)
 
     // Back wall (north) and west wall, full height, with timber posts.
-    inn.mesh.block(mut out, -0.3, d, w + 0.3, d + 0.3, 0.0, 3.6, 0x9a8f80)
-    inn.mesh.block(mut out, -0.3, -0.3, 0.0, d + 0.3, 0.0, 3.6, 0x8e8478)
+    inn.mesh.block(mut out, -0.3, d, w + 0.3, d + 0.3, 0.0, 3.6, 0x9a8f80, inn.mesh.PLASTER)
+    inn.mesh.block(mut out, -0.3, -0.3, 0.0, d + 0.3, 0.0, 3.6, 0x8e8478, inn.mesh.PLASTER)
     for i in 0..7 {
         let x = i.to_f32() * 2.0
-        inn.mesh.block(mut out, x - 0.12, d - 0.08, x + 0.12, d, 0.0, 3.6, inn.mesh.TIMBER)
+        inn.mesh.wood_block(mut out, x - 0.12, d - 0.08, x + 0.12, d, 0.0, 3.6, inn.mesh.TIMBER)
     }
-    inn.mesh.block(mut out, -0.3, d - 0.1, w + 0.3, d, 2.5, 2.72, inn.mesh.TIMBER)
-    inn.mesh.block(mut out, -0.3, d - 0.1, w + 0.3, d, 0.0, 0.25, inn.mesh.TIMBER)
+    inn.mesh.wood_block(mut out, -0.3, d - 0.1, w + 0.3, d, 2.5, 2.72, inn.mesh.TIMBER)
+    inn.mesh.wood_block(mut out, -0.3, d - 0.1, w + 0.3, d, 0.0, 0.25, inn.mesh.TIMBER)
     for j in 0..5 {
         let z = j.to_f32() * 2.0
-        inn.mesh.block(mut out, -0.08, z - 0.12, 0.0, z + 0.12, 0.0, 3.6, inn.mesh.TIMBER)
+        inn.mesh.wood_block(mut out, -0.08, z - 0.12, 0.0, z + 0.12, 0.0, 3.6, inn.mesh.TIMBER)
     }
     // Low near walls, so the camera sees into the room.
-    inn.mesh.block(mut out, -0.3, -0.3, w + 0.3, 0.0, 0.0, 0.35, 0x7d746a)
-    inn.mesh.block(mut out, w, 0.0, w + 0.3, d, 0.0, 0.35, 0x7d746a)
+    inn.mesh.block(mut out, -0.3, -0.3, w + 0.3, 0.0, 0.0, 0.35, 0x7d746a, inn.mesh.PLASTER)
+    inn.mesh.block(mut out, w, 0.0, w + 0.3, d, 0.0, 0.35, 0x7d746a, inn.mesh.PLASTER)
 
     // Window on the back wall, with dusk blue glass and a frame.
     inn.mesh.block(mut out, 9.3, d - 0.06, 11.3, d - 0.02, 1.3, 2.9, inn.mesh.DUSK)
@@ -97,17 +98,17 @@ pub fn build(_seed: u32) -> Vec<f32> {
 
     // Hearth on the west wall, with a fire.
     let h = hearth()
-    inn.mesh.block(mut out, h.x, h.z - 1.4, h.x + 1.1, h.z + 1.4, h.y, h.y + 2.6, inn.mesh.SMOKE)
-    inn.mesh.block(mut out, h.x, h.z - 1.6, h.x + 1.3, h.z + 1.6, h.y + 2.6, h.y + 2.8, inn.mesh.TIMBER)
+    inn.mesh.block(mut out, h.x, h.z - 1.4, h.x + 1.1, h.z + 1.4, h.y, h.y + 2.6, inn.mesh.SMOKE, inn.mesh.STONE)
+    inn.mesh.wood_block(mut out, h.x, h.z - 1.6, h.x + 1.3, h.z + 1.6, h.y + 2.6, h.y + 2.8, inn.mesh.TIMBER)
     inn.mesh.block(mut out, h.x + 1.08, h.z - 0.9, h.x + 1.14, h.z + 0.9, h.y + 0.1, h.y + 1.7, inn.mesh.NIGHT)
     inn.mesh.block(mut out, h.x + 1.1, h.z - 0.7, h.x + 1.5, h.z + 0.7, h.y, h.y + 0.15, inn.mesh.TIMBER)
     inn.mesh.cube(mut out, inn.mesh.v3(h.x + 1.25, h.y + 0.18, h.z), inn.mesh.v3(0.18, 0.16, 1.2), 0.0, 0.0, inn.mesh.rgb(inn.mesh.TIMBER))
 
     // Bar counter and its return, with a top.
-    inn.mesh.block(mut out, 3.6, 6.6, 8.6, 7.5, 0.0, 1.05, inn.mesh.OAK)
-    inn.mesh.block(mut out, 3.5, 6.5, 8.7, 7.6, 1.05, 1.15, inn.mesh.TIMBER)
-    inn.mesh.block(mut out, 3.6, 7.5, 4.3, 8.9, 0.0, 1.05, inn.mesh.OAK)
-    inn.mesh.block(mut out, 3.5, 7.5, 4.4, 9.0, 1.05, 1.15, inn.mesh.TIMBER)
+    inn.mesh.wood_block(mut out, 3.6, 6.6, 8.6, 7.5, 0.0, 1.05, inn.mesh.OAK)
+    inn.mesh.wood_block(mut out, 3.5, 6.5, 8.7, 7.6, 1.05, 1.15, inn.mesh.TIMBER)
+    inn.mesh.wood_block(mut out, 3.6, 7.5, 4.3, 8.9, 0.0, 1.05, inn.mesh.OAK)
+    inn.mesh.wood_block(mut out, 3.5, 7.5, 4.4, 9.0, 1.05, 1.15, inn.mesh.TIMBER)
     // Shelves behind the bar, with bottles and kegs.
     inn.mesh.block(mut out, 4.6, d - 0.35, 8.8, d - 0.05, 1.6, 1.68, inn.mesh.OAK)
     inn.mesh.block(mut out, 4.6, d - 0.35, 8.8, d - 0.05, 2.3, 2.38, inn.mesh.OAK)
@@ -124,23 +125,23 @@ pub fn build(_seed: u32) -> Vec<f32> {
     candle(mut out, 8.2, 1.15, 7.0)
 
     // Long table with benches.
-    inn.mesh.block(mut out, 4.3, 3.1, 7.1, 4.5, 0.72, 0.82, inn.mesh.OAK)
-    inn.mesh.block(mut out, 4.45, 3.25, 4.6, 4.35, 0.0, 0.72, inn.mesh.TIMBER)
-    inn.mesh.block(mut out, 6.8, 3.25, 6.95, 4.35, 0.0, 0.72, inn.mesh.TIMBER)
-    inn.mesh.block(mut out, 4.6, 2.4, 6.8, 3.0, 0.42, 0.5, inn.mesh.OAK)
-    inn.mesh.block(mut out, 4.6, 4.6, 6.8, 5.2, 0.42, 0.5, inn.mesh.OAK)
+    inn.mesh.wood_block(mut out, 4.3, 3.1, 7.1, 4.5, 0.72, 0.82, inn.mesh.OAK)
+    inn.mesh.wood_block(mut out, 4.45, 3.25, 4.6, 4.35, 0.0, 0.72, inn.mesh.TIMBER)
+    inn.mesh.wood_block(mut out, 6.8, 3.25, 6.95, 4.35, 0.0, 0.72, inn.mesh.TIMBER)
+    inn.mesh.wood_block(mut out, 4.6, 2.4, 6.8, 3.0, 0.42, 0.5, inn.mesh.OAK)
+    inn.mesh.wood_block(mut out, 4.6, 4.6, 6.8, 5.2, 0.42, 0.5, inn.mesh.OAK)
     candle(mut out, 5.7, 0.82, 3.8)
     mug(mut out, 6.3, 0.82, 4.0)
     mug(mut out, 5.0, 0.82, 3.6)
 
     // Small tables and chairs.
-    inn.mesh.block(mut out, 9.6, 1.4, 11.3, 2.9, 0.72, 0.82, inn.mesh.OAK)
-    inn.mesh.block(mut out, 10.3, 2.0, 10.6, 2.3, 0.0, 0.72, inn.mesh.TIMBER)
+    inn.mesh.wood_block(mut out, 9.6, 1.4, 11.3, 2.9, 0.72, 0.82, inn.mesh.OAK)
+    inn.mesh.wood_block(mut out, 10.3, 2.0, 10.6, 2.3, 0.0, 0.72, inn.mesh.TIMBER)
     chair(mut out, 9.2, 2.1, -1.5708)
     chair(mut out, 11.6, 2.2, 1.5708)
     candle(mut out, 10.45, 0.82, 2.15)
-    inn.mesh.block(mut out, 1.8, 0.9, 3.0, 2.0, 0.72, 0.82, inn.mesh.OAK)
-    inn.mesh.block(mut out, 2.3, 1.35, 2.5, 1.55, 0.0, 0.72, inn.mesh.TIMBER)
+    inn.mesh.wood_block(mut out, 1.8, 0.9, 3.0, 2.0, 0.72, 0.82, inn.mesh.OAK)
+    inn.mesh.wood_block(mut out, 2.3, 1.35, 2.5, 1.55, 0.0, 0.72, inn.mesh.TIMBER)
     chair(mut out, 1.4, 1.45, -1.5708)
     chair(mut out, 3.4, 1.45, 1.5708)
 

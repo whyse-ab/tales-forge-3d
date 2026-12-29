@@ -3,9 +3,13 @@ import { Socket } from "./phoenix.js";
 // Connects the Blood WebAssembly build to the browser: WebGL2, keys, taps and the scroll.
 const params = new URLSearchParams(location.search);
 // Later assets add their review drawing function here.
+const reviewView = (view) => (exports, game, seed, light) =>
+  exports.inn_review(game, seed, light === "day" ? 1 : 0, view);
 const assets = new Map([
-  ["inn", (exports, game, seed, light) => exports.inn_review(game, seed, light === "day" ? 1 : 0, 0)],
-  ["fire", (exports, game, seed, light) => exports.inn_review(game, seed, light === "day" ? 1 : 0, 1)],
+  ["inn", reviewView(0)],
+  ["fire", reviewView(1)],
+  ["stone", reviewView(2)],
+  ["wood", reviewView(3)],
 ]);
 const seedText = params.get("seed") ?? "";
 const seed = Number(seedText);
@@ -221,6 +225,23 @@ const env = {
     gl.bindFramebuffer(gl.FRAMEBUFFER, t && target < 4 ? t.framebuffer : null);
     if (t && target < 4) gl.viewport(0, 0, t.w, t.h);
     else gl.viewport(0, 0, hdrWidth, hdrHeight);
+  },
+  // The surface texture stays on unit 2. The glow passes use units 0 and 1.
+  gl_surface_texture(p, np, nn, dp, dn) {
+    const size = Math.sqrt(dn / 4);
+    const texture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+      new Uint8Array(e.memory.buffer, dp, dn));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.uniform1i(gl.getUniformLocation(programs[p - 1], text(np, nn)), 2);
+    gl.activeTexture(gl.TEXTURE0);
   },
   gl_set_texture(p, np, nn, unit, source) {
     gl.activeTexture(gl.TEXTURE0 + unit);

@@ -26,7 +26,8 @@ pub struct Game {
     ready: bool
     seed: u32
     day: bool
-    close: bool
+    // Review view: 0 = the inn, 1 = fire, 2 = stone, 3 = wood.
+    view: u32
     fire: inn.fire.Fire
     glow: inn.glow.Glow
 }
@@ -36,7 +37,9 @@ const VS: str = """
 layout(location=0) in vec3 a_pos;
 layout(location=1) in vec3 a_normal;
 layout(location=2) in vec3 a_colour;
+layout(location=3) in float a_material;
 uniform mat4 u_view_proj;
+flat out int v_material;
 out vec3 v_n;
 out vec3 v_c;
 out vec3 v_w;
@@ -44,6 +47,7 @@ void main() {
     v_n = a_normal;
     v_c = a_colour;
     v_w = a_pos;
+    v_material = int(a_material + 0.5);
     gl_Position = u_view_proj * vec4(a_pos, 1.0);
 }
 """
@@ -58,7 +62,44 @@ uniform vec4 u_hearth;
 uniform vec4 u_window;
 uniform vec4 u_flicker;
 uniform vec4 u_day;
+uniform sampler2D u_surface;
+flat in int v_material;
 out vec4 o;
+
+// Reads the shared texture from the three main directions and blends by the normal.
+vec3 triplanar(vec3 p, vec3 n) {
+    vec3 w = abs(n);
+    w = w * w;
+    w = w * w;
+    w /= max(w.x + w.y + w.z, 0.00001);
+    vec3 a = texture(u_surface, vec2(p.z, p.y)).rgb;
+    vec3 b = texture(u_surface, vec2(p.x, p.z)).rgb;
+    vec3 c = texture(u_surface, vec2(p.x, p.y)).rgb;
+    return a * w.x + b * w.y + c * w.z;
+}
+
+// The material is set on each vertex: 0 plain, 1 stone, 2 plaster, 3 to 5 wood along x, y or z.
+float surface_detail(vec3 p, vec3 n) {
+    if (v_material == 0) return 1.0;
+    if (v_material >= 3) {
+        // Turn the coordinates so that the first texture axis follows the length of the wood.
+        if (v_material == 4) {
+            p = p.yxz;
+            n = n.yxz;
+        } else if (v_material == 5) {
+            p = p.zyx;
+            n = n.zyx;
+        }
+        vec3 t = triplanar(p * 0.5, n);
+        return 1.0 + (t.g - 0.5) * 0.55 + (t.r - 0.5) * 0.12;
+    }
+    vec3 t = triplanar(p * 0.25, n);
+    if (v_material == 1) {
+        return 1.0 + (t.r - 0.5) * 0.42 - t.b * 0.48;
+    }
+    return 1.0 + (t.r - 0.5) * 0.32;
+}
+
 void main() {
     vec3 n = normalize(v_n);
     vec3 to_h = u_hearth.xyz - v_w;
@@ -74,7 +115,7 @@ void main() {
         light = vec3(0.95, 1.08, 1.30) + vec3(0.25, 0.30, 0.35) * sky
             + vec3(0.35, 0.28, 0.18) * warm + vec3(0.30, 0.40, 0.55) * cool;
     }
-    vec3 c = v_c * light;
+    vec3 c = v_c * surface_detail(v_w, n) * light;
     o = vec4(pow(c, vec3(0.85)), 1.0);
 }
 """
@@ -82,9 +123,10 @@ void main() {
 fn setup_layout(buf: u32) -> u32 needs { inn.host.Gl } {
     let vao = inn.host.Gl.layout()
     inn.host.Gl.bind_layout(vao)
-    inn.host.Gl.attr(0, 3, buf, 36, 0)
-    inn.host.Gl.attr(1, 3, buf, 36, 12)
-    inn.host.Gl.attr(2, 3, buf, 36, 24)
+    inn.host.Gl.attr(0, 3, buf, 40, 0)
+    inn.host.Gl.attr(1, 3, buf, 40, 12)
+    inn.host.Gl.attr(2, 3, buf, 40, 24)
+    inn.host.Gl.attr(3, 1, buf, 40, 36)
     vao
 }
 
@@ -92,7 +134,7 @@ fn prepare(mut g: Game) needs { inn.host.Gl } {
     if g.ready { return }
     g.program = inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FS))
     let mesh = inn.room.build(g.seed)
-    g.static_count = (mesh.len() / 9).to_u32()
+    g.static_count = (mesh.len() / inn.mesh.STRIDE).to_u32()
     g.static_buf = inn.host.Gl.buffer()
     inn.host.Gl.upload(g.static_buf, mesh)
     g.static_vao = setup_layout(g.static_buf)
@@ -100,6 +142,9 @@ fn prepare(mut g: Game) needs { inn.host.Gl } {
     let empty: Vec<f32> = []
     inn.host.Gl.upload(g.dyn_buf, empty)
     g.dyn_vao = setup_layout(g.dyn_buf)
+    let noise = rules.surface_noise.generate(g.seed)
+    inn.host.Gl.use_program(g.program)
+    inn.host.Gl.surface_texture(g.program, std.bytes.of_str("u_surface"), noise)
     g.fire = inn.fire.create()
     g.glow = inn.glow.create()
     g.ready = true
@@ -185,7 +230,15 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     }
     let p = g.program
     inn.host.Gl.use_program(p)
-    let cam = if g.close { inn.camera.fire() } else { inn.camera.new() }
+    let cam = if g.view == 1 {
+        inn.camera.fire()
+    } else if g.view == 2 {
+        inn.camera.stone()
+    } else if g.view == 3 {
+        inn.camera.wood()
+    } else {
+        inn.camera.new()
+    }
     let vp = inn.camera.view_proj(cam, g.aspect)
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
     let h = inn.room.hearth()
@@ -201,7 +254,7 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     let dyn = people(g)
     inn.host.Gl.bind_layout(g.dyn_vao)
     inn.host.Gl.upload(g.dyn_buf, dyn)
-    inn.host.Gl.draw((dyn.len() / 9).to_u32())
+    inn.host.Gl.draw((dyn.len() / inn.mesh.STRIDE).to_u32())
     inn.fire.draw(g.fire, cam, vp, fire_time, g.seed)
     if hdr { inn.glow.finish(g.glow, g.width, g.height, flicker) }
 }
@@ -231,18 +284,18 @@ pub fn inn_new(keep_moving: u32) -> u64 {
         ready: false,
         seed: 0,
         day: false,
-        close: false,
+        view: 0,
         fire: inn.fire.Fire { program: 0, layout: 0 },
         glow: inn.glow.Glow { blur: 0, finish: 0, layout: 0 },
     }
     std.hot.box_new(move g)
 }
 
-// Draws the inn or the hearth at a fixed time for asset review. The seed changes the flame.
+// Draws a review view at a fixed time. The seed changes the flame and the surface texture.
 @export("inn_review")
-pub fn inn_review(h: u64, seed: u32, day: u32, close: u32) {
+pub fn inn_review(h: u64, seed: u32, day: u32, view: u32) {
     let g = std.hot.box_take<Game>(h)
-    g.close = close != 0
+    g.view = view
     g.seed = seed
     g.day = day != 0
     g.time = 1.0
