@@ -10,3 +10,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0004](0004-live-brenna-client-and-release-bundle.md) | Live Brenna client and release bundle |
 | [0005](0005-contact-sheets-for-asset-review.md) | Contact sheets for asset review |
 | [0006](0006-hearth-fire.md) | Hearth fire glow and freezing |
+| [0007](0007-stone-and-wood-texture.md) | Stone and wood texture |

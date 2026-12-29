@@ -1,0 +1,165 @@
+// One periodic noise texture for the inn surfaces: red blotches, green grain and blue cracks.
+namespace rules.surface_noise
+
+pub const SIZE: u64 = 256
+
+@overflow(wrap)
+priv fn hash(x: u32, y: u32, seed: u32) -> f32 {
+    let h = seed ^ (x * 0x9e3779b9) ^ (y * 0x85ebca6b)
+    h = (h ^ (h >> 16)) * 0x7feb352d
+    h = (h ^ (h >> 15)) * 0x846ca68b
+    h = h ^ (h >> 16)
+    (h >> 8).to_f32() / 16777215.0
+}
+
+priv fn blend(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+priv fn smooth(t: f32) -> f32 {
+    let c = std.f32.clamp(t, 0.0, 1.0)
+    c * c * (3.0 - 2.0 * c)
+}
+
+@derive(Copy)
+priv struct Lattice { x: u32, y: u32, seed: u32 }
+
+// u and v are fractions of the texture. Both axes repeat every whole number.
+priv fn noise(u: f32, v: f32, l: Lattice) -> f32 {
+    let fx = u * l.x.to_f32()
+    let fy = v * l.y.to_f32()
+    let ix = fx.to_u32()
+    let iy = fy.to_u32()
+    let x0 = ix % l.x
+    let y0 = iy % l.y
+    let x1 = (x0 + 1) % l.x
+    let y1 = (y0 + 1) % l.y
+    let tx = smooth(fx - ix.to_f32())
+    let ty = smooth(fy - iy.to_f32())
+    let a = blend(hash(x0, y0, l.seed), hash(x1, y0, l.seed), tx)
+    let b = blend(hash(x0, y1, l.seed), hash(x1, y1, l.seed), tx)
+    blend(a, b, ty)
+}
+
+// Each cell has one point. Near the boundary between the two nearest points, the stone has a crack.
+priv fn cracks(points: [f32], u: f32, v: f32) -> f32 {
+    let cells: u32 = 4
+    let fx = u * 4.0
+    let fy = v * 4.0
+    let cx = fx.to_u32()
+    let cy = fy.to_u32()
+    let first: f32 = 100.0
+    let second: f32 = 100.0
+    for dy in 0..3 {
+        for dx in 0..3 {
+            // Start one cell back. Adding the number of cells keeps the index above zero.
+            let gx = cx + cells - 1 + dx.to_u32()
+            let gy = cy + cells - 1 + dy.to_u32()
+            let k = (((gy % cells) * cells + (gx % cells)) * 2).to_u64()
+            let px = gx.to_f32() - cells.to_f32() + points[k]
+            let py = gy.to_f32() - cells.to_f32() + points[k + 1]
+            let d = (px - fx) * (px - fx) + (py - fy) * (py - fy)
+            if d < first {
+                second = first
+                first = d
+            } else if d < second {
+                second = d
+            }
+        }
+    }
+    let gap = std.f32.sqrt(second) - std.f32.sqrt(first)
+    1.0 - smooth(gap / 0.045)
+}
+
+priv fn points(seed: u32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for y in 0..4 {
+        for x in 0..4 {
+            out.push(0.15 + 0.70 * hash(x.to_u32(), y.to_u32(), seed ^ 0x51ed270b))
+            out.push(0.15 + 0.70 * hash(x.to_u32(), y.to_u32(), seed ^ 0x2c1b3c6d))
+        }
+    }
+    move out
+}
+
+priv fn pixel(mut out: Vec<u8>, pts: [f32], x: u64, y: u64, seed: u32) {
+    let u = x.to_f32() / 256.0
+    let v = y.to_f32() / 256.0
+    let large = noise(u, v, Lattice { x: 3, y: 3, seed: seed ^ 0x1b873593 })
+    let medium = noise(u, v, Lattice { x: 6, y: 6, seed: seed ^ 0x68e31da4 })
+    let blotch = std.f32.clamp((0.72 * large + 0.28 * medium - 0.5) * 1.6 + 0.5, 0.0, 1.0)
+    let long = noise(u, v, Lattice { x: 4, y: 32, seed: seed ^ 0x3c6ef372 })
+    let fine = noise(u, v, Lattice { x: 16, y: 128, seed: seed ^ 0xa54ff53a })
+    let wave = noise(u, v, Lattice { x: 3, y: 8, seed: seed ^ 0x510e527f })
+    let grain = std.f32.clamp((0.55 * long + 0.25 * fine + 0.20 * wave - 0.5) * 1.8 + 0.5, 0.0, 1.0)
+    // Some cracks fade out, so the stone does not look like a regular net.
+    let fade = smooth((large * 0.45 + medium * 0.55 - 0.43) / 0.18)
+    let bent_u = u + 0.035 * wave
+    let bent_v = v + 0.035 * long
+    let crack = cracks(pts, bent_u, bent_v) * fade
+    out.push((blotch * 255.0 + 0.5).to_u8())
+    out.push((grain * 255.0 + 0.5).to_u8())
+    out.push((crack * 255.0 + 0.5).to_u8())
+    out.push(255)
+}
+
+// RGBA bytes, one pixel after another.
+pub fn generate(seed: u32) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(SIZE * SIZE * 4)
+    let pts = points(seed)
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            pixel(mut out, pts, x, y, seed)
+        }
+    }
+    move out
+}
+
+test "the same seed gives the same surface texture" {
+    let a = generate(7)
+    let b = generate(7)
+    let c = generate(8)
+    assert a.len() == SIZE * SIZE * 4
+    assert b.len() == a.len()
+    assert c.len() == a.len()
+    let different = [0u64, 0, 0]
+    let same = true
+    for i in 0..a.len() {
+        if a[i] != b[i] { same = false }
+        if i % 4 < 3 && a[i] != c[i] { different[i % 4] += 1 }
+    }
+    assert same
+    for ch in 0..3 { assert different[ch] > 1000 }
+}
+
+test "the surface texture tiles without a seam" {
+    let seed: u32 = 3
+    let a = generate(seed)
+    let pts = points(seed)
+    for y in [0u64, 17, 64, 129, 255] {
+        for x in [0u64, 31, 128, 255] {
+            let repeated: Vec<u8> = []
+            pixel(mut repeated, pts, x + SIZE, y, seed)
+            pixel(mut repeated, pts, x, y + SIZE, seed)
+            pixel(mut repeated, pts, x + SIZE, y + SIZE, seed)
+            for k in 0..repeated.len() {
+                let original = a[(y * SIZE + x) * 4 + k % 4].to_i32()
+                assert std.i32.abs(repeated[k].to_i32() - original) <= 1
+            }
+        }
+    }
+    // Follow every row and column across the edge into the next tile.
+    // The stored pixels on the opposite edge must match this continuation.
+    for i in 0..SIZE {
+        for j in 0..2 {
+            let x = SIZE - 1 + j
+            let outside: Vec<u8> = []
+            pixel(mut outside, pts, x, i, seed)
+            pixel(mut outside, pts, i, x, seed)
+            for k in 0..4 {
+                let across = a[(i * SIZE + x % SIZE) * 4 + k].to_i32()
+                let down = a[((x % SIZE) * SIZE + i) * 4 + k].to_i32()
+                assert std.i32.abs(outside[k].to_i32() - across) <= 1
+                assert std.i32.abs(outside[4 + k].to_i32() - down) <= 1
+            }
+        }
+    }
+}

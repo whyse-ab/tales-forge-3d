@@ -11,7 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = join(root, "web");
 const output = join(root, "contact-sheet.png");
-const assets = process.argv[2] ? [process.argv[2]] : ["inn", "fire"];
+const assets = process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood"];
 const seeds = [1, 2, 3, 4];
 const lights = ["dusk", "day"];
 const width = 640;
