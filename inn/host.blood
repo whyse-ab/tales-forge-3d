@@ -14,4 +14,8 @@ pub extern service Gl {
     fn viewport(w: u32, h: u32) = "gl_viewport"
     fn clear(r: f32, g: f32, b: f32) = "gl_clear"
     fn draw(count: u32) = "gl_draw"
+    fn begin(w: u32, h: u32) -> u32 = "gl_begin"
+    fn additive(on: u32) = "gl_additive"
+    fn post(target: u32) = "gl_post"
+    fn set_texture(p: u32, name: [u8], unit: u32, source: u32) = "gl_set_texture"
 }

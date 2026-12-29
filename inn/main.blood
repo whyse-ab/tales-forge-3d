@@ -26,6 +26,9 @@ pub struct Game {
     ready: bool
     seed: u32
     day: bool
+    close: bool
+    fire: inn.fire.Fire
+    glow: inn.glow.Glow
 }
 
 const VS: str = """
@@ -97,6 +100,8 @@ fn prepare(mut g: Game) needs { inn.host.Gl } {
     let empty: Vec<f32> = []
     inn.host.Gl.upload(g.dyn_buf, empty)
     g.dyn_vao = setup_layout(g.dyn_buf)
+    g.fire = inn.fire.create()
+    g.glow = inn.glow.create()
     g.ready = true
 }
 
@@ -170,6 +175,7 @@ fn people(g: Game) -> Vec<f32> {
 
 fn draw(mut g: Game) needs { inn.host.Gl } {
     prepare(mut g)
+    let hdr = inn.host.Gl.begin(g.width, g.height) != 0
     inn.host.Gl.viewport(g.width, g.height)
     if g.day {
         inn.host.Gl.clear(0.55, 0.66, 0.78)
@@ -179,11 +185,14 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     }
     let p = g.program
     inn.host.Gl.use_program(p)
-    let vp = inn.camera.view_proj(inn.camera.new(), g.aspect)
+    let cam = if g.close { inn.camera.fire() } else { inn.camera.new() }
+    let vp = inn.camera.view_proj(cam, g.aspect)
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
-    inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), 1.6, 0.9, 4.6, 2.6)
+    let h = inn.room.hearth()
+    inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), h.x + 1.6, h.y + 0.9, h.z, 2.6)
     inn.host.Gl.set(p, std.bytes.of_str("u_window"), 10.3, 2.1, 8.2, 1.3)
-    let flicker = 0.92 + 0.08 * std.f32.sin(g.time * 9.0) * std.f32.sin(g.time * 5.3)
+    let fire_time = if g.talk.keep_moving { g.time } else { 1.0 }
+    let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)
     inn.host.Gl.set(p, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)
     let day = if g.day { 1.0 } else { 0.0 }
     inn.host.Gl.set(p, std.bytes.of_str("u_day"), day, 0.0, 0.0, 0.0)
@@ -193,6 +202,8 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     inn.host.Gl.bind_layout(g.dyn_vao)
     inn.host.Gl.upload(g.dyn_buf, dyn)
     inn.host.Gl.draw((dyn.len() / 9).to_u32())
+    inn.fire.draw(g.fire, cam, vp, fire_time, g.seed)
+    if hdr { inn.glow.finish(g.glow, g.width, g.height, flicker) }
 }
 
 @export("inn_new")
@@ -220,14 +231,18 @@ pub fn inn_new(keep_moving: u32) -> u64 {
         ready: false,
         seed: 0,
         day: false,
+        close: false,
+        fire: inn.fire.Fire { program: 0, layout: 0 },
+        glow: inn.glow.Glow { blur: 0, finish: 0, layout: 0 },
     }
     std.hot.box_new(move g)
 }
 
-// Draws the whole inn at a fixed time for asset review. The current inn is the same for every seed.
+// Draws the inn or the hearth at a fixed time for asset review. The seed changes the flame.
 @export("inn_review")
-pub fn inn_review(h: u64, seed: u32, day: u32) {
+pub fn inn_review(h: u64, seed: u32, day: u32, close: u32) {
     let g = std.hot.box_take<Game>(h)
+    g.close = close != 0
     g.seed = seed
     g.day = day != 0
     g.time = 1.0

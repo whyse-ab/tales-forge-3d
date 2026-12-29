@@ -8,6 +8,7 @@ pub struct Cam {
     up: inn.mesh.V3
     fwd: inn.mesh.V3
     half_h: f32
+    min_half_w: f32
 }
 
 fn norm(v: inn.mesh.V3) -> inn.mesh.V3 {
@@ -23,17 +24,26 @@ fn dot(a: inn.mesh.V3, b: inn.mesh.V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.
 
 pub fn new() -> Cam {
     let target = inn.mesh.v3(rules.place.WIDTH / 2.0, 0.6, rules.place.DEPTH / 2.0)
-    let eye = inn.mesh.v3(target.x + 7.0, 11.0, target.z - 9.0)
+    looking(target, inn.mesh.v3(target.x + 7.0, 11.0, target.z - 9.0), 4.6, 6.8)
+}
+
+pub fn fire() -> Cam {
+    let h = inn.room.hearth()
+    let target = inn.mesh.v3(h.x + 1.2, h.y + 1.05, h.z)
+    looking(target, inn.mesh.v3(target.x + 12.0, target.y + 4.0, target.z - 1.0), 1.85, 1.85)
+}
+
+fn looking(target: inn.mesh.V3, eye: inn.mesh.V3, half_h: f32, min_half_w: f32) -> Cam {
     let fwd = norm(inn.mesh.v3(target.x - eye.x, target.y - eye.y, target.z - eye.z))
     let right = norm(cross(fwd, inn.mesh.v3(0.0, 1.0, 0.0)))
     let up = cross(right, fwd)
-    Cam { eye: eye, right: right, up: up, fwd: fwd, half_h: 4.6 }
+    Cam { eye: eye, right: right, up: up, fwd: fwd, half_h: half_h, min_half_w: min_half_w }
 }
 
 // Column-major view-projection for WebGL.
 // On a tall phone screen, zoom out so the room still fits across.
 fn half_height(c: Cam, aspect: f32) -> f32 {
-    if aspect < 1.0 { 6.8 / aspect } else { c.half_h }
+    if aspect < 1.0 { c.min_half_w / aspect } else { c.half_h }
 }
 
 pub fn view_proj(c: Cam, aspect: f32) -> Vec<f32> {
