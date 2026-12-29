@@ -188,7 +188,8 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     let cam = if g.close { inn.camera.fire() } else { inn.camera.new() }
     let vp = inn.camera.view_proj(cam, g.aspect)
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
-    inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), 1.6, 0.9, 4.6, 2.6)
+    let h = inn.room.hearth()
+    inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), h.x + 1.6, h.y + 0.9, h.z, 2.6)
     inn.host.Gl.set(p, std.bytes.of_str("u_window"), 10.3, 2.1, 8.2, 1.3)
     let fire_time = if g.talk.keep_moving { g.time } else { 1.0 }
     let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)

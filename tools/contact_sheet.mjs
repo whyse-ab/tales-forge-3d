@@ -53,6 +53,12 @@ async function until(check, description) {
 const server = createServer(async (req, res) => {
   try {
     const pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+    // The local preview has no live talk server. A null token keeps the game offline.
+    if (pathname === "/3d/token") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ token: null }));
+      return;
+    }
     if (pathname === "/__contact_sheet") {
       res.writeHead(200, { "Content-Type": "text/html" });
       res.end("<!doctype html><title>Contact sheet</title><body></body>");
@@ -76,6 +82,7 @@ let browser;
 let socket;
 const pending = new Map();
 const errors = [];
+let collectConsole = false;
 let sequence = 0;
 
 function send(method, params = {}) {
@@ -159,6 +166,12 @@ try {
     } else if (message.method === "Runtime.exceptionThrown") {
       const d = message.params.exceptionDetails;
       errors.push(d.exception?.description || d.text);
+    } else if (collectConsole && message.method === "Runtime.consoleAPICalled" &&
+               ["error", "assert"].includes(message.params.type)) {
+      errors.push(message.params.args.map((a) => a.value ?? a.description ?? JSON.stringify(a)).join(" "));
+    } else if (collectConsole && message.method === "Log.entryAdded" && message.params.entry.level === "error") {
+      const entry = message.params.entry;
+      errors.push(entry.text + (entry.url ? " (" + entry.url + ")" : ""));
     }
   });
   socket.addEventListener("close", () => {
@@ -193,6 +206,115 @@ try {
         tiles.push({ image: "data:image/png;base64," + shot.data, label: asset + " / seed " + seed + " / " + light });
       }
     }
+  }
+
+  if (!process.argv[2]) {
+    collectConsole = true;
+    await send("Log.enable");
+
+    // Preserve the drawing buffer so that the checks can read the game canvas.
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, options) {
+        return getContext.call(this, type, type === "webgl2" ? { ...options, preserveDrawingBuffer: true } : options);
+      };
+    })()` });
+
+    async function openGame(query) {
+      const url = base + "/" + query;
+      await send("Page.navigate", { url });
+      await until(async () => {
+        if (errors.length) throw new Error(errors.join("\n"));
+        const state = await evaluate(`({
+          url: location.href,
+          frames: window.innStats?.frames || 0,
+          error: document.getElementById("error")?.textContent || ""
+        })`);
+        if (state.url !== url) return false;
+        if (state.error) throw new Error(state.error);
+        return state.frames >= 2;
+      }, url);
+    }
+
+    // The hearth is on the right side of the normal view. People outside this area continue to move.
+    async function hearthFrames() {
+      const result = await evaluate(`(async () => {
+        const canvas = document.getElementById("view");
+        const copy = document.createElement("canvas");
+        copy.width = canvas.width;
+        copy.height = canvas.height;
+        const ctx = copy.getContext("2d");
+        const read = () => {
+          ctx.drawImage(canvas, 0, 0);
+          return ctx.getImageData(440, 40, 140, 180).data;
+        };
+        const first = read();
+        const start = window.innStats.frames;
+        await new Promise((ok) => setTimeout(ok, 700));
+        const end = performance.now() + 10000;
+        while (window.innStats.frames < start + 2 && performance.now() < end) {
+          await new Promise((ok) => setTimeout(ok, 50));
+        }
+        if (window.innStats.frames < start + 2) throw new Error("The game stopped drawing frames.");
+        const second = read();
+        let changed = 0;
+        for (let i = 0; i < first.length; i += 4) {
+          if (first[i] !== second[i] || first[i + 1] !== second[i + 1] ||
+              first[i + 2] !== second[i + 2] || first[i + 3] !== second[i + 3]) changed++;
+        }
+        const all = ctx.getImageData(0, 0, copy.width, copy.height).data;
+        let nonblack = 0;
+        const colours = new Set();
+        for (let i = 0; i < all.length; i += 4) {
+          if (all[i] !== 0 || all[i + 1] !== 0 || all[i + 2] !== 0) nonblack++;
+          colours.add((all[i] << 16) | (all[i + 1] << 8) | all[i + 2]);
+        }
+        const gl = canvas.getContext("webgl2");
+        return { changed, nonblack, colours: colours.size, glError: gl.getError(), lost: gl.isContextLost() };
+      })()`);
+      if (result.nonblack === 0 || result.colours < 20) throw new Error("The inn image is black or empty.");
+      if (result.glError !== 0 || result.lost) throw new Error("WebGL error: " + result.glError);
+      if (errors.length) throw new Error(errors.join("\n"));
+      return result;
+    }
+
+    await openGame("?freeze=1");
+    const frozen = await hearthFrames();
+    if (frozen.changed !== 0) {
+      throw new Error("The frozen fire changed " + frozen.changed + " pixels between two frames.");
+    }
+    console.log("Frozen fire: two frames have identical pixels.");
+
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+      window.floatRequests = 0;
+      window.floatTextures = 0;
+      const proto = WebGL2RenderingContext.prototype;
+      const getExtension = proto.getExtension;
+      proto.getExtension = function(name) {
+        if (name === "EXT_color_buffer_float") {
+          window.floatRequests++;
+          return null;
+        }
+        return getExtension.call(this, name);
+      };
+      const texStorage2D = proto.texStorage2D;
+      proto.texStorage2D = function(...args) {
+        if (args[2] === this.RGBA16F) window.floatTextures++;
+        return texStorage2D.apply(this, args);
+      };
+    })()` });
+
+    await openGame("");
+    const fallback = await hearthFrames();
+    const floatState = await evaluate("({ requests: window.floatRequests, textures: window.floatTextures })");
+    if (!floatState.requests || floatState.textures) {
+      throw new Error("The game did not use the fallback without EXT_color_buffer_float.");
+    }
+    // Moving fire confirms that the compared area contains the fire.
+    if (fallback.changed === 0) throw new Error("The moving fire did not change between two frames.");
+    console.log("Fallback without EXT_color_buffer_float: the inn draws a visible image with no errors.");
+    collectConsole = false;
+    await send("Log.disable");
   }
 
   await send("Page.navigate", { url: base + "/__contact_sheet" });

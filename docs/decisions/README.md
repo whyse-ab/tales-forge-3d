@@ -9,4 +9,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0003](0003-publish-the-spike-to-github-pages.md) | Publish the spike to GitHub Pages |
 | [0004](0004-live-brenna-client-and-release-bundle.md) | Live Brenna client and release bundle |
 | [0005](0005-contact-sheets-for-asset-review.md) | Contact sheets for asset review |
-| [2026-12-29](2026-12-29-hearth-fire.md) | Hearth fire glow and freezing |
+| [0006](0006-hearth-fire.md) | Hearth fire glow and freezing |
