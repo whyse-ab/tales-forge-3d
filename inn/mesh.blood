@@ -148,3 +148,15 @@ pub fn tube(mut out: Vec<f32>, base: V3, r0: f32, r1: f32, h: f32, sides: u64, c
         tri(mut out, v3(base.x, base.y + h, base.z), t0, t1, colour)
     }
 }
+
+// Adds a pure shape to the mesh, scaled on each axis and moved to the spot.
+fn shape_point(q: rules.shapes.Point, spot: V3, size: V3) -> V3 {
+    v3(spot.x + q.x * size.x, spot.y + q.y * size.y, spot.z + q.z * size.z)
+}
+
+pub fn shaped(mut out: Vec<f32>, shape: [rules.shapes.Point], spot: V3, size: V3, colour: V3) {
+    for i in 0..(shape.len() / 3) {
+        tri(mut out, shape_point(shape[i * 3], spot, size), shape_point(shape[i * 3 + 1], spot, size),
+            shape_point(shape[i * 3 + 2], spot, size), colour)
+    }
+}

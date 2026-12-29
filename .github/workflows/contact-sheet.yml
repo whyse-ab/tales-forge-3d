@@ -5,6 +5,7 @@ on:
     paths:
       - 'inn/**'
       - 'rules/surface_noise.blood'
+      - 'rules/shapes.blood'
       - 'web/**'
       - 'tools/**'
       - 'build.sh'

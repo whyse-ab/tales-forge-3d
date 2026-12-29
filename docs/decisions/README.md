@@ -11,3 +11,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0005](0005-contact-sheets-for-asset-review.md) | Contact sheets for asset review |
 | [0006](0006-hearth-fire.md) | Hearth fire glow and freezing |
 | [0007](0007-stone-and-wood-texture.md) | Stone and wood texture |
+| [0008](0008-stone-and-wood-shapes.md) | Stone and wood shapes |
