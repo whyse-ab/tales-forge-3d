@@ -10,7 +10,7 @@ Play the spike at [The Valley Inn on GitHub Pages](https://whyse-ab.github.io/ta
 
 ## Status
 
-Spike. The first step is to find out whether our look and our characters work in Blood, in the browser only. See the [open issues](https://github.com/whyse-ab/tales-forge-3d/issues) and [decision 0002](docs/decisions/0002-blood-spike-go-or-no-go.md).
+Spike. The first step is to find out whether our look and our characters work in Blood, in the browser only. See the [open issues](https://github.com/whyse-ab/tales-forge-3d/issues), [decision 0002](docs/decisions/0002-blood-spike-go-or-no-go.md), and our [Blood World research notes](docs/research/blood-world.md).
 
 ## Build
 
