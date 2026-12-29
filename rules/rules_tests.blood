@@ -103,3 +103,59 @@ test "the player walks away during the delay, and Brenna returns to idle without
         assert !rules.talk.scroll_shown(t)
     }
 }
+
+// Live talk
+
+fn live_near(keep_moving: bool) -> rules.talk.Talk {
+    let t = rules.talk.set_live(rules.talk.new(keep_moving), true)
+    rules.talk.step(t, true, 0.0, 2.0)
+}
+
+test "a live reply from Brenna shows on the scroll after she waits and moves" {
+    let t = live_near(true)
+    assert t.phase is .Idle
+    t = rules.talk.start_live(t)
+    assert t.phase is .Waiting
+    assert !rules.talk.frozen(t)
+    t = rules.talk.step(t, true, 5.0, 2.0)
+    assert t.phase is .Waiting
+    t = rules.talk.receive_reply(t)
+    assert t.phase is .Showing
+    assert rules.talk.scroll_shown(t)
+    assert !t.fallback
+}
+
+test "an error or timeout shows the fallback line and ends the live wait" {
+    let t = rules.talk.start_live(live_near(true))
+    assert t.phase is .Waiting
+    t = rules.talk.receive_fallback(t)
+    assert t.phase is .Showing
+    assert rules.talk.scroll_shown(t)
+    assert t.fallback
+}
+
+test "walking away during a live wait drops the late reply" {
+    let t = rules.talk.start_live(live_near(true))
+    assert t.phase is .Waiting
+    t = rules.talk.step(t, false, 0.1, 2.0)
+    assert t.phase is .Idle
+    t = rules.talk.receive_reply(t)
+    assert t.phase is .Idle
+    assert !rules.talk.scroll_shown(t)
+    t = rules.talk.step(t, true, 0.1, 2.0)
+    t = rules.talk.receive_reply(t)
+    assert t.phase is .Idle
+    t = rules.talk.start_live(rules.talk.set_live(rules.talk.new(true), true))
+    assert t.phase is .Idle
+}
+
+test "with idle-during-reply off, Brenna freezes while she waits for a live reply" {
+    // The player sees Brenna stand still like a statue while the server prepares
+    // the reply, and Brenna seems less alive.
+    let t = rules.talk.start_live(live_near(false))
+    assert t.phase is .Waiting
+    t = rules.talk.step(t, true, 1.0, 2.0)
+    assert rules.talk.frozen(t)
+    t = rules.talk.receive_reply(t)
+    assert !rules.talk.frozen(t)
+}

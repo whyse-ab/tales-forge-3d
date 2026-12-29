@@ -1,3 +1,5 @@
+import { Socket } from "./phoenix.js";
+
 // Connects the Blood WebAssembly build to the browser: WebGL2, keys, taps and the scroll.
 const canvas = document.getElementById("view");
 const scroll = document.getElementById("scroll");
@@ -90,7 +92,14 @@ addEventListener("resize", resize);
 
 const keys = new Set();
 const bit = { KeyW: 1, ArrowUp: 1, KeyS: 2, ArrowDown: 2, KeyA: 4, ArrowLeft: 4, KeyD: 8, ArrowRight: 8 };
-addEventListener("keydown", (ev) => { if (bit[ev.code]) { keys.add(bit[ev.code]); ev.preventDefault(); } });
+addEventListener("keydown", (ev) => {
+  if (ev.target instanceof HTMLInputElement) return;
+  if (bit[ev.code]) { keys.add(bit[ev.code]); ev.preventDefault(); }
+});
+for (const input of document.querySelectorAll("input")) {
+  input.addEventListener("focus", () => keys.clear());
+  input.addEventListener("keydown", (ev) => ev.stopPropagation());
+}
 addEventListener("keyup", (ev) => { if (bit[ev.code]) keys.delete(bit[ev.code]); });
 
 canvas.addEventListener("pointerdown", (ev) => {
@@ -105,6 +114,201 @@ let frames = 0;
 let fpsStart = last;
 window.innStats = { fps: 0, frames: 0 };
 
+
+// Live talk with Brenna over Phoenix Channels.
+const scrollLine = scroll.querySelector("span");
+const scrollNote = document.getElementById("scroll-note");
+const offlineLine = scrollLine.textContent;
+const chat = document.getElementById("chat");
+const wordsInput = document.getElementById("chat-words");
+const sendButton = document.getElementById("chat-send");
+const access = document.getElementById("access");
+const reviewer = document.getElementById("reviewer");
+const reviewerInput = document.getElementById("reviewer-code");
+const reviewerNote = document.getElementById("reviewer-note");
+const codeKey = "tales-forge-reviewer-code";
+let live = false;
+let channel = null;
+let turn = null;
+
+function showLine(line, note = "") {
+  scrollLine.textContent = line;
+  scrollNote.textContent = note;
+  scrollNote.hidden = !note;
+}
+
+function setLive(on) {
+  if (live === on) return;
+  live = on;
+  turn = null;
+  e.inn_set_live(game, on ? 1 : 0);
+  showLine(offlineLine);
+}
+
+function saveCode(code) {
+  try {
+    if (code) sessionStorage.setItem(codeKey, code);
+    else sessionStorage.removeItem(codeKey);
+  } catch {
+    // The page still works when the browser restricts storage.
+  }
+}
+
+function savedCode() {
+  try {
+    return sessionStorage.getItem(codeKey) || "";
+  } catch {
+    return "";
+  }
+}
+
+function complete(reply, reason) {
+  turn = null;
+  if (typeof reply === "string") {
+    if (e.inn_talk_reply(game)) showLine(reply);
+    return;
+  }
+  if (e.inn_talk_fail(game)) {
+    showLine(
+      "My mind is elsewhere for a moment, friend. Ask me again, and I will listen.",
+      reason === "rate_limited" ? "Brenna needs a short rest. Come back and talk to her in a while." : "",
+    );
+  }
+}
+
+let connection = null;
+
+function connect(params) {
+  if (connection) return;
+  const socket = new Socket("/3d/socket", { params });
+  const ch = socket.channel("inn:valley", {});
+  connection = socket;
+  let joined = false;
+  let stopped = false;
+
+  function pause() {
+    if (turn) complete(null);
+    channel = null;
+    setLive(false);
+  }
+
+  function stop(message = "") {
+    if (stopped) return;
+    stopped = true;
+    ch.leave();
+    socket.disconnect();
+    connection = null;
+    pause();
+    if (params.code) {
+      access.hidden = false;
+      reviewerNote.textContent = message;
+      if (!joined) saveCode("");
+    }
+  }
+
+  function lost() {
+    if (stopped) return;
+    if (!joined) {
+      stop(params.code ? "Check your reviewer access code and try again." : "");
+      return;
+    }
+    pause();
+  }
+
+  socket.onError(lost);
+  socket.onClose(lost);
+  ch.onClose(() => stop());
+  ch.onError(lost);
+
+  ch.join()
+    .receive("ok", () => {
+      if (stopped) return;
+      joined = true;
+      channel = ch;
+      access.hidden = true;
+      access.open = false;
+      reviewerNote.textContent = "";
+      setLive(true);
+    })
+    .receive("error", (err) => {
+      const unavailable = err && err.reason === "unavailable";
+      stop(unavailable ? "Brenna is away from the bar. Enjoy the inn in offline mode." : "");
+    })
+    .receive("timeout", () => {
+      if (!joined) stop("The connection to Brenna took a long time. Try again.");
+    });
+  socket.connect();
+}
+
+async function startConnection() {
+  try {
+    const response = await fetch("/3d/token");
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!data) return;
+    if (typeof data.token === "string" && data.token) {
+      connect({ token: data.token });
+    } else if (data.token === null) {
+      access.hidden = false;
+      const code = savedCode();
+      if (code) connect({ code });
+    }
+  } catch {
+    // The GitHub Pages preview runs in offline mode.
+    setLive(false);
+  }
+}
+
+reviewer.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const code = reviewerInput.value.trim();
+  if (!code) return;
+  saveCode(code);
+  reviewerInput.value = "";
+  reviewerInput.blur();
+  connect({ code });
+});
+
+chat.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const words = wordsInput.value.trim();
+  if (!words || !live || !channel || turn || !e.inn_near_brenna(game)) return;
+  if (!e.inn_talk_start(game)) return;
+  wordsInput.value = "";
+  const current = {};
+  turn = current;
+  const active = () => {
+    if (turn !== current) return false;
+    if (!e.inn_near_brenna(game) || e.inn_phase(game) !== 1) {
+      turn = null;
+      return false;
+    }
+    return true;
+  };
+  channel.push("say", { words }, 20000)
+    .receive("ok", (data) => {
+      if (active()) complete(data && typeof data.reply === "string" ? data.reply : null);
+    })
+    .receive("error", (err) => {
+      if (active()) complete(null, err && err.reason);
+    })
+    .receive("timeout", () => {
+      if (active()) complete(null);
+    });
+});
+
+function renderChat() {
+  const near = e.inn_near_brenna(game) !== 0;
+  if (turn && (!near || e.inn_phase(game) !== 1)) turn = null;
+  const show = live && near;
+  if (!show && chat.contains(document.activeElement)) document.activeElement.blur();
+  chat.hidden = !show;
+  sendButton.disabled = turn !== null;
+  document.body.classList.toggle("chatting", show);
+}
+
+startConnection();
+
 function frame(now) {
   resize();
   const dt = Math.min((now - last) / 1000, 0.1);
@@ -114,6 +318,7 @@ function frame(now) {
   e.inn_keys(game, mask);
   e.inn_frame(game, dt);
   scroll.style.display = e.inn_scroll(game) ? "block" : "none";
+  renderChat();
   frames++;
   window.innStats.frames++;
   if (now - fpsStart >= 1000) {

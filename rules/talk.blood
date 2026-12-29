@@ -10,21 +10,39 @@ pub struct Talk {
     elapsed: f32
     delay: f32
     keep_moving: bool
+    live: bool
+    near: bool
+    fallback: bool
 }
 
 pub fn new(keep_moving: bool) -> Talk {
-    Talk { phase: .Idle, elapsed: 0.0, delay: 2.0, keep_moving: keep_moving }
+    Talk { phase: .Idle, elapsed: 0.0, delay: 2.0, keep_moving: keep_moving, live: false, near: false, fallback: false }
+}
+
+// Live mode waits for the server. Offline mode uses the simulated delay.
+pub fn set_live(t: Talk, live: bool) -> Talk {
+    let out = t
+    if out.live != live {
+        out.live = live
+        out.phase = .Idle
+        out.elapsed = 0.0
+        out.fallback = false
+    }
+    out
 }
 
 // near says whether the player stands at the bar in front of Brenna.
-// delay is the simulated reply delay for a new talk, between 1 and 3 seconds.
+// delay is the simulated reply delay for a new offline talk, between 1 and 3 seconds.
 pub fn step(t: Talk, near: bool, dt: f32, delay: f32) -> Talk {
     let out = t
+    out.near = near
     if !near {
         out.phase = .Idle
         out.elapsed = 0.0
+        out.fallback = false
         return out
     }
+    if out.live { return out }
     match out.phase {
         .Idle => {
             out.phase = .Waiting
@@ -40,7 +58,31 @@ pub fn step(t: Talk, near: bool, dt: f32, delay: f32) -> Talk {
     out
 }
 
-// True when Brenna stands still. She never does this while she waits, unless the
+pub fn start_live(t: Talk) -> Talk {
+    let out = t
+    if out.live && out.near && (out.phase is .Idle || out.phase is .Showing) {
+        out.phase = .Waiting
+        out.elapsed = 0.0
+        out.fallback = false
+    }
+    out
+}
+
+// A reply counts only while the player stands near Brenna and waits.
+fn finish(t: Talk, fallback: bool) -> Talk {
+    let out = t
+    if out.live && out.near && out.phase is .Waiting {
+        out.phase = .Showing
+        out.fallback = fallback
+    }
+    out
+}
+
+pub fn receive_reply(t: Talk) -> Talk { finish(t, false) }
+
+pub fn receive_fallback(t: Talk) -> Talk { finish(t, true) }
+
+// True when Brenna stands still. She keeps moving while she waits, unless the
 // idle-during-reply behaviour is off (the rule check).
 pub fn frozen(t: Talk) -> bool {
     t.phase is .Waiting && !t.keep_moving
