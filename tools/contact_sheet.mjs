@@ -1,4 +1,4 @@
-// Builds a contact sheet of one asset for four seeds, at dusk and in daylight.
+// Builds a contact sheet of the assets for four seeds, at dusk and in daylight.
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -11,7 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = join(root, "web");
 const output = join(root, "contact-sheet.png");
-const asset = process.argv[2] || "inn";
+const assets = process.argv[2] ? [process.argv[2]] : ["inn", "fire"];
 const seeds = [1, 2, 3, 4];
 const lights = ["dusk", "day"];
 const width = 640;
@@ -173,23 +173,25 @@ try {
   });
 
   const tiles = [];
-  for (const light of lights) {
-    for (const seed of seeds) {
-      const url = base + "/?" + new URLSearchParams({ asset, seed: String(seed), light });
-      await send("Page.navigate", { url });
-      await until(async () => {
-        if (errors.length) throw new Error(errors.join("\n"));
-        const state = await evaluate(`({
-          url: location.href,
-          ready: document.body?.dataset.assetReady === "true",
-          error: document.getElementById("error")?.textContent || ""
-        })`);
-        if (state.url !== url) return false;
-        if (state.error) throw new Error(state.error);
-        return state.ready;
-      }, url);
-      const shot = await send("Page.captureScreenshot", { format: "png", fromSurface: true });
-      tiles.push({ image: "data:image/png;base64," + shot.data, label: asset + " / seed " + seed + " / " + light });
+  for (const asset of assets) {
+    for (const light of lights) {
+      for (const seed of seeds) {
+        const url = base + "/?" + new URLSearchParams({ asset, seed: String(seed), light });
+        await send("Page.navigate", { url });
+        await until(async () => {
+          if (errors.length) throw new Error(errors.join("\n"));
+          const state = await evaluate(`({
+            url: location.href,
+            ready: document.body?.dataset.assetReady === "true",
+            error: document.getElementById("error")?.textContent || ""
+          })`);
+          if (state.url !== url) return false;
+          if (state.error) throw new Error(state.error);
+          return state.ready;
+        }, url);
+        const shot = await send("Page.captureScreenshot", { format: "png", fromSurface: true });
+        tiles.push({ image: "data:image/png;base64," + shot.data, label: asset + " / seed " + seed + " / " + light });
+      }
     }
   }
 
@@ -201,7 +203,7 @@ try {
     const labelHeight = 36;
     const canvas = document.createElement("canvas");
     canvas.width = ${width * seeds.length};
-    canvas.height = ${(height + 36) * lights.length};
+    canvas.height = ${(height + 36) * lights.length * assets.length};
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#111318";
     ctx.fillRect(0, 0, canvas.width, canvas.height);

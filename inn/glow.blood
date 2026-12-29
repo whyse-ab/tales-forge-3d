@@ -1,0 +1,105 @@
+// Soft glow from the fire and ACES filmic tone mapping.
+namespace inn.glow
+
+@derive(Copy)
+pub struct Glow { pub blur: u32, pub finish: u32, pub layout: u32 }
+
+const VS: str = """
+#version 300 es
+out vec2 v_uv;
+void main() {
+    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    v_uv = p;
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+
+const BLUR: str = """
+#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D u_source;
+uniform vec4 u_pass;
+out vec4 o;
+
+vec3 sample_light(vec2 uv) {
+    vec4 s = texture(u_source, uv);
+    if (u_pass.z > 0.5) {
+        // Only the fire writes into this channel, so lit walls and candles stay free of glow.
+        float fire = max(1.0 - s.a, 0.0);
+        float bright = max(fire - 0.8, 0.0);
+        return vec3(1.0, 0.58, 0.22) * bright;
+    }
+    return s.rgb;
+}
+
+void main() {
+    vec3 sum = sample_light(v_uv) * 0.204;
+    sum += (sample_light(v_uv + u_pass.xy) + sample_light(v_uv - u_pass.xy)) * 0.180;
+    sum += (sample_light(v_uv + 2.0 * u_pass.xy) + sample_light(v_uv - 2.0 * u_pass.xy)) * 0.124;
+    sum += (sample_light(v_uv + 3.0 * u_pass.xy) + sample_light(v_uv - 3.0 * u_pass.xy)) * 0.066;
+    sum += (sample_light(v_uv + 4.0 * u_pass.xy) + sample_light(v_uv - 4.0 * u_pass.xy)) * 0.028;
+    o = vec4(sum, 1.0);
+}
+"""
+
+const FINISH: str = """
+#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D u_source;
+uniform sampler2D u_scene;
+uniform vec4 u_flicker;
+out vec4 o;
+
+vec3 aces(vec3 x) {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+void main() {
+    vec3 scene = texture(u_scene, v_uv).rgb;
+    vec3 glow = texture(u_source, v_uv).rgb;
+    vec3 c = scene + glow * (0.30 * u_flicker.x);
+    vec3 x = max(c, vec3(0.0));
+    float luminance = dot(x, vec3(0.2126, 0.7152, 0.0722));
+    // Keep the palette's hues while the brightest parts move towards white.
+    vec3 retained = x * (aces(vec3(luminance * 0.8)).r / max(luminance, 0.00001));
+    vec3 filmic = aces(x * 0.8);
+    o = vec4(clamp(mix(retained, filmic, 0.35), 0.0, 1.0), 1.0);
+}
+"""
+
+pub fn create() -> Glow needs { inn.host.Gl } {
+    Glow {
+        blur: inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(BLUR)),
+        finish: inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FINISH)),
+        layout: inn.host.Gl.layout(),
+    }
+}
+
+pub fn finish(g: Glow, w: u32, h: u32, flicker: f32) needs { inn.host.Gl } {
+    let bw = if w / 4 > 0 { w / 4 } else { 1 }
+    let bh = if h / 4 > 0 { h / 4 } else { 1 }
+    inn.host.Gl.bind_layout(g.layout)
+
+    let b = g.blur
+    inn.host.Gl.use_program(b)
+    inn.host.Gl.post(2)
+    inn.host.Gl.set_texture(b, std.bytes.of_str("u_source"), 0, 1)
+    inn.host.Gl.set(b, std.bytes.of_str("u_pass"), 1.0 / bw.to_f32(), 0.0, 1.0, 0.0)
+    inn.host.Gl.draw(3)
+
+    inn.host.Gl.post(3)
+    inn.host.Gl.set_texture(b, std.bytes.of_str("u_source"), 0, 2)
+    inn.host.Gl.set(b, std.bytes.of_str("u_pass"), 0.0, 1.0 / bh.to_f32(), 0.0, 0.0)
+    inn.host.Gl.draw(3)
+
+    let f = g.finish
+    inn.host.Gl.use_program(f)
+    inn.host.Gl.post(0)
+    inn.host.Gl.set_texture(f, std.bytes.of_str("u_source"), 0, 3)
+    inn.host.Gl.set_texture(f, std.bytes.of_str("u_scene"), 1, 1)
+    inn.host.Gl.set(f, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)
+    inn.host.Gl.draw(3)
+    inn.host.Gl.post(4)
+}

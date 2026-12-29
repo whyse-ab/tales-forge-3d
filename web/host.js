@@ -4,7 +4,8 @@ import { Socket } from "./phoenix.js";
 const params = new URLSearchParams(location.search);
 // Later assets add their review drawing function here.
 const assets = new Map([
-  ["inn", (exports, game, seed, light) => exports.inn_review(game, seed, light === "day" ? 1 : 0)],
+  ["inn", (exports, game, seed, light) => exports.inn_review(game, seed, light === "day" ? 1 : 0, 0)],
+  ["fire", (exports, game, seed, light) => exports.inn_review(game, seed, light === "day" ? 1 : 0, 1)],
 ]);
 const seedText = params.get("seed") ?? "";
 const seed = Number(seedText);
@@ -42,6 +43,93 @@ function shader(type, source) {
   gl.compileShader(s);
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) fail(gl.getShaderInfoLog(s));
   return s;
+}
+
+// Targets: 0 = the canvas, 1 = the HDR scene, 2 and 3 = the two quarter-size glow passes.
+let hdrSupported = !!gl && !!gl.getExtension("EXT_color_buffer_float");
+let hdrTargets = [];
+let hdrActive = false;
+let hdrWidth = 0;
+let hdrHeight = 0;
+
+function unbindTextures() {
+  for (const unit of [0, 1]) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+  gl.activeTexture(gl.TEXTURE0);
+}
+
+let multisample = null;
+
+function releaseMultisample() {
+  if (!multisample) return;
+  gl.deleteFramebuffer(multisample.framebuffer);
+  gl.deleteRenderbuffer(multisample.color);
+  gl.deleteRenderbuffer(multisample.depth);
+  multisample = null;
+}
+
+function releaseHdr() {
+  releaseMultisample();
+  for (const t of hdrTargets) {
+    if (!t) continue;
+    gl.deleteFramebuffer(t.framebuffer);
+    gl.deleteTexture(t.texture);
+    if (t.depth) gl.deleteRenderbuffer(t.depth);
+  }
+  hdrTargets = [];
+}
+
+function createTarget(w, h, withDepth) {
+  const t = {
+    framebuffer: gl.createFramebuffer(),
+    texture: gl.createTexture(),
+    depth: null,
+    w,
+    h,
+  };
+  hdrTargets.push(t);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, t.texture);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, w, h);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.framebuffer);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.texture, 0);
+  if (withDepth && !createMultisample(w, h)) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.framebuffer);
+    t.depth = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, t.depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, t.depth);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.framebuffer);
+  return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+}
+
+// Keep the smooth edges of the canvas. The HDR scene can also use a single sample.
+function createMultisample(w, h) {
+  const available = Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) || []);
+  const samples = Math.max(0, ...available.filter((n) => n <= 4));
+  if (samples < 2) return false;
+  multisample = {
+    framebuffer: gl.createFramebuffer(),
+    color: gl.createRenderbuffer(),
+    depth: gl.createRenderbuffer(),
+  };
+  gl.bindFramebuffer(gl.FRAMEBUFFER, multisample.framebuffer);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, multisample.color);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA16F, w, h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, multisample.color);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, multisample.depth);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, w, h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, multisample.depth);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) return true;
+  releaseMultisample();
+  return false;
 }
 
 const env = {
@@ -82,6 +170,63 @@ const env = {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   },
   gl_draw: (count) => gl.drawArrays(gl.TRIANGLES, 0, count),
+  gl_begin(w, h) {
+    unbindTextures();
+    w = Math.max(1, w);
+    h = Math.max(1, h);
+    if (hdrSupported && (w !== hdrWidth || h !== hdrHeight)) {
+      releaseHdr();
+      hdrTargets = [null];
+      const bw = Math.max(1, Math.floor(w / 4));
+      const bh = Math.max(1, Math.floor(h / 4));
+      const ok = createTarget(w, h, true) && createTarget(bw, bh, false) && createTarget(bw, bh, false);
+      hdrWidth = w;
+      hdrHeight = h;
+      if (!ok) {
+        releaseHdr();
+        hdrSupported = false;
+      }
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    hdrActive = hdrSupported;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, hdrActive ? (multisample ? multisample.framebuffer : hdrTargets[1].framebuffer) : null);
+    return hdrActive ? 1 : 0;
+  },
+  gl_additive(on) {
+    if (on) {
+      gl.enable(gl.BLEND);
+      gl.depthMask(false);
+      if (hdrActive) {
+        // Subtract the fire's light from alpha to keep a separate mask of the fire.
+        gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_REVERSE_SUBTRACT);
+        gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ONE, gl.ONE);
+      } else {
+        gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
+      }
+    } else {
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_ADD);
+    }
+  },
+  gl_post(target) {
+    gl.disable(gl.DEPTH_TEST);
+    if (target === 2 && multisample) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, multisample.framebuffer);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, hdrTargets[1].framebuffer);
+      gl.blitFramebuffer(0, 0, hdrWidth, hdrHeight, 0, 0, hdrWidth, hdrHeight, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    }
+    const t = hdrTargets[target];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t && target < 4 ? t.framebuffer : null);
+    if (t && target < 4) gl.viewport(0, 0, t.w, t.h);
+    else gl.viewport(0, 0, hdrWidth, hdrHeight);
+  },
+  gl_set_texture(p, np, nn, unit, source) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, hdrTargets[source].texture);
+    gl.uniform1i(gl.getUniformLocation(programs[p - 1], text(np, nn)), unit);
+  },
 };
 
 const keepMoving = new URLSearchParams(location.search).get("freeze") === "1" ? 0 : 1;
