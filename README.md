@@ -4,6 +4,10 @@ The Valley Inn from [Tales Forge](https://github.com/whyse-ab/ex-tales-forge), a
 
 > You walk into the Valley Inn and it's already busy. The people there remember your face, have their own plans and act on them.
 
+## Play
+
+Play the spike at [The Valley Inn on GitHub Pages](https://whyse-ab.github.io/valley-inn-3d/).
+
 ## Status
 
 Spike. The first step is to find out whether our look and our characters work in Blood, in the browser only. See the [open issues](https://github.com/whyse-ab/valley-inn-3d/issues) and [decision 0002](docs/decisions/0002-blood-spike-go-or-no-go.md).
