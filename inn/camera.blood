@@ -1,0 +1,86 @@
+// A fixed three-quarter camera from above, orthographic, and the ray from a tap to the floor.
+namespace inn.camera
+
+@derive(Copy)
+pub struct Cam {
+    eye: inn.mesh.V3
+    right: inn.mesh.V3
+    up: inn.mesh.V3
+    fwd: inn.mesh.V3
+    half_h: f32
+}
+
+fn norm(v: inn.mesh.V3) -> inn.mesh.V3 {
+    let l = std.f32.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+    inn.mesh.v3(v.x / l, v.y / l, v.z / l)
+}
+
+fn cross(a: inn.mesh.V3, b: inn.mesh.V3) -> inn.mesh.V3 {
+    inn.mesh.v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+
+fn dot(a: inn.mesh.V3, b: inn.mesh.V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+
+pub fn new() -> Cam {
+    let target = inn.mesh.v3(rules.place.WIDTH / 2.0, 0.6, rules.place.DEPTH / 2.0)
+    let eye = inn.mesh.v3(target.x + 7.0, 11.0, target.z - 9.0)
+    let fwd = norm(inn.mesh.v3(target.x - eye.x, target.y - eye.y, target.z - eye.z))
+    let right = norm(cross(fwd, inn.mesh.v3(0.0, 1.0, 0.0)))
+    let up = cross(right, fwd)
+    Cam { eye: eye, right: right, up: up, fwd: fwd, half_h: 4.6 }
+}
+
+// Column-major view-projection for WebGL.
+// On a tall phone screen, zoom out so the room still fits across.
+fn half_height(c: Cam, aspect: f32) -> f32 {
+    if aspect < 1.0 { 6.8 / aspect } else { c.half_h }
+}
+
+pub fn view_proj(c: Cam, aspect: f32) -> Vec<f32> {
+    let half_h = half_height(c, aspect)
+    let half_w = half_h * aspect
+    let near = 0.1
+    let far = 60.0
+    let view = [
+        c.right.x, c.up.x, -c.fwd.x, 0.0,
+        c.right.y, c.up.y, -c.fwd.y, 0.0,
+        c.right.z, c.up.z, -c.fwd.z, 0.0,
+        -dot(c.right, c.eye), -dot(c.up, c.eye), dot(c.fwd, c.eye), 1.0,
+    ]
+    let proj = [
+        1.0 / half_w, 0.0, 0.0, 0.0,
+        0.0, 1.0 / half_h, 0.0, 0.0,
+        0.0, 0.0, -2.0 / (far - near), 0.0,
+        0.0, 0.0, -(far + near) / (far - near), 1.0,
+    ]
+    let out: Vec<f32> = []
+    for col in 0..4 {
+        for row in 0..4 {
+            let s = 0.0
+            for k in 0..4 { s += proj[k * 4 + row] * view[col * 4 + k] }
+            out.push(s)
+        }
+    }
+    move out
+}
+
+// Where the tap at (ndc_x, ndc_y) meets the floor.
+pub fn floor_point(c: Cam, ndc_x: f32, ndc_y: f32, aspect: f32) -> rules.place.Spot {
+    let half_h = half_height(c, aspect)
+    let sx = ndc_x * half_h * aspect
+    let sy = ndc_y * half_h
+    let o = inn.mesh.v3(
+        c.eye.x + c.right.x * sx + c.up.x * sy,
+        c.eye.y + c.right.y * sx + c.up.y * sy,
+        c.eye.z + c.right.z * sx + c.up.z * sy,
+    )
+    let t = -o.y / c.fwd.y
+    rules.place.Spot { x: o.x + c.fwd.x * t, z: o.z + c.fwd.z * t }
+}
+
+// The ground direction of screen-up and screen-right, for WASD.
+pub fn ground_axes(c: Cam) -> (rules.place.Spot, rules.place.Spot) {
+    let f = norm(inn.mesh.v3(c.fwd.x, 0.0, c.fwd.z))
+    let r = norm(inn.mesh.v3(c.right.x, 0.0, c.right.z))
+    (rules.place.Spot { x: f.x, z: f.z }, rules.place.Spot { x: r.x, z: r.z })
+}

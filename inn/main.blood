@@ -1,0 +1,294 @@
+// The browser entry: keeps the game state, steps it each frame and draws the room.
+namespace inn
+
+const SPEED: f32 = 2.6
+
+pub struct Game {
+    player: rules.place.Spot
+    yaw: f32
+    path: Vec<rules.place.Spot>
+    next: u64
+    talk: rules.talk.Talk
+    time: f32
+    walk_phase: f32
+    walking: bool
+    talks: u64
+    keys: u32
+    aspect: f32
+    width: u32
+    height: u32
+    program: u32
+    static_buf: u32
+    static_vao: u32
+    static_count: u32
+    dyn_buf: u32
+    dyn_vao: u32
+    ready: bool
+}
+
+const VS: str = """
+#version 300 es
+layout(location=0) in vec3 a_pos;
+layout(location=1) in vec3 a_normal;
+layout(location=2) in vec3 a_colour;
+uniform mat4 u_view_proj;
+out vec3 v_n;
+out vec3 v_c;
+out vec3 v_w;
+void main() {
+    v_n = a_normal;
+    v_c = a_colour;
+    v_w = a_pos;
+    gl_Position = u_view_proj * vec4(a_pos, 1.0);
+}
+"""
+
+const FS: str = """
+#version 300 es
+precision highp float;
+in vec3 v_n;
+in vec3 v_c;
+in vec3 v_w;
+uniform vec4 u_hearth;
+uniform vec4 u_window;
+uniform vec4 u_flicker;
+out vec4 o;
+void main() {
+    vec3 n = normalize(v_n);
+    vec3 to_h = u_hearth.xyz - v_w;
+    float d = length(to_h);
+    float warm = max(dot(n, to_h / d), 0.0) * u_hearth.w * u_flicker.x / (1.0 + 0.045 * d * d);
+    vec3 to_win = u_window.xyz - v_w;
+    float dw = length(to_win);
+    float cool = max(dot(n, to_win / dw), 0.0) * u_window.w / (1.0 + 0.03 * dw * dw);
+    float sky = 0.5 + 0.5 * n.y;
+    vec3 light = vec3(0.20, 0.19, 0.22) + vec3(0.10, 0.13, 0.20) * sky
+        + vec3(0.949, 0.647, 0.255) * warm + vec3(0.42, 0.55, 0.80) * cool;
+    vec3 c = v_c * light;
+    o = vec4(pow(c, vec3(0.85)), 1.0);
+}
+"""
+
+fn setup_layout(buf: u32) -> u32 needs { inn.host.Gl } {
+    let vao = inn.host.Gl.layout()
+    inn.host.Gl.bind_layout(vao)
+    inn.host.Gl.attr(0, 3, buf, 36, 0)
+    inn.host.Gl.attr(1, 3, buf, 36, 12)
+    inn.host.Gl.attr(2, 3, buf, 36, 24)
+    vao
+}
+
+fn prepare(mut g: Game) needs { inn.host.Gl } {
+    if g.ready { return }
+    g.program = inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FS))
+    let mesh = inn.room.build()
+    g.static_count = (mesh.len() / 9).to_u32()
+    g.static_buf = inn.host.Gl.buffer()
+    inn.host.Gl.upload(g.static_buf, mesh)
+    g.static_vao = setup_layout(g.static_buf)
+    g.dyn_buf = inn.host.Gl.buffer()
+    let empty: Vec<f32> = []
+    inn.host.Gl.upload(g.dyn_buf, empty)
+    g.dyn_vao = setup_layout(g.dyn_buf)
+    g.ready = true
+}
+
+// Walks along the click-to-go path. Returns the time left in this frame.
+fn follow_path(mut g: Game, dt: f32) -> f32 {
+    if g.next >= g.path.len() || dt <= 0.0 { return 0.0 }
+    let target = g.path[g.next]
+    let dx = target.x - g.player.x
+    let dz = target.z - g.player.z
+    let dist = std.f32.sqrt(dx * dx + dz * dz)
+    let step = SPEED * dt
+    g.walking = true
+    if dist <= step {
+        if !rules.collision.blocked(target.x, target.z) { g.player = target }
+        g.next += 1
+        if dist > 0.001 { g.yaw = std.f32.atan2(dx, dz) }
+        return follow_path(mut g, dt - dist / SPEED)
+    }
+    let before = g.player
+    g.player = rules.collision.walk(g.player, dx / dist * step, dz / dist * step)
+    g.yaw = std.f32.atan2(dx, dz)
+    let moved_x = g.player.x - before.x
+    let moved_z = g.player.z - before.z
+    if std.f32.abs(moved_x) < 0.0001 && std.f32.abs(moved_z) < 0.0001 { g.next = g.path.len() }
+    0.0
+}
+
+// keys: bit 1 = W (up the screen), 2 = S, 4 = A (left), 8 = D (right).
+fn step_move(mut g: Game, dt: f32) {
+    let k = g.keys
+    let fwd: f32 = (if k & 1 != 0 { 1.0 } else { 0.0 }) - (if k & 2 != 0 { 1.0 } else { 0.0 })
+    let side: f32 = (if k & 8 != 0 { 1.0 } else { 0.0 }) - (if k & 4 != 0 { 1.0 } else { 0.0 })
+    if fwd != 0.0 || side != 0.0 {
+        g.path.clear()
+        g.next = 0
+        let (up, right) = inn.camera.ground_axes(inn.camera.new())
+        let dx = up.x * fwd + right.x * side
+        let dz = up.z * fwd + right.z * side
+        let len = std.f32.sqrt(dx * dx + dz * dz)
+        g.player = rules.collision.walk(g.player, dx / len * SPEED * dt, dz / len * SPEED * dt)
+        g.yaw = std.f32.atan2(dx, dz)
+        g.walking = true
+        return
+    }
+    let _ = follow_path(mut g, dt)
+}
+
+fn people(g: Game) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let t = g.time
+    let stride = if g.walking { std.f32.sin(g.walk_phase) * 0.55 } else { 0.0 }
+    let bob = std.f32.sin(t * 1.6) * 0.02
+    inn.people.standing(mut out, g.player.x, g.player.z, g.yaw, stride, 0.0, 0.0, inn.people.player_look())
+
+    // Brenna: idle loop, or a glance and a gesture while she waits for the reply.
+    let b = rules.place.brenna()
+    let frozen = rules.talk.frozen(g.talk)
+    let waiting = g.talk.phase is .Waiting
+    let sway = if frozen { 0.0 } else { std.f32.sin(t * 1.8) * 0.12 }
+    let turn = if frozen { 0.0 } else if waiting { std.f32.sin(t * 2.4) * 0.6 } else { std.f32.sin(t * 0.7) * 0.35 }
+    let gesture = if waiting && !frozen { 0.9 + std.f32.sin(t * 3.0) * 0.35 } else { 0.0 }
+    let face_player = std.f32.atan2(g.player.x - b.x, g.player.z - b.z)
+    let face = if waiting || g.talk.phase is .Showing { face_player } else { 3.1416 + sway * 0.5 }
+    inn.people.standing(mut out, b.x, b.z + bob, face, sway, gesture, turn, inn.people.brenna_look())
+
+    // The seated guest, with a slow idle sway.
+    let s = rules.place.guest()
+    inn.people.seated(mut out, s.x, s.z, 3.1416, std.f32.sin(t * 1.3) * 0.015, inn.people.guest_look())
+    move out
+}
+
+fn draw(mut g: Game) needs { inn.host.Gl } {
+    prepare(mut g)
+    inn.host.Gl.viewport(g.width, g.height)
+    let night = inn.mesh.rgb(inn.mesh.NIGHT)
+    inn.host.Gl.clear(night.x, night.y, night.z)
+    let p = g.program
+    inn.host.Gl.use_program(p)
+    let vp = inn.camera.view_proj(inn.camera.new(), g.aspect)
+    inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
+    inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), 1.6, 0.9, 4.6, 2.6)
+    inn.host.Gl.set(p, std.bytes.of_str("u_window"), 10.3, 2.1, 8.2, 1.3)
+    let flicker = 0.92 + 0.08 * std.f32.sin(g.time * 9.0) * std.f32.sin(g.time * 5.3)
+    inn.host.Gl.set(p, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)
+    inn.host.Gl.bind_layout(g.static_vao)
+    inn.host.Gl.draw(g.static_count)
+    let dyn = people(g)
+    inn.host.Gl.bind_layout(g.dyn_vao)
+    inn.host.Gl.upload(g.dyn_buf, dyn)
+    inn.host.Gl.draw((dyn.len() / 9).to_u32())
+}
+
+@export("inn_new")
+pub fn inn_new(keep_moving: u32) -> u64 {
+    let g = Game {
+        player: rules.place.player_start(),
+        yaw: 0.0,
+        path: [],
+        next: 0,
+        talk: rules.talk.new(keep_moving != 0),
+        time: 0.0,
+        walk_phase: 0.0,
+        walking: false,
+        talks: 0,
+        keys: 0,
+        aspect: 1.5,
+        width: 1,
+        height: 1,
+        program: 0,
+        static_buf: 0,
+        static_vao: 0,
+        static_count: 0,
+        dyn_buf: 0,
+        dyn_vao: 0,
+        ready: false,
+    }
+    std.hot.box_new(move g)
+}
+
+@export("inn_resize")
+pub fn inn_resize(h: u64, w: u32, ht: u32) {
+    let g = std.hot.box_take<Game>(h)
+    g.width = w
+    g.height = ht
+    if ht > 0 { g.aspect = w.to_f32() / ht.to_f32() }
+    std.hot.box_put<Game>(h, move g)
+}
+
+@export("inn_keys")
+pub fn inn_keys(h: u64, keys: u32) {
+    let g = std.hot.box_take<Game>(h)
+    g.keys = keys
+    std.hot.box_put<Game>(h, move g)
+}
+
+@export("inn_tap")
+pub fn inn_tap(h: u64, ndc_x: f32, ndc_y: f32) {
+    let g = std.hot.box_take<Game>(h)
+    let to = inn.camera.floor_point(inn.camera.new(), ndc_x, ndc_y, g.aspect)
+    let r = rules.path.route(g.player, to)
+    g.path = if r.found { r.points } else { [] }
+    g.next = 0
+    std.hot.box_put<Game>(h, move g)
+}
+
+@export("inn_frame")
+pub fn inn_frame(h: u64, dt_in: f32) {
+    let g = std.hot.box_take<Game>(h)
+    let dt = std.f32.clamp(dt_in, 0.0, 0.1)
+    g.time += dt
+    let before = g.player
+    g.walking = false
+    step_move(mut g, dt)
+    if g.walking { g.walk_phase += dt * 9.0 }
+    let moved = std.f32.abs(g.player.x - before.x) + std.f32.abs(g.player.z - before.z)
+    if moved < 0.0001 { g.walking = false }
+    let near = rules.place.near_brenna(g.player)
+    let delay = 1.0 + (g.talks % 3).to_f32() * 0.9
+    let was_idle = g.talk.phase is .Idle
+    g.talk = rules.talk.step(g.talk, near, dt, delay)
+    if was_idle && g.talk.phase is .Waiting { g.talks += 1 }
+    provide { inn.host.Gl } { draw(mut g) }
+    std.hot.box_put<Game>(h, move g)
+}
+
+@export("inn_scroll")
+pub fn inn_scroll(h: u64) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let shown = if rules.talk.scroll_shown(g.talk) { 1 } else { 0 }
+    std.hot.box_put<Game>(h, move g)
+    shown
+}
+
+@export("inn_phase")
+pub fn inn_phase(h: u64) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let p = match g.talk.phase {
+        .Idle => 0
+        .Waiting => 1
+        .Showing => 2
+    }
+    std.hot.box_put<Game>(h, move g)
+    p
+}
+
+@export("inn_x")
+pub fn inn_x(h: u64) -> f32 {
+    let g = std.hot.box_take<Game>(h)
+    let x = g.player.x
+    std.hot.box_put<Game>(h, move g)
+    x
+}
+
+@export("inn_z")
+pub fn inn_z(h: u64) -> f32 {
+    let g = std.hot.box_take<Game>(h)
+    let z = g.player.z
+    std.hot.box_put<Game>(h, move g)
+    z
+}
+
+pub fn main() -> u8 { 0 }

@@ -1,0 +1,89 @@
+// Click-to-go: a breadth-first search on a grid finds a path around furniture.
+namespace rules.path
+
+const CELL: f32 = 0.25
+
+fn cols() -> u64 { (rules.place.WIDTH / CELL).to_u64() }
+fn rows() -> u64 { (rules.place.DEPTH / CELL).to_u64() }
+
+fn centre(c: u64, r: u64) -> rules.place.Spot {
+    rules.place.Spot { x: (c.to_f32() + 0.5) * CELL, z: (r.to_f32() + 0.5) * CELL }
+}
+
+fn cell_of(v: f32, n: u64) -> u64 {
+    let i = (v / CELL).to_u64()
+    if i >= n { n - 1 } else { i }
+}
+
+fn open(c: u64, r: u64) -> bool {
+    let p = centre(c, r)
+    !rules.collision.blocked(p.x, p.z)
+}
+
+// The path from the player to the tapped spot, as points to walk through in order.
+// No path: the result is empty and found is false.
+// The spot where the player already stands: the result is empty and found is true.
+pub struct Route { found: bool, points: Vec<rules.place.Spot> }
+
+pub fn route(from: rules.place.Spot, to: rules.place.Spot) -> Route {
+    if rules.collision.blocked(to.x, to.z) { return Route { found: false, points: [] } }
+    let dx = to.x - from.x
+    let dz = to.z - from.z
+    if std.f32.sqrt(dx * dx + dz * dz) < 0.2 { return Route { found: true, points: [] } }
+
+    let w = cols()
+    let h = rows()
+    let n = w * h
+    let start = cell_of(from.z, h) * w + cell_of(from.x, w)
+    let goal = cell_of(to.z, h) * w + cell_of(to.x, w)
+
+    let prev: Vec<i64> = []
+    let seen: Vec<bool> = []
+    for _ in 0..n {
+        prev.push(-1)
+        seen.push(false)
+    }
+    let queue: Vec<u64> = [start]
+    seen[start] = true
+    let head: u64 = 0
+    let reached = start == goal
+    while head < queue.len() && !reached {
+        let cur = queue[head]
+        head += 1
+        let c = cur % w
+        let r = cur / w
+        let next: Vec<u64> = []
+        if c + 1 < w { next.push(cur + 1) }
+        if c > 0 { next.push(cur - 1) }
+        if r + 1 < h { next.push(cur + w) }
+        if r > 0 { next.push(cur - w) }
+        for nb in next {
+            if seen[nb] { continue }
+            let nc = nb % w
+            let nr = nb / w
+            if nb != goal && !open(nc, nr) { continue }
+            seen[nb] = true
+            prev[nb] = cur.to_i64()
+            if nb == goal { reached = true }
+            queue.push(nb)
+        }
+    }
+    if !reached { return Route { found: false, points: [] } }
+
+    let back: Vec<rules.place.Spot> = []
+    let at = goal
+    while at != start {
+        let c = at % w
+        let r = at / w
+        back.push(centre(c, r))
+        at = prev[at].to_u64()
+    }
+    let points: Vec<rules.place.Spot> = []
+    let i = back.len()
+    while i > 0 {
+        i -= 1
+        points.push(back[i])
+    }
+    if points.is_empty() { points.push(to) } else { points[points.len() - 1] = to }
+    Route { found: true, points: move points }
+}

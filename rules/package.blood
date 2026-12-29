@@ -1,0 +1,2 @@
+// The pure rules: the place, collision, click-to-go paths and Brenna's talk. No FFI, so blood test links them natively.
+Package { name: "rules" }

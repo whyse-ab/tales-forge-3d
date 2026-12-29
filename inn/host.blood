@@ -1,0 +1,17 @@
+// What the Blood build asks of the browser: WebGL2 calls.
+namespace inn.host
+
+pub extern service Gl {
+    fn program(vs: [u8], fs: [u8]) -> u32 = "gl_program"
+    fn use_program(p: u32) = "gl_use"
+    fn set(p: u32, name: [u8], x: f32, y: f32, z: f32, w: f32) = "gl_set"
+    fn set_mat(p: u32, name: [u8], m: [f32]) = "gl_set_mat"
+    fn buffer() -> u32 = "gl_buffer"
+    fn upload(b: u32, d: [f32]) = "gl_upload"
+    fn layout() -> u32 = "gl_layout"
+    fn bind_layout(v: u32) = "gl_bind_layout"
+    fn attr(loc: u32, size: u32, b: u32, stride: u32, offset: u32) = "gl_attr"
+    fn viewport(w: u32, h: u32) = "gl_viewport"
+    fn clear(r: f32, g: f32, b: f32) = "gl_clear"
+    fn draw(count: u32) = "gl_draw"
+}

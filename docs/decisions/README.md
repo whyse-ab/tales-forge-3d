@@ -5,3 +5,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | # | Decision |
 |---|---|
 | [0001](0001-separate-repo-for-the-3d-spike.md) | Separate repo for the 3D spike |
+| [0002](0002-blood-spike-go-or-no-go.md) | Blood spike: go or no-go |

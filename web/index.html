@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>The Valley Inn</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1b2030; overflow: hidden; font-family: Georgia, "Times New Roman", serif; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  #scroll {
+    position: fixed; left: 50%; bottom: 6vh; transform: translateX(-50%);
+    max-width: min(86vw, 420px); padding: 14px 22px 16px;
+    background: #efe4c9; color: #2a2016; border: 2px solid #82572d; border-radius: 6px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.45); font-size: 19px; line-height: 1.35; text-align: center;
+    display: none;
+  }
+  #scroll b { display: block; color: #8e2a22; font-weight: normal; margin-bottom: 4px; }
+  #hint { position: fixed; top: 10px; left: 12px; right: 70px; color: #dce3ea; opacity: .75; font-size: 14px; pointer-events: none; }
+  #fps { position: fixed; top: 10px; right: 12px; color: #dce3ea; opacity: .75; font: 13px sans-serif; pointer-events: none; }
+  #error { position: fixed; inset: 0; display: none; place-items: center; color: #efe4c9; padding: 24px; text-align: center; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="scroll"><b>Brenna Holt</b><span>Welcome to the Valley Inn. Sit by the fire, and I will bring you something warm.</span></div>
+<div id="hint">Walk with WASD, or tap or click to go. Walk up to Brenna at the bar.</div>
+<div id="fps"></div>
+<div id="error"></div>
+<script type="module" src="host.js"></script>
+</body>
+</html>

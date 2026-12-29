@@ -1,0 +1,49 @@
+// Brenna's talk: she waits for the reply and keeps moving until it arrives.
+namespace rules.talk
+
+@derive(Copy, Eq)
+pub enum Phase { Idle, Waiting, Showing }
+
+@derive(Copy)
+pub struct Talk {
+    phase: Phase
+    elapsed: f32
+    delay: f32
+    keep_moving: bool
+}
+
+pub fn new(keep_moving: bool) -> Talk {
+    Talk { phase: .Idle, elapsed: 0.0, delay: 2.0, keep_moving: keep_moving }
+}
+
+// near says whether the player stands at the bar in front of Brenna.
+// delay is the simulated reply delay for a new talk, between 1 and 3 seconds.
+pub fn step(t: Talk, near: bool, dt: f32, delay: f32) -> Talk {
+    let out = t
+    if !near {
+        out.phase = .Idle
+        out.elapsed = 0.0
+        return out
+    }
+    match out.phase {
+        .Idle => {
+            out.phase = .Waiting
+            out.elapsed = 0.0
+            out.delay = std.f32.clamp(delay, 1.0, 3.0)
+        }
+        .Waiting => {
+            out.elapsed += dt
+            if out.elapsed >= out.delay { out.phase = .Showing }
+        }
+        .Showing => {}
+    }
+    out
+}
+
+// True when Brenna stands still. She never does this while she waits, unless the
+// idle-during-reply behaviour is off (the rule check).
+pub fn frozen(t: Talk) -> bool {
+    t.phase is .Waiting && !t.keep_moving
+}
+
+pub fn scroll_shown(t: Talk) -> bool { t.phase is .Showing }
