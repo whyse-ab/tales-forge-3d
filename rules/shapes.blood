@@ -1,0 +1,280 @@
+// Pure shapes for the inn: turned vessels, boards and rocks cut from a ball.
+namespace rules.shapes
+
+@derive(Copy, Eq)
+pub struct Point { pub x: f32, pub y: f32, pub z: f32 }
+
+pub fn point(x: f32, y: f32, z: f32) -> Point { Point { x: x, y: y, z: z } }
+
+priv fn random(i: u64, channel: u32, seed: u32) -> f32 {
+    rules.surface_noise.hash(i.to_u32(), channel, seed)
+}
+
+priv fn triangle(mut out: Vec<Point>, a: Point, b: Point, c: Point) {
+    out.push(a)
+    out.push(b)
+    out.push(c)
+}
+
+// Spins pairs of radius and height around the upright axis.
+// The outline starts at the bottom and follows the outside surface.
+// A point on the axis closes an end. The result is a list of triangles.
+pub fn turned(outline: [f32], sides: u64) -> Vec<Point> {
+    let out: Vec<Point> = []
+    let count = outline.len() / 2
+    for j in 1..count {
+        let r0 = outline[(j - 1) * 2]
+        let y0 = outline[(j - 1) * 2 + 1]
+        let r1 = outline[j * 2]
+        let y1 = outline[j * 2 + 1]
+        for i in 0..sides {
+            let a0 = std.f32.TAU * i.to_f32() / sides.to_f32()
+            let a1 = std.f32.TAU * ((i + 1) % sides).to_f32() / sides.to_f32()
+            let b0 = point(r0 * std.f32.cos(a0), y0, r0 * std.f32.sin(a0))
+            let b1 = point(r0 * std.f32.cos(a1), y0, r0 * std.f32.sin(a1))
+            let t0 = point(r1 * std.f32.cos(a0), y1, r1 * std.f32.sin(a0))
+            let t1 = point(r1 * std.f32.cos(a1), y1, r1 * std.f32.sin(a1))
+            if r1 > 0.0 { triangle(mut out, b0, t0, t1) }
+            if r0 > 0.0 { triangle(mut out, b0, t1, b1) }
+        }
+    }
+    move out
+}
+
+// A board centred in a horizontal surface. Its length runs along x.
+@derive(Copy, Eq)
+pub struct Plank {
+    pub x: f32,
+    pub z: f32,
+    pub length: f32,
+    pub width: f32,
+    pub tone: u32,
+}
+
+priv fn wood_tone(tone: u32) -> u32 {
+    if tone == 0 { return 0x82572d }
+    let k = if tone == 1 { 0.2f32 } else { 0.4f32 }
+    let r = 130.0 + (59.0 - 130.0) * k
+    let g = 87.0 + (38.0 - 87.0) * k
+    let b = 45.0 + (24.0 - 45.0) * k
+    (r + 0.5).to_u32() * 65536 + (g + 0.5).to_u32() * 256 + (b + 0.5).to_u32()
+}
+
+// Neighbouring boards share their long edges. Each board stays inside the surface.
+pub fn planks(length: f32, width: f32, count: u64, seed: u32) -> Vec<Plank> {
+    let weights: Vec<f32> = []
+    let total: f32 = 0.0
+    for i in 0..count {
+        let w = 0.9 + 0.2 * random(i, 1, seed)
+        weights.push(w)
+        total += w
+    }
+    let out: Vec<Plank> = []
+    let start = -width / 2.0
+    let tone = (random(0, 4, seed) * 3.0).to_u32() % 3
+    for i in 0..count {
+        let w = width * weights[i] / total
+        let left = length * 0.012 * random(i, 2, seed)
+        let right = length * 0.012 * random(i, 3, seed)
+        if i > 0 {
+            tone = (tone + 1 + (random(i, 4, seed) * 2.0).to_u32() % 2) % 3
+        }
+        out.push(Plank {
+            x: (left - right) / 2.0,
+            z: start + w / 2.0,
+            length: length - left - right,
+            width: w,
+            tone: wood_tone(tone),
+        })
+        start += w
+    }
+    move out
+}
+
+priv fn dot(a: Point, b: Point) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+
+priv fn cross(a: Point, b: Point) -> Point {
+    point(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+
+priv fn scale(a: Point, k: f32) -> Point { point(a.x * k, a.y * k, a.z * k) }
+
+priv fn unit(a: Point) -> Point { scale(a, 1.0 / std.f32.sqrt(dot(a, a))) }
+
+priv fn near(a: Point, b: Point) -> bool {
+    let d = point(a.x - b.x, a.y - b.y, a.z - b.z)
+    dot(d, d) < 0.0000000001
+}
+
+priv fn append_corner(mut face: Vec<Point>, p: Point) {
+    if face.len() > 0 {
+        if near(face[face.len() - 1], p) { return }
+    }
+    face.push(p)
+}
+
+// Keeps the part of a convex solid where dot(p, n) <= d and closes the cut.
+priv fn cut(move faces: Vec<Vec<Point>>, n: Point, d: f32) -> Vec<Vec<Point>> {
+    let out: Vec<Vec<Point>> = []
+    let cap: Vec<Point> = []
+    let removed = false
+    for f in move faces {
+        let next: Vec<Point> = []
+        for i in 0..f.len() {
+            let a = f[i]
+            let b = f[(i + 1) % f.len()]
+            let da = dot(a, n) - d
+            let db = dot(b, n) - d
+            if da <= 0.0 {
+                append_corner(mut next, a)
+            } else {
+                removed = true
+            }
+            if (da < 0.0 && db > 0.0) || (da > 0.0 && db < 0.0) {
+                let t = da / (da - db)
+                let p = point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)
+                append_corner(mut next, p)
+            }
+        }
+        if next.len() > 1 && near(next[0], next[next.len() - 1]) {
+            next.truncate(next.len() - 1)
+        }
+        if next.len() >= 3 {
+            for p in next {
+                if std.f32.abs(dot(p, n) - d) < 0.00001 {
+                    let found = false
+                    for q in cap {
+                        if near(p, q) { found = true }
+                    }
+                    if !found { cap.push(p) }
+                }
+            }
+            out.push(move next)
+        }
+    }
+    if removed && cap.len() >= 3 {
+        out.push(order_cap(move cap, n))
+    }
+    move out
+}
+
+priv fn order_cap(move cap: Vec<Point>, n: Point) -> Vec<Point> {
+    let cx: f32 = 0.0
+    let cy: f32 = 0.0
+    let cz: f32 = 0.0
+    for p in cap {
+        cx += p.x
+        cy += p.y
+        cz += p.z
+    }
+    let k = 1.0 / cap.len().to_f32()
+    let helper = if std.f32.abs(n.y) < 0.9 { point(0.0, 1.0, 0.0) } else { point(1.0, 0.0, 0.0) }
+    let u = unit(cross(helper, n))
+    let v = cross(n, u)
+    let angles: Vec<f32> = []
+    for p in cap {
+        let d = point(p.x - cx * k, p.y - cy * k, p.z - cz * k)
+        angles.push(std.f32.atan2(dot(d, v), dot(d, u)))
+    }
+    for i in 1..cap.len() {
+        let j = i
+        while j > 0 {
+            if angles[j - 1] <= angles[j] { break }
+            let a = angles[j - 1]
+            angles[j - 1] = angles[j]
+            angles[j] = a
+            let p = cap[j - 1]
+            cap[j - 1] = cap[j]
+            cap[j] = p
+            j -= 1
+        }
+    }
+    move cap
+}
+
+// Cuts a ball with random planes. The rock fits inside -0.5 to 0.5 on each axis.
+pub fn rock(seed: u32) -> Vec<Point> {
+    let outline: Vec<f32> = [0.0f32, -1.0]
+    let rings: u64 = 6
+    for j in 1..rings {
+        let a = -std.f32.HALF_PI + 2.0 * std.f32.HALF_PI * j.to_f32() / rings.to_f32()
+        outline.push(std.f32.cos(a))
+        outline.push(std.f32.sin(a))
+    }
+    outline.push(0.0)
+    outline.push(1.0)
+    let ball = turned(outline, 10)
+    let faces: Vec<Vec<Point>> = []
+    for i in 0..(ball.len() / 3) {
+        faces.push([scale(ball[i * 3], 1.2), scale(ball[i * 3 + 1], 1.2), scale(ball[i * 3 + 2], 1.2)])
+    }
+    // Boundary cuts keep neighbouring rocks in separate cells.
+    let bound: f32 = 0.82
+    let axes = [
+        point(1.0, 0.0, 0.0), point(-1.0, 0.0, 0.0),
+        point(0.0, 1.0, 0.0), point(0.0, -1.0, 0.0),
+        point(0.0, 0.0, 1.0), point(0.0, 0.0, -1.0),
+    ]
+    for n in axes {
+        faces = cut(move faces, n, bound - 0.06 * random(0, 5, seed))
+    }
+    let cuts: u64 = 8
+    for i in 0..cuts {
+        let y = std.f32.clamp(1.0 - 2.0 * (i.to_f32() + 0.5) / cuts.to_f32()
+            + 0.3 * (random(i, 6, seed) - 0.5), -0.98, 0.98)
+        let a = std.f32.TAU * (i.to_f32() * 0.381966 + 0.25 * random(i, 7, seed) + random(0, 8, seed))
+        let r = std.f32.sqrt(1.0 - y * y)
+        let n = point(r * std.f32.cos(a), y, r * std.f32.sin(a))
+        let d = 0.62 + 0.16 * random(i, 9, seed)
+        faces = cut(move faces, n, d)
+    }
+    let out: Vec<Point> = []
+    let k = 0.5 / bound
+    for f in faces {
+        for j in 1..(f.len() - 1) {
+            triangle(mut out, scale(f[0], k), scale(f[j], k), scale(f[j + 1], k))
+        }
+    }
+    move out
+}
+
+test "a turned shape has the expected number of triangles" {
+    let outline = [0.0f32, 0.0, 1.0, 0.0, 1.2, 1.0, 1.0, 2.0, 0.0, 2.0]
+    let shape = turned(outline, 12)
+    // Two flat ends and two side bands.
+    assert shape.len() / 3 == 12 + 2 * 12 * 2 + 12
+}
+
+test "the same seed gives the same rock" {
+    let a = rock(7)
+    let b = rock(7)
+    let c = rock(8)
+    assert a.len() >= 12
+    assert a == b
+    assert a != c
+    for p in a {
+        assert std.f32.abs(p.x) <= 0.5001
+        assert std.f32.abs(p.y) <= 0.5001
+        assert std.f32.abs(p.z) <= 0.5001
+    }
+}
+
+test "planks meet along their edges and stay inside the surface" {
+    for seed in [0u32, 1, 2, 3, 4294967295] {
+        let boards = planks(2.8, 1.4, 5, seed)
+        assert boards.len() == 5
+        for i in 0..boards.len() {
+            let p = boards[i]
+            assert std.f32.abs(p.x) + p.length / 2.0 <= 1.4001
+            if i > 0 {
+                let before = boards[i - 1]
+                let edge = before.z + before.width / 2.0
+                assert std.f32.abs(edge - (p.z - p.width / 2.0)) < 0.0001
+            }
+        }
+        let first = boards[0]
+        let last = boards[4]
+        assert std.f32.abs(first.z - first.width / 2.0 + 0.7) < 0.0001
+        assert std.f32.abs(last.z + last.width / 2.0 - 0.7) < 0.0001
+    }
+}

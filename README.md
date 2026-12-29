@@ -41,9 +41,9 @@ Open `?asset=inn&seed=2&light=day` to see one asset from a fixed camera at a fix
 
 - `asset=inn` shows the whole inn.
 - `asset=fire` shows the hearth close up.
-- `asset=stone` shows the stone hearth and floor close up.
-- `asset=wood` shows the wooden bar and the plaster wall close up.
-- `seed` takes a whole number from 0 to 4294967295. The seed changes the shape of the flame and the surface texture.
+- `asset=stone` shows the hearth rocks close up.
+- `asset=wood` shows the barrels, mugs and planks close up.
+- `seed` takes a whole number from 0 to 4294967295. The seed changes the shape of the flame, the surface texture, the planks and the hearth rocks.
 - `light=dusk` uses the normal lighting and is the default. `light=day` uses brighter, cooler light for review.
 
 An unknown asset or a missing seed shows the normal game.
@@ -59,7 +59,7 @@ The script writes `contact-sheet.png` in the repository root. It shows the inn, 
 
 ## Layout
 
-- `rules/`: the place, collision, click-to-go paths, Brenna's talk and the surface texture, with unit tests.
+- `rules/`: the place, collision, click-to-go paths, Brenna's talk, the surface texture and the prop shapes, with unit tests.
 - `inn/`: the browser build. It builds the room and the people in code and draws them with WebGL2.
 - `web/`: the static page and the JavaScript host that connects Blood to WebGL2.
 

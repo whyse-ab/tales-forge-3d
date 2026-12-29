@@ -35,13 +35,13 @@ pub fn fire() -> Cam {
 
 pub fn stone() -> Cam {
     let h = inn.room.hearth()
-    let target = inn.mesh.v3(h.x + 1.2, h.y + 0.8, h.z - 0.2)
-    looking(target, inn.mesh.v3(target.x + 8.0, target.y + 6.0, target.z - 5.0), 1.85, 1.85)
+    let target = inn.mesh.v3(h.x + 1.2, h.y + 1.35, h.z)
+    looking(target, inn.mesh.v3(target.x + 8.0, target.y + 3.0, target.z - 3.0), 1.75, 1.75)
 }
 
 pub fn wood() -> Cam {
-    let target = inn.mesh.v3(6.1, 1.3, 7.3)
-    looking(target, inn.mesh.v3(target.x + 5.0, target.y + 4.5, target.z - 8.0), 1.85, 1.85)
+    let target = inn.mesh.v3(3.7, 0.45, 4.6)
+    looking(target, inn.mesh.v3(target.x + 0.6, target.y + 4.0, target.z - 8.0), 1.4, 1.85)
 }
 
 fn looking(target: inn.mesh.V3, eye: inn.mesh.V3, half_h: f32, min_half_w: f32) -> Cam {

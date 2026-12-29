@@ -4,7 +4,7 @@ namespace rules.surface_noise
 pub const SIZE: u64 = 256
 
 @overflow(wrap)
-priv fn hash(x: u32, y: u32, seed: u32) -> f32 {
+pub fn hash(x: u32, y: u32, seed: u32) -> f32 {
     let h = seed ^ (x * 0x9e3779b9) ^ (y * 0x85ebca6b)
     h = (h ^ (h >> 16)) * 0x7feb352d
     h = (h ^ (h >> 15)) * 0x846ca68b
