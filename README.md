@@ -6,7 +6,36 @@ The Valley Inn from [Tales Forge](https://github.com/whyse-ab/ex-tales-forge), a
 
 ## Status
 
-Spike. The first step is to find out whether our look and our characters work in Blood, in the browser only. See the [open issues](https://github.com/whyse-ab/valley-inn-3d/issues).
+Spike. The first step is to find out whether our look and our characters work in Blood, in the browser only. See the [open issues](https://github.com/whyse-ab/valley-inn-3d/issues) and [decision 0002](docs/decisions/0002-blood-spike-go-or-no-go.md).
+
+## Build
+
+You need Blood 0.0.21, `clang` and `wasm-ld`. If `clang` or `wasm-ld` is not on your PATH, set `BLOOD_CC` and `BLOOD_WASM_LD`.
+
+```
+./build.sh
+```
+
+The script runs `blood test`, `blood check` and `blood lint`, then writes `web/inn.wasm`.
+
+## Run
+
+```
+cd web && python3 -m http.server 8123
+```
+
+Open http://localhost:8123/.
+
+- Desktop: walk with WASD or the arrow keys. Click to go to a spot.
+- Phone: tap to go to a spot.
+- Walk up to the bar to talk to Brenna.
+- Add `?freeze=1` to the address to see Brenna stand still while she waits for the reply.
+
+## Layout
+
+- `rules/`: the place, collision, click-to-go paths and Brenna's talk, with unit tests.
+- `inn/`: the browser build. It builds the room and the people in code and draws them with WebGL2.
+- `web/`: the static page and the JavaScript host that connects Blood to WebGL2.
 
 ## Docs
 

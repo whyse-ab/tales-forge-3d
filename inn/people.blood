@@ -1,0 +1,113 @@
+// People, generated in code: a body, a head, hair, arms, legs and pre-industrial clothes.
+namespace inn.people
+
+@derive(Copy)
+pub struct Look {
+    dress: u32
+    sleeves: u32
+    cloak: u32
+    hair: u32
+    skin: u32
+    apron: bool
+    skirt: bool
+}
+
+pub fn brenna_look() -> Look {
+    Look { dress: 0x6d4a2c, sleeves: inn.mesh.PARCHMENT, cloak: 0x6d4a2c, hair: 0x7a4a26, skin: 0xe0b08c, apron: true, skirt: true }
+}
+
+pub fn guest_look() -> Look {
+    Look { dress: 0x4a3a30, sleeves: 0x5a4636, cloak: inn.mesh.CLOAK, hair: 0x2e2218, skin: 0xd2a27e, apron: false, skirt: false }
+}
+
+pub fn player_look() -> Look {
+    Look { dress: 0x3b4a63, sleeves: 0x3b4a63, cloak: 0x5a3a2a, hair: 0x3a2a1c, skin: 0xdcb08e, apron: false, skirt: false }
+}
+
+// A part placed in the person's own frame: x right, y up, z forward.
+fn part(mut out: Vec<f32>, root: inn.mesh.V3, yaw: f32, local: inn.mesh.V3, size: inn.mesh.V3, lean: f32, colour: u32) {
+    let p = inn.mesh.place(local, root, yaw, 0.0)
+    inn.mesh.cube(mut out, p, size, yaw, lean, inn.mesh.rgb(colour))
+}
+
+fn head(mut out: Vec<f32>, root: inn.mesh.V3, yaw: f32, top: f32, turn: f32, look: Look) {
+    let face = yaw + turn
+    let h = inn.mesh.place(inn.mesh.v3(0.0, top + 0.17, 0.0), root, yaw, 0.0)
+    inn.mesh.cube(mut out, h, inn.mesh.v3(0.3, 0.32, 0.3), face, 0.0, inn.mesh.rgb(look.skin))
+    // Hair: a cap, and hair down the back.
+    let cap = inn.mesh.place(inn.mesh.v3(0.0, 0.13, -0.02), h, face, 0.0)
+    inn.mesh.cube(mut out, cap, inn.mesh.v3(0.34, 0.12, 0.32), face, 0.0, inn.mesh.rgb(look.hair))
+    let back = inn.mesh.place(inn.mesh.v3(0.0, -0.04, -0.15), h, face, 0.0)
+    inn.mesh.cube(mut out, back, inn.mesh.v3(0.32, 0.3, 0.08), face, 0.0, inn.mesh.rgb(look.hair))
+    // Eyes, so the face reads at the three-quarter view.
+    for sx in [-0.07f32, 0.07] {
+        let e = inn.mesh.place(inn.mesh.v3(sx, 0.02, 0.155), h, face, 0.0)
+        inn.mesh.cube(mut out, e, inn.mesh.v3(0.045, 0.05, 0.02), face, 0.0, inn.mesh.rgb(inn.mesh.INK))
+    }
+    let nose = inn.mesh.place(inn.mesh.v3(0.0, -0.04, 0.17), h, face, 0.0)
+    inn.mesh.cube(mut out, nose, inn.mesh.v3(0.05, 0.06, 0.05), face, 0.0, inn.mesh.rgb(look.skin))
+}
+
+// A standing person. stride swings the legs and arms, arm_r lifts the right arm (a gesture),
+// turn turns the head (a glance).
+pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r: f32, turn: f32, look: Look) {
+    let root = inn.mesh.v3(x, 0.0, z)
+    let boots = inn.mesh.TIMBER
+    if look.skirt {
+        inn.mesh.tube(mut out, root, 0.36, 0.2, 0.8, 8, inn.mesh.rgb(look.dress))
+    } else {
+        for side in [-1.0f32, 1.0] {
+            let swing = stride * side
+            let hip = inn.mesh.v3(0.11 * side, 0.42, 0.0)
+            let leg = inn.mesh.place(inn.mesh.v3(0.0, -0.2, 0.0), hip, 0.0, swing)
+            part(mut out, root, yaw, leg, inn.mesh.v3(0.16, 0.42, 0.17), swing, 0x3a3028)
+            let foot = inn.mesh.place(inn.mesh.v3(0.0, -0.4, 0.04), hip, 0.0, swing)
+            part(mut out, root, yaw, foot, inn.mesh.v3(0.17, 0.1, 0.26), swing, boots)
+        }
+        part(mut out, root, yaw, inn.mesh.v3(0.0, 0.62, 0.0), inn.mesh.v3(0.42, 0.42, 0.26), 0.0, look.dress)
+    }
+    if look.skirt {
+        for side in [-1.0f32, 1.0] {
+            part(mut out, root, yaw, inn.mesh.v3(0.1 * side, 0.05, 0.06), inn.mesh.v3(0.15, 0.1, 0.24), 0.0, boots)
+        }
+    }
+    // Torso and belt.
+    part(mut out, root, yaw, inn.mesh.v3(0.0, 1.02, 0.0), inn.mesh.v3(0.46, 0.5, 0.28), 0.0, look.dress)
+    part(mut out, root, yaw, inn.mesh.v3(0.0, 0.8, 0.0), inn.mesh.v3(0.48, 0.07, 0.3), 0.0, inn.mesh.TIMBER)
+    if look.apron {
+        part(mut out, root, yaw, inn.mesh.v3(0.0, 0.62, 0.2), inn.mesh.v3(0.36, 0.62, 0.03), 0.0, inn.mesh.PARCHMENT)
+        part(mut out, root, yaw, inn.mesh.v3(0.0, 1.08, 0.15), inn.mesh.v3(0.26, 0.3, 0.03), 0.0, inn.mesh.PARCHMENT)
+    } else {
+        // A pinned cloak over the shoulders and down the back.
+        part(mut out, root, yaw, inn.mesh.v3(0.0, 1.0, -0.17), inn.mesh.v3(0.52, 0.8, 0.06), 0.0, look.cloak)
+        part(mut out, root, yaw, inn.mesh.v3(0.0, 1.26, 0.0), inn.mesh.v3(0.54, 0.1, 0.34), 0.0, look.cloak)
+    }
+    // Arms.
+    for side in [-1.0f32, 1.0] {
+        let swing = if side > 0.0 { -stride - arm_r } else { stride }
+        let shoulder = inn.mesh.v3(0.29 * side, 1.22, 0.0)
+        let arm = inn.mesh.place(inn.mesh.v3(0.0, -0.24, 0.0), shoulder, 0.0, swing)
+        part(mut out, root, yaw, arm, inn.mesh.v3(0.13, 0.5, 0.14), swing, look.sleeves)
+        let hand = inn.mesh.place(inn.mesh.v3(0.0, -0.52, 0.0), shoulder, 0.0, swing)
+        part(mut out, root, yaw, hand, inn.mesh.v3(0.11, 0.1, 0.11), swing, look.skin)
+    }
+    head(mut out, root, yaw, 1.28, turn, look)
+}
+
+// A seated person on a bench, facing yaw. sway moves the shoulders a little.
+pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look) {
+    let root = inn.mesh.v3(x, 0.0, z)
+    for side in [-1.0f32, 1.0] {
+        part(mut out, root, yaw, inn.mesh.v3(0.11 * side, 0.3, 0.2), inn.mesh.v3(0.16, 0.14, 0.46), 0.0, 0x3a3028)
+        part(mut out, root, yaw, inn.mesh.v3(0.11 * side, 0.2, 0.42), inn.mesh.v3(0.16, 0.4, 0.16), 0.0, 0x3a3028)
+        part(mut out, root, yaw, inn.mesh.v3(0.11 * side, 0.05, 0.48), inn.mesh.v3(0.17, 0.1, 0.26), 0.0, inn.mesh.TIMBER)
+    }
+    part(mut out, root, yaw, inn.mesh.v3(0.0, 0.78 + sway, 0.0), inn.mesh.v3(0.46, 0.56, 0.28), 0.0, look.dress)
+    part(mut out, root, yaw, inn.mesh.v3(0.0, 0.56, 0.0), inn.mesh.v3(0.48, 0.07, 0.3), 0.0, inn.mesh.TIMBER)
+    part(mut out, root, yaw, inn.mesh.v3(0.0, 0.8 + sway, -0.17), inn.mesh.v3(0.52, 0.6, 0.06), 0.0, look.cloak)
+    part(mut out, root, yaw, inn.mesh.v3(0.0, 1.04 + sway, 0.0), inn.mesh.v3(0.54, 0.1, 0.34), 0.0, look.cloak)
+    for side in [-1.0f32, 1.0] {
+        part(mut out, root, yaw, inn.mesh.v3(0.28 * side, 0.8 + sway, 0.12), inn.mesh.v3(0.13, 0.14, 0.42), 0.0, look.sleeves)
+    }
+    head(mut out, root, yaw, 1.06 + sway, 0.0, look)
+}

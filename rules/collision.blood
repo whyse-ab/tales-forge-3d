@@ -1,0 +1,23 @@
+// Walking: a step moves the player unless a wall or furniture is in the way.
+// A blocked axis keeps its old value, so the player slides along walls.
+namespace rules.collision
+
+pub fn blocked(x: f32, z: f32) -> bool {
+    let r = rules.place.RADIUS
+    if x < r || z < r || x > rules.place.WIDTH - r || z > rules.place.DEPTH - r { return true }
+    for b in rules.place.solids() {
+        let cx = std.f32.clamp(x, b.x0, b.x1)
+        let cz = std.f32.clamp(z, b.z0, b.z1)
+        let dx = x - cx
+        let dz = z - cz
+        if dx * dx + dz * dz < r * r { return true }
+    }
+    false
+}
+
+pub fn walk(p: rules.place.Spot, dx: f32, dz: f32) -> rules.place.Spot {
+    let out = p
+    if !blocked(out.x + dx, out.z) { out.x += dx }
+    if !blocked(out.x, out.z + dz) { out.z += dz }
+    out
+}

@@ -1,0 +1,24 @@
+#!/bin/sh
+# Builds the WebAssembly, runs blood test, and checks the compiler version.
+# Needs Blood, clang and wasm-ld. Set BLOOD_CC and BLOOD_WASM_LD if they are not on PATH.
+set -e
+cd "$(dirname "$0")"
+
+BLOOD_VERSION="0.0.21"
+export PATH="$HOME/.blood/bin:$PATH"
+export BLOOD_CC="${BLOOD_CC:-$(command -v clang)}"
+export BLOOD_WASM_LD="${BLOOD_WASM_LD:-$(command -v wasm-ld)}"
+
+have=$(blood --version | awk '{print $2}')
+if [ "$have" != "$BLOOD_VERSION" ]; then
+    echo "This build needs Blood $BLOOD_VERSION, but found $have." >&2
+    echo "Install it with: blood toolchain install $BLOOD_VERSION && blood toolchain default $BLOOD_VERSION" >&2
+    exit 1
+fi
+
+blood test
+blood check
+blood lint
+mkdir -p web
+blood build inn --target wasm32-unknown-unknown --emit cdylib --release -o web/inn.wasm
+echo "Built web/inn.wasm with Blood $have"
