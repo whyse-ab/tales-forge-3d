@@ -1,4 +1,4 @@
-// The common room of the Valley Inn: its size, its solid furniture and where people stand.
+// The common space of the Valley Inn: its size, its solid furniture and where characters stand.
 // x runs west to east, z runs south (the near side, open to the camera) to north (the back wall).
 namespace rules.place
 

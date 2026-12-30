@@ -1,5 +1,5 @@
-// The common room: floor, walls, beams, hearth, window, bar, tables and small things.
-namespace inn.room
+// The common space: floor, walls, beams, hearth, window, bar, tables and small things.
+namespace inn.space
 
 fn shade(hex: u32, k: f32) -> inn.mesh.V3 {
     let c = inn.mesh.rgb(hex)
@@ -195,7 +195,7 @@ pub fn build(seed: u32) -> Vec<f32> {
         let z = j.to_f32() * 2.0
         inn.mesh.wood_block(mut out, -0.08, z - 0.12, 0.0, z + 0.12, 0.0, 3.6, inn.mesh.TIMBER)
     }
-    // Low near walls, so the camera sees into the room.
+    // Low near walls, so the camera sees into the space.
     inn.mesh.block(mut out, -0.3, -0.3, w + 0.3, 0.0, 0.0, 0.35, 0x7d746a, inn.mesh.PLASTER)
     inn.mesh.block(mut out, w, 0.0, w + 0.3, d, 0.0, 0.35, 0x7d746a, inn.mesh.PLASTER)
 

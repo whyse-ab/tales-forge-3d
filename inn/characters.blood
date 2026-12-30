@@ -1,5 +1,5 @@
-// People, generated in code: a body, a head, hair, arms, legs and pre-industrial clothes.
-namespace inn.people
+// Characters, generated in code: a body, a head, hair, arms, legs and pre-industrial clothes.
+namespace inn.characters
 
 // One character's vertices in the mesh, and the place and direction of their head.
 @derive(Copy)
