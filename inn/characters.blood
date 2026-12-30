@@ -2,7 +2,6 @@
 namespace inn.characters
 
 // One character's vertices in the mesh, and the place and direction of their head.
-@derive(Copy)
 pub struct Character {
     pub start: u32
     pub end: u32
@@ -17,9 +16,16 @@ uniform vec4 u_hair;
 uniform vec4 u_dress;
 uniform vec4 u_sleeves;
 uniform vec4 u_cloak;
+uniform vec4 u_apron;
 // xyz is the centre of the head. w is 1 when the eyes are open and 0 when they are closed.
 uniform vec4 u_head;
 uniform vec4 u_head_facing;
+// x and y: half the width and half the depth of the head.
+// z: 1 for hair that is pinned up, 0 for hair down the back.
+// w: 1 for a lined face with a broad nose and wider blush, 0 for a smooth face.
+uniform vec4 u_head_shape;
+// x: 1 for small eyes, 0 for large eyes.
+uniform vec4 u_eyes;
 
 float cover(float distance, float edge) {
     return 1.0 - smoothstep(-edge, edge, distance);
@@ -34,22 +40,52 @@ vec3 painted_face(vec3 world, vec3 n, float pixel) {
     vec3 forward = u_head_facing.xyz;
     vec3 right = vec3(forward.z, 0.0, -forward.x);
     vec3 rel = world - u_head.xyz;
-    if (dot(n, forward) < 0.99 || dot(rel, forward) < 0.149) return c;
-    // Both axes use half the width of the head as one unit.
-    vec2 p = vec2(dot(rel, right), rel.y) / 0.15;
+    float half_width = u_head_shape.x;
+    bool pinned_up = u_head_shape.z > 0.5;
+    bool lined = u_head_shape.w > 0.5;
+    bool small_eyes = u_eyes.x > 0.5;
+    float front = dot(n, forward);
+    // Pinned-up hair is swept back from the forehead and gathered in a bun.
+    if (pinned_up) {
+        float along = dot(rel, forward);
+        float across = abs(dot(rel, right)) / half_width;
+        float hairline = 0.135 - 0.075 * across * across;
+        if (n.y > 0.99
+            || (front > 0.99 && rel.y > hairline)
+            || (abs(dot(n, right)) > 0.99 && (rel.y > 0.035 || along < -0.075) && rel.y > -0.11)
+            || (front < -0.99 && rel.y > -0.11)) return u_hair.rgb;
+    }
+    if (front < 0.99 || dot(rel, forward) < (u_head_shape.y - 0.001)) return c;
+    // Horizontal units follow half the width of the head.
+    vec2 p = vec2(dot(rel, right) / half_width, rel.y / 0.15);
     float x = abs(p.x);
     float edge = clamp(pixel / 0.15 * 0.5, 0.008, 0.12);
     vec3 ink = vec3(0.105, 0.065, 0.040);
 
-    vec2 cheek = (vec2(x, p.y) - vec2(0.64, -0.40)) / vec2(0.29, 0.21);
+    vec2 cheek = (vec2(x, p.y) - vec2(0.64, -0.40)) / (lined ? vec2(0.32, 0.29) : vec2(0.29, 0.21));
     float blush = 1.0 - smoothstep(0.0, 1.0, length(cheek));
     c = mix(c, vec3(0.82, 0.30, 0.27), blush * 0.65);
 
+    if (lined) {
+        vec3 shade = u_skin.rgb * vec3(0.76, 0.65, 0.60);
+        // A broad nose, soft lines under the eyes and smile lines give a middle-aged face.
+        float nose = oval(vec2(p.x, p.y + 0.27), vec2(0.13, 0.09), edge);
+        c = mix(c, u_skin.rgb * vec3(0.94, 0.82, 0.74), nose * 0.7);
+        float nose_line = length(vec2(max(x - 0.08, 0.0), p.y + 0.35)) - 0.018;
+        c = mix(c, shade, cover(nose_line, edge) * 0.65);
+        float under = p.y + 0.19 + 0.9 * (x - 0.42) * (x - 0.42);
+        float eye_line = length(vec2(max(abs(x - 0.43) - 0.12, 0.0), under)) - 0.014;
+        c = mix(c, shade, cover(eye_line, edge) * 0.5);
+        float fold = x - (0.25 + 0.30 * (-p.y - 0.28));
+        float smile_line = length(vec2(fold * 0.95, max(abs(p.y + 0.44) - 0.15, 0.0))) - 0.018;
+        c = mix(c, shade, cover(smile_line, edge) * 0.65);
+    }
+
     float opened = u_head.w;
     vec2 eye = vec2(x - 0.42, p.y - 0.005);
-    float height = mix(0.035, 0.215, opened);
-    float eye_shape = oval(eye, vec2(0.215, height), edge);
-    float pupil = oval(eye, vec2(0.10, mix(0.035, 0.145, opened)), edge);
+    float height = mix(0.035, small_eyes ? 0.115 : 0.215, opened);
+    float eye_shape = oval(eye, vec2(small_eyes ? 0.175 : 0.215, height), edge);
+    float pupil = oval(eye, vec2(small_eyes ? 0.085 : 0.10, mix(0.035, small_eyes ? 0.095 : 0.145, opened)), edge);
     vec3 eye_colour = mix(vec3(0.98, 0.94, 0.82), ink, pupil);
     eye_colour = mix(ink, eye_colour, smoothstep(0.0, 0.25, opened));
     c = mix(c, eye_colour, eye_shape);
@@ -72,9 +108,19 @@ vec3 surface_colour(vec3 colour, vec3 world, vec3 n, float pixel, int material) 
     if (material == 9) return u_sleeves.rgb;
     if (material == 10) return u_cloak.rgb;
     if (material == 11) return painted_face(world, n, pixel);
+    if (material == 12) return u_apron.rgb;
     return colour;
 }
 """
+
+@derive(Copy, Eq)
+pub enum HairStyle { Down, PinnedUp }
+
+@derive(Copy, Eq)
+pub enum FaceStyle { Smooth, Lined }
+
+@derive(Copy, Eq)
+pub enum EyeSize { Small, Large }
 
 @derive(Copy)
 pub struct Look {
@@ -84,19 +130,36 @@ pub struct Look {
     hair: u32
     skin: u32
     apron: bool
+    apron_colour: u32
     skirt: bool
+    // Multipliers for the body, and for the width of the arms and the size of the hands.
+    build_width: f32 = 1.0
+    limb_size: f32 = 1.0
+    head_width: f32 = 0.3
+    head_depth: f32 = 0.3
+    // Distance from the top of the body to the centre of the head.
+    head_centre_height: f32 = 0.17
+    hair_style: HairStyle = .Down
+    face: FaceStyle = .Smooth
+    eyes: EyeSize = .Large
 }
 
 pub fn brenna_look() -> Look {
-    Look { dress: 0x6d4a2c, sleeves: inn.mesh.PARCHMENT, cloak: 0x6d4a2c, hair: 0x7a4a26, skin: 0xe0b08c, apron: true, skirt: true }
+    Look {
+        dress: 0x8e4a32, sleeves: inn.mesh.PARCHMENT, cloak: 0x6d4a2c, hair: 0x6e513c, skin: 0xe6aa80,
+        apron: true, apron_colour: inn.mesh.PARCHMENT, skirt: true,
+        build_width: 1.4, limb_size: 1.3,
+        head_width: 0.42, head_depth: 0.32, head_centre_height: 0.145,
+        hair_style: .PinnedUp, face: .Lined, eyes: .Small,
+    }
 }
 
 pub fn guest_look() -> Look {
-    Look { dress: 0x4a3a30, sleeves: 0x5a4636, cloak: inn.mesh.CLOAK, hair: 0x2e2218, skin: 0xd2a27e, apron: false, skirt: false }
+    Look { dress: 0x4a3a30, sleeves: 0x5a4636, cloak: inn.mesh.CLOAK, hair: 0x2e2218, skin: 0xd2a27e, apron: false, apron_colour: inn.mesh.PARCHMENT, skirt: false }
 }
 
 pub fn player_look() -> Look {
-    Look { dress: 0x3b4a63, sleeves: 0x3b4a63, cloak: 0x5a3a2a, hair: 0x3a2a1c, skin: 0xdcb08e, apron: false, skirt: false }
+    Look { dress: 0x3b4a63, sleeves: 0x3b4a63, cloak: 0x5a3a2a, hair: 0x3a2a1c, skin: 0xdcb08e, apron: false, apron_colour: inn.mesh.PARCHMENT, skirt: false }
 }
 
 // A box with a material that tells the shader which colour to use.
@@ -112,15 +175,49 @@ fn part(mut out: Vec<f32>, root: inn.mesh.V3, yaw: f32, local: inn.mesh.V3, size
     mark(mut out, p, size, yaw, lean, colour, material)
 }
 
+// A rounded mass of hair that turns with the head.
+fn hair_mass(mut out: Vec<f32>, h: inn.mesh.V3, face: f32, local: inn.mesh.V3, size: inn.mesh.V3, outline: [f32], colour: u32, material: f32) {
+    let start = out.len()
+    inn.mesh.shaped(mut out, rules.shapes.turned(outline, 12), inn.mesh.v3(0.0, 0.0, 0.0), size, inn.mesh.rgb(colour))
+    let centre = inn.mesh.place(local, h, face, 0.0)
+    for i in (start / inn.mesh.STRIDE)..(out.len() / inn.mesh.STRIDE) {
+        let k = i * inn.mesh.STRIDE
+        let p = inn.mesh.place(inn.mesh.v3(out[k], out[k + 1], out[k + 2]), centre, face, 0.0)
+        let n = inn.mesh.place(inn.mesh.v3(out[k + 3], out[k + 4], out[k + 5]), inn.mesh.v3(0.0, 0.0, 0.0), face, 0.0)
+        out[k] = p.x
+        out[k + 1] = p.y
+        out[k + 2] = p.z
+        out[k + 3] = n.x
+        out[k + 4] = n.y
+        out[k + 5] = n.z
+        out[k + 9] = material
+    }
+}
+
 fn head(mut out: Vec<f32>, mut characters: Vec<Character>, begin: u64, root: inn.mesh.V3, yaw: f32, top: f32, turn: f32, look: Look) {
     let face = yaw + turn
-    let h = inn.mesh.place(inn.mesh.v3(0.0, top + 0.17, 0.0), root, yaw, 0.0)
-    mark(mut out, h, inn.mesh.v3(0.3, 0.32, 0.3), face, 0.0, look.skin, inn.mesh.FACE)
-    // Hair: a cap, and hair down the back.
-    let cap = inn.mesh.place(inn.mesh.v3(0.0, 0.13, -0.02), h, face, 0.0)
-    mark(mut out, cap, inn.mesh.v3(0.34, 0.12, 0.32), face, 0.0, look.hair, inn.mesh.HAIR)
-    let back = inn.mesh.place(inn.mesh.v3(0.0, -0.04, -0.15), h, face, 0.0)
-    mark(mut out, back, inn.mesh.v3(0.32, 0.3, 0.08), face, 0.0, look.hair, inn.mesh.HAIR)
+    let w = look.head_width
+    let d = look.head_depth
+    let h = inn.mesh.place(inn.mesh.v3(0.0, top + look.head_centre_height, 0.0), root, yaw, 0.0)
+    mark(mut out, h, inn.mesh.v3(w, 0.32, d), face, 0.0, look.skin, inn.mesh.FACE)
+    match look.hair_style {
+        .PinnedUp => {
+            // Pinned-up hair: a low rounded crown and a bun tied with a wool band.
+            let crown = [0.0f32, 0.0, 1.0, 0.0, 0.88, 0.40, 0.55, 0.80, 0.0, 1.0]
+            hair_mass(mut out, h, face, inn.mesh.v3(0.0, 0.15, -0.005 * d / 0.32), inn.mesh.v3(0.23 * w / 0.42, 0.06, 0.175 * d / 0.32), crown, look.hair, inn.mesh.HAIR)
+            let tie = [0.0f32, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]
+            hair_mass(mut out, h, face, inn.mesh.v3(0.0, 0.19, -0.025 * d / 0.32), inn.mesh.v3(0.08, 0.02, 0.08), tie, look.dress, inn.mesh.DRESS)
+            let bun = [0.0f32, 0.0, 0.65, 0.08, 1.0, 0.40, 0.90, 0.73, 0.55, 0.94, 0.0, 1.0]
+            hair_mass(mut out, h, face, inn.mesh.v3(0.0, 0.20, -0.025 * d / 0.32), inn.mesh.v3(0.125, 0.075, 0.11), bun, look.hair, inn.mesh.HAIR)
+        }
+        .Down => {
+            // Hair: a cap, and hair down the back.
+            let cap = inn.mesh.place(inn.mesh.v3(0.0, 0.13, -0.02 * d / 0.3), h, face, 0.0)
+            mark(mut out, cap, inn.mesh.v3(0.34 * w / 0.3, 0.12, 0.32 * d / 0.3), face, 0.0, look.hair, inn.mesh.HAIR)
+            let back = inn.mesh.place(inn.mesh.v3(0.0, -0.04, -0.15 * d / 0.3), h, face, 0.0)
+            mark(mut out, back, inn.mesh.v3(0.32 * w / 0.3, 0.3, 0.08), face, 0.0, look.hair, inn.mesh.HAIR)
+        }
+    }
     characters.push(Character {
         start: (begin / inn.mesh.STRIDE).to_u32(),
         end: (out.len() / inn.mesh.STRIDE).to_u32(),
@@ -136,8 +233,10 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
     let begin = out.len()
     let root = inn.mesh.v3(x, 0.0, z)
     let boots = inn.mesh.TIMBER
+    let width = look.build_width
+    let limb = look.limb_size
     if look.skirt {
-        inn.mesh.tube(mut out, root, 0.36, 0.2, 0.8, 8, inn.mesh.rgb(look.dress))
+        inn.mesh.tube(mut out, root, 0.36 * width, 0.2 * width, 0.8, 8, inn.mesh.rgb(look.dress))
         inn.mesh.set_material(mut out, begin, inn.mesh.DRESS)
     } else {
         for side in [-1.0f32, 1.0] {
@@ -156,11 +255,17 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
         }
     }
     // Torso and belt.
-    part(mut out, root, yaw, inn.mesh.v3(0.0, 1.02, 0.0), inn.mesh.v3(0.46, 0.5, 0.28), 0.0, look.dress, inn.mesh.DRESS)
-    part(mut out, root, yaw, inn.mesh.v3(0.0, 0.8, 0.0), inn.mesh.v3(0.48, 0.07, 0.3), 0.0, inn.mesh.TIMBER)
+    part(mut out, root, yaw, inn.mesh.v3(0.0, 1.02, 0.0), inn.mesh.v3(0.46 * width, 0.5, 0.28 * width), 0.0, look.dress, inn.mesh.DRESS)
+    part(mut out, root, yaw, inn.mesh.v3(0.0, 0.8, 0.0), inn.mesh.v3(0.48 * width, 0.07, 0.3 * width), 0.0, inn.mesh.TIMBER)
     if look.apron {
-        part(mut out, root, yaw, inn.mesh.v3(0.0, 0.62, 0.2), inn.mesh.v3(0.36, 0.62, 0.03), 0.0, inn.mesh.PARCHMENT)
-        part(mut out, root, yaw, inn.mesh.v3(0.0, 1.08, 0.15), inn.mesh.v3(0.26, 0.3, 0.03), 0.0, inn.mesh.PARCHMENT)
+        // A linen apron with a bib and two straps over the shoulders.
+        part(mut out, root, yaw, inn.mesh.v3(0.0, 0.64, 0.32), inn.mesh.v3(0.40 * width, 0.50, 0.03), -0.22, look.apron_colour, inn.mesh.APRON)
+        part(mut out, root, yaw, inn.mesh.v3(0.0, 1.01, 0.14 * width + 0.012), inn.mesh.v3(0.36, 0.36, 0.03), 0.0, look.apron_colour, inn.mesh.APRON)
+        part(mut out, root, yaw, inn.mesh.v3(0.0, 0.83, 0.0), inn.mesh.v3(0.48 * width + 0.015, 0.055, 0.3 * width + 0.015), 0.0, look.apron_colour, inn.mesh.APRON)
+        for side in [-1.0f32, 1.0] {
+            part(mut out, root, yaw, inn.mesh.v3(0.145 * side, 1.22, 0.14 * width + 0.012), inn.mesh.v3(0.065, 0.11, 0.03), 0.0, look.apron_colour, inn.mesh.APRON)
+            part(mut out, root, yaw, inn.mesh.v3(0.145 * side, 1.275, 0.0), inn.mesh.v3(0.065, 0.02, 0.28 * width + 0.03), 0.0, look.apron_colour, inn.mesh.APRON)
+        }
     } else {
         // A pinned cloak over the shoulders and down the back.
         part(mut out, root, yaw, inn.mesh.v3(0.0, 1.0, -0.17), inn.mesh.v3(0.52, 0.8, 0.06), 0.0, look.cloak, inn.mesh.CHARACTER_CLOAK)
@@ -169,11 +274,11 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
     // Arms.
     for side in [-1.0f32, 1.0] {
         let swing = if side > 0.0 { -stride - arm_r } else { stride }
-        let shoulder = inn.mesh.v3(0.29 * side, 1.22, 0.0)
+        let shoulder = inn.mesh.v3(0.29 * width * side, 1.22, 0.0)
         let arm = inn.mesh.place(inn.mesh.v3(0.0, -0.24, 0.0), shoulder, 0.0, swing)
-        part(mut out, root, yaw, arm, inn.mesh.v3(0.13, 0.5, 0.14), swing, look.sleeves, inn.mesh.SLEEVES)
+        part(mut out, root, yaw, arm, inn.mesh.v3(0.13 * limb, 0.5, 0.14 * width), swing, look.sleeves, inn.mesh.SLEEVES)
         let hand = inn.mesh.place(inn.mesh.v3(0.0, -0.52, 0.0), shoulder, 0.0, swing)
-        part(mut out, root, yaw, hand, inn.mesh.v3(0.11, 0.1, 0.11), swing, look.skin, inn.mesh.SKIN)
+        part(mut out, root, yaw, hand, inn.mesh.v3(0.11 * limb, 0.1 * limb, 0.11 * limb), swing, look.skin, inn.mesh.SKIN)
     }
     head(mut out, mut characters, begin, root, yaw, 1.28, turn, look)
 }
@@ -197,6 +302,10 @@ pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look
     head(mut out, mut characters, begin, root, yaw, 1.06 + sway, 0.0, look)
 }
 
+priv fn flag(on: bool) -> f32 {
+    if on { 1.0 } else { 0.0 }
+}
+
 priv fn colour(p: u32, name: str, value: u32) needs { inn.host.Gl } {
     let c = inn.mesh.rgb(value)
     inn.host.Gl.set(p, std.bytes.of_str(name), c.x, c.y, c.z, 1.0)
@@ -209,9 +318,14 @@ pub fn draw(p: u32, character: Character, opened: f32) needs { inn.host.Gl } {
     colour(p, "u_dress", character.look.dress)
     colour(p, "u_sleeves", character.look.sleeves)
     colour(p, "u_cloak", character.look.cloak)
+    colour(p, "u_apron", character.look.apron_colour)
     let h = character.head
     let f = character.facing
     inn.host.Gl.set(p, std.bytes.of_str("u_head"), h.x, h.y, h.z, opened)
     inn.host.Gl.set(p, std.bytes.of_str("u_head_facing"), f.x, f.y, f.z, 0.0)
+    let look = character.look
+    inn.host.Gl.set(p, std.bytes.of_str("u_head_shape"), look.head_width / 2.0, look.head_depth / 2.0,
+        flag(look.hair_style == .PinnedUp), flag(look.face == .Lined))
+    inn.host.Gl.set(p, std.bytes.of_str("u_eyes"), flag(look.eyes == .Small), 0.0, 0.0, 0.0)
     inn.host.Gl.draw_range(character.start, character.end - character.start)
 }
