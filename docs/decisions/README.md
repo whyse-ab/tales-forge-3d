@@ -12,3 +12,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0006](0006-hearth-fire.md) | Hearth fire glow and freezing |
 | [0007](0007-stone-and-wood-texture.md) | Stone and wood texture |
 | [0008](0008-stone-and-wood-shapes.md) | Stone and wood shapes |
+| [0009](0009-brenna-face.md) | Brenna's face |

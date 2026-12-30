@@ -10,6 +10,7 @@ const assets = new Map([
   ["fire", reviewView(1)],
   ["stone", reviewView(2)],
   ["wood", reviewView(3)],
+  ["brenna", reviewView(4)],
 ]);
 const seedText = params.get("seed") ?? "";
 const seed = Number(seedText);
@@ -174,6 +175,7 @@ const env = {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   },
   gl_draw: (count) => gl.drawArrays(gl.TRIANGLES, 0, count),
+  gl_draw_range: (first, count) => gl.drawArrays(gl.TRIANGLES, first, count),
   gl_begin(w, h) {
     unbindTextures();
     w = Math.max(1, w);
