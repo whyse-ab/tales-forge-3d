@@ -58,43 +58,44 @@ pub fn profile_radius(outline: [f32], ny: f32) -> f32 {
 
 // Evaluates the skull ellipse radii (rx, rz) at head-local height y.
 pub fn skull_radii(y: f32, head_width: f32, head_depth: f32) -> (f32, f32) {
-    let r = profile_radius(rules.characters.profile_outline(.Head), y / 0.32)
+    let r = profile_radius(rules.characters.profile_outline(.Head), y / rules.characters.HEAD_HEIGHT)
     (r * head_width, r * head_depth)
 }
 
 // Evaluates the outermost underlying body ellipse radii (rx, rz) at body-local height y.
 pub fn body_radii(y: f32, look: rules.characters.Look, seated: bool, sway: f32) -> (f32, f32) {
     let width = look.build_width
+    let depth = rules.characters.body_depth(width)
     let skirt = look.skirt
     let rx = 0.0f32
     let rz = 0.0f32
     let torso_outline = rules.characters.profile_outline(.Torso)
     let belt_outline = rules.characters.profile_outline(.Belt)
     if seated {
-        let torso_h = 0.78 + sway
-        let torso_y = 0.67 + sway * 0.5
+        let torso_h = 0.88 + sway
+        let torso_y = 0.72 + sway * 0.5
         let rt = profile_radius(torso_outline, (y - torso_y) / torso_h)
-        rx = std.f32.max(rx, rt * 0.54 * width)
-        rz = std.f32.max(rz, rt * 0.28 * width)
+        rx = std.f32.max(rx, rt * 0.60 * width)
+        rz = std.f32.max(rz, rt * 0.28 * depth)
         let rb = profile_radius(belt_outline, (y - rules.character_surface.SEATED_BELT_Y) / 0.07)
-        rx = std.f32.max(rx, rb * 0.465 * width)
-        rz = std.f32.max(rz, rb * 0.25 * width)
+        rx = std.f32.max(rx, rb * 0.56 * width)
+        rz = std.f32.max(rz, rb * 0.27 * depth)
     } else {
-        let rt = profile_radius(torso_outline, (y - 1.01) / 0.54)
-        rx = std.f32.max(rx, rt * 0.54 * width)
-        rz = std.f32.max(rz, rt * 0.28 * width)
-        let belt_depth = if skirt { 0.31 * width } else { 0.25 * width }
+        let rt = profile_radius(torso_outline, (y - 0.98) / 0.70)
+        rx = std.f32.max(rx, rt * 0.60 * width)
+        rz = std.f32.max(rz, rt * 0.28 * depth)
+        let belt_depth = if skirt { 0.31 * depth } else { 0.27 * depth }
         let rb = profile_radius(belt_outline, (y - rules.character_surface.BELT_Y) / 0.07)
-        rx = std.f32.max(rx, rb * 0.46 * width)
+        rx = std.f32.max(rx, rb * 0.54 * width)
         rz = std.f32.max(rz, rb * belt_depth)
         if skirt {
-            let rs = profile_radius(rules.characters.profile_outline(.Skirt), (y - 0.435) / 0.79)
+            let rs = profile_radius(rules.characters.profile_outline(.Skirt), (y - 0.38) / 0.68)
             rx = std.f32.max(rx, rs * 0.70 * width)
-            rz = std.f32.max(rz, rs * 0.50 * width)
+            rz = std.f32.max(rz, rs * 0.50 * depth)
         } else {
-            let ru = profile_radius(rules.characters.profile_outline(.Tunic), (y - 0.61) / 0.44)
-            rx = std.f32.max(rx, ru * 0.44 * width)
-            rz = std.f32.max(rz, ru * 0.27 * width)
+            let ru = profile_radius(rules.characters.profile_outline(.Tunic), (y - 0.505) / 0.43)
+            rx = std.f32.max(rx, ru * 0.46 * width)
+            rz = std.f32.max(rz, ru * 0.27 * depth)
         }
     }
     (rx, rz)
@@ -324,7 +325,15 @@ pub fn hair_shell(
     }
     let inner_pole = rules.mesh.v3(0.0, 0.16 + inner_off, 0.0)
     let outer_pole = rules.mesh.v3(0.0, 0.16 + inner_off + top_thick, 0.0)
-    emit_cap_shell(mut out, outer, inner, outer_pole, inner_pole, rows, cols, head_centre, face, look.hair, rules.mesh.HAIR)
+    // Fit the hair to the height of the head.
+    let scale = rules.characters.HEAD_HEIGHT / 0.32
+    for i in 0..outer.len() {
+        outer[i].y = outer[i].y * scale
+        inner[i].y = inner[i].y * scale
+    }
+    let inner_crown = rules.mesh.v3(inner_pole.x, inner_pole.y * scale, inner_pole.z)
+    let outer_crown = rules.mesh.v3(outer_pole.x, outer_pole.y * scale, outer_pole.z)
+    emit_cap_shell(mut out, outer, inner, outer_crown, inner_crown, rows, cols, head_centre, face, look.hair, rules.mesh.HAIR)
 }
 
 // Curved linen apron shell: continuous front skirt and bib, waist tie and hugging shoulder straps.
@@ -339,7 +348,7 @@ pub fn apron_shell(
     let thick = 0.014f32
 
     // 1. Continuous curved front apron from lower skirt hem to upper bib.
-    let ys = [0.36f32, 0.50, 0.66, 0.78, 0.85, 0.96, 1.08, 1.19]
+    let ys = [0.31f32, 0.43, 0.57, 0.67, 0.72, 0.90, 1.06, 1.21]
     let rows = ys.len()
     let cols: u64 = 9
     let outer: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
@@ -349,7 +358,7 @@ pub fn apron_shell(
         let y = ys[r]
         let radii = body_radii(y, look, false, 0.0)
         // Wide over the skirt, narrowing cleanly to a bib across the chest.
-        let bib = smoothstep(0.80, 0.94, y)
+        let bib = smoothstep(0.69, 0.87, y)
         let half_angle = 0.88 - 0.26 * bib
         for c in 0..cols {
             let u = c.to_f32() / (cols - 1).to_f32()
@@ -363,7 +372,7 @@ pub fn apron_shell(
     emit_patch_shell(mut out, outer, inner, rows, cols, root, yaw, look.apron_colour, rules.mesh.APRON)
 
     // 2. Curved waist tie wrapping the sides and back of the waist.
-    let tie_ys = [0.785f32, 0.835]
+    let tie_ys = [0.675f32, 0.725]
     let tie_cols: u64 = 13
     let tie_outer: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(2 * tie_cols)
     let tie_inner: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(2 * tie_cols)
@@ -396,7 +405,7 @@ pub fn apron_shell(
         for r in 0..strap_rows {
             for c in 0u64..2u64 {
                 let x = x_centre + (if c == 0 { -strap_half } else { strap_half })
-                let rn = std.f32.abs(x) / (0.54 * width)
+                let rn = std.f32.abs(x) / (0.60 * width)
                 let top_ny = if rn <= 0.32 {
                     0.50 - 0.02 * (rn / 0.32)
                 } else if rn <= 0.48 {
@@ -404,14 +413,14 @@ pub fn apron_shell(
                 } else {
                     0.38
                 }
-                let y_crest = 1.01 + top_ny * 0.54
-                let y = if r == 0 { 1.16 }
-                    else if r == 1 { 1.215 }
+                let y_crest = 0.98 + top_ny * 0.70
+                let y = if r == 0 { 1.17 }
+                    else if r == 1 { 1.24 }
                     else if r == 2 { y_crest - 0.018 }
                     else if r == 3 { y_crest }
                     else if r == 4 { y_crest - 0.018 }
                     else if r == 5 { 1.12 }
-                    else { 0.82 }
+                    else { 0.71 }
                 let sz = if r <= 2 { 1.0f32 } else if r == 3 { 0.0f32 } else { -1.0f32 }
                 let yl = if r == 3 { 1.0f32 } else if r == 2 || r == 4 { 0.65f32 } else { 0.0f32 }
                 let radii = body_radii(y, look, false, 0.0)
@@ -446,8 +455,8 @@ pub fn cloak_shell(
     let cols: u64 = 11
     let inner_off = if seated { 0.010f32 } else { 0.012f32 }
     let thick = if seated { 0.015f32 } else { 0.018f32 }
-    let y_hem = if seated { 0.51 + sway * 0.5 } else { 0.44 }
-    let y_top = if seated { 1.06 + sway } else { 1.28 }
+    let y_hem = if seated { 0.51 + sway * 0.5 } else { 0.35 }
+    let y_top = if seated { rules.character_surface.SEATED_TOP + sway } else { rules.character_surface.BODY_TOP }
 
     let outer: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
     let inner: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)

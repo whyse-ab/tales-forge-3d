@@ -37,9 +37,9 @@ vec3 painted_face(vec3 world, vec3 n, float pixel) {
     float along = dot(rel, forward) / u_head_shape.y;
     // The face is projected onto the front hemisphere, in head-local coordinates.
     if (along <= 0.0) return c;
-    vec2 p = vec2(dot(rel, right) / half_width, rel.y / 0.15);
+    vec2 p = vec2(dot(rel, right) / half_width, rel.y * 0.32 / (${rules.characters.HEAD_HEIGHT} * 0.15));
     float x = abs(p.x);
-    float edge = clamp(pixel / 0.15 * 0.5, 0.008, 0.12);
+    float edge = clamp(pixel * 0.32 / (${rules.characters.HEAD_HEIGHT} * 0.15) * 0.5, 0.008, 0.12);
     vec3 ink = vec3(0.105, 0.065, 0.040);
 
     vec2 cheek = (vec2(x, p.y) - vec2(0.64, -0.40)) / (lined ? vec2(0.32, 0.29) : vec2(0.29, 0.21));
@@ -206,7 +206,7 @@ float cloth_detail(vec3 p, vec3 n, float pixel, int material, float width) {
         phase = around * 9.0 + 0.45 * sin(around * 3.0);
         if (material == 12) strength = 0.09;
         else if (material == 10) strength = 0.12;
-        else strength = mix(0.15, 0.08, smoothstep(0.65, 0.90, p.y));
+        else strength = mix(0.15, 0.08, smoothstep(0.55, 0.80, p.y));
     }
     float fold = sin(phase) * thread_visibility(5.0, pixel);
     return 1.0 + strength * fold + (linen ? 0.085 : 0.07) * weave;
@@ -231,8 +231,8 @@ float character_crease(vec3 p, vec3 h, int material, float width) {
     float arm = 0.0;
     if (material >= 8 && material <= 10) {
         float beside = joint_shade(abs(p.x) - ${rules.character_surface.TORSO_HALF} * width, 0.075);
-        float height = seated ? joint_shade(p.y - 0.80, 0.15)
-            : smoothstep(0.66, 0.76, p.y) * (1.0 - smoothstep(1.27, 1.32, p.y));
+        float height = seated ? joint_shade(p.y - 0.82, 0.15)
+            : smoothstep(0.55, 0.65, p.y) * (1.0 - smoothstep(1.32, 1.37, p.y));
         arm = 0.30 * beside * height;
     }
 
@@ -243,9 +243,9 @@ float character_crease(vec3 p, vec3 h, int material, float width) {
     }
 
     float apron = 0.0;
-    if (u_body_arms.z > 0.5 && (material == 8 || material == 12) && p.z > 0.10 * width) {
-        float half_apron = p.y < 0.84 ? 0.20 * width : 0.18;
-        float length_apron = smoothstep(0.36, 0.40, p.y) * (1.0 - smoothstep(1.19, 1.23, p.y));
+    if (u_body_arms.z > 0.5 && (material == 8 || material == 12) && p.z > 0.10 * max(0.5, width - 0.25)) {
+        float half_apron = p.y < 0.73 ? 0.20 * width : 0.18;
+        float length_apron = smoothstep(0.31, 0.35, p.y) * (1.0 - smoothstep(1.21, 1.25, p.y));
         apron = 0.22 * joint_shade(abs(p.x) - half_apron, 0.035) * length_apron;
     }
     return max(max(neck, arm), max(belt, apron));
@@ -261,6 +261,8 @@ vec3 shade_character(vec3 base, vec3 light, vec3 world, vec3 n, float pixel) {
     int material = v_material;
     vec3 p = body_direction(world - u_body.xyz);
     vec3 h = head_direction(world - u_head.xyz);
+    // Scale head details with the height of the head.
+    h.y = h.y * 0.32 / ${rules.characters.HEAD_HEIGHT};
     float width = max(u_body.w, 0.1);
     bool head = material == 7 || material == 11;
 
@@ -286,7 +288,7 @@ vec3 shade_character(vec3 base, vec3 light, vec3 world, vec3 n, float pixel) {
     } else {
         vec3 ln = body_direction(n);
         vec3 lv = body_direction(u_view.xyz);
-        vec3 outward = vec3(p.x / (0.38 * width), 0.0, p.z / (0.32 * width));
+        vec3 outward = vec3(p.x / (0.42 * width), 0.0, p.z / (0.32 * max(0.5, width - 0.25)));
         outward /= max(1.0, length(outward));
         rim = rim_amount(ln, outward, lv);
     }

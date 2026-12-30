@@ -125,7 +125,7 @@ test "the round head follows the head sizes of the look" {
         let cs: Vec<rules.characters.Character> = []
         rules.characters.standing(mut m, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look, mut cs)
         let h = cs[0].head
-        assert std.f32.abs(h.y - (1.28 + look.head_centre_height)) < 0.0001
+        assert std.f32.abs(h.y - (rules.character_surface.BODY_TOP + look.head_centre_height)) < 0.0001
         let left = 0.0f32
         let right = 0.0f32
         let front = 0.0f32
@@ -225,7 +225,7 @@ test "every hair shell vertex sits strictly outside the rounded skull" {
             let y = m[k + 1]
             let z = m[k + 2]
             assert m[k + 9] == rules.mesh.HAIR
-            if y >= -0.16 && y <= 0.16 {
+            if std.f32.abs(y) <= rules.characters.HEAD_HEIGHT / 2.0 {
                 let radii = rules.character_shells.skull_radii(y, look.head_width, look.head_depth)
                 if radii.0 > 0.0001 && radii.1 > 0.0001 {
                     let norm_sq = (x / radii.0) * (x / radii.0) + (z / radii.1) * (z / radii.1)
@@ -253,7 +253,7 @@ test "every apron and cloak shell vertex sits strictly outside the underlying bo
                 let norm_sq = (x / radii.0) * (x / radii.0) + (z / radii.1) * (z / radii.1)
                 assert norm_sq > 1.001
             } else {
-                assert y > 1.28 || x * x + z * z > 0.00001
+                assert y > rules.character_surface.BODY_TOP || x * x + z * z > 0.00001
             }
         }
 
@@ -270,7 +270,7 @@ test "every apron and cloak shell vertex sits strictly outside the underlying bo
                 let norm_sq = (x / radii.0) * (x / radii.0) + (z / radii.1) * (z / radii.1)
                 assert norm_sq > 1.001
             } else {
-                assert y > 1.28 || x * x + z * z > 0.00001
+                assert y > rules.character_surface.BODY_TOP || x * x + z * z > 0.00001
             }
         }
 
@@ -288,7 +288,7 @@ test "every apron and cloak shell vertex sits strictly outside the underlying bo
                 let norm_sq = (x / radii.0) * (x / radii.0) + (z / radii.1) * (z / radii.1)
                 assert norm_sq > 1.001
             } else {
-                assert y > 1.06 + sway || x * x + z * z > 0.00001
+                assert y > rules.character_surface.SEATED_TOP + sway || x * x + z * z > 0.00001
             }
         }
     }
@@ -311,4 +311,27 @@ test "each seed gives Brenna repeatable hair and apron tones, and seeds vary bot
     assert a.hair != b.hair
     assert a.apron_colour != b.apron_colour
     assert a.sleeves != a.apron_colour
+}
+
+test "every standing character is about six heads tall" {
+    for look in looks() {
+        let m: Vec<f32> = []
+        let cs: Vec<rules.characters.Character> = []
+        rules.characters.standing(mut m, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look, mut cs)
+        let chin = 100.0f32
+        let crown = 0.0f32
+        let feet = 100.0f32
+        for i in 0..(m.len() / rules.mesh.STRIDE) {
+            let k = i * rules.mesh.STRIDE
+            feet = std.f32.min(feet, m[k + 1])
+            if m[k + 9] == rules.mesh.FACE {
+                chin = std.f32.min(chin, m[k + 1])
+                crown = std.f32.max(crown, m[k + 1])
+            }
+        }
+        let head_height = crown - chin
+        assert head_height > 0.0
+        let ratio = (crown - feet) / head_height
+        assert ratio >= 5.5 && ratio <= 6.5
+    }
 }
