@@ -435,3 +435,72 @@ test "the roof leaves the hearth's fire opening clear in close-up views" {
         assert hearths == 1
     }
 }
+
+test "play view clears far-side roof timbers over the player and Brenna behind the bar" {
+    let far_covered: u64 = 0
+    for seed in [1u32, 2u32, 3u32, 162u32] {
+        let inn = rules.place.create(seed)
+        let pieces = rules.roof_beams.layout(inn)
+        let bar = rules.place.bar(inn)
+        let brenna = rules.place.brenna(inn)
+        let player = rules.place.Spot { x: bar.x0 + rules.place.RADIUS, z: brenna.z }
+        for c in [player, brenna] {
+            let mesh: Vec<f32> = []
+            let cs: Vec<rules.characters.Character> = []
+            rules.characters.standing(mut mesh, c.x, c.z, 3.1416, 0.0, 0.0, 0.0, rules.characters.player_look(), mut cs)
+            for q in 0..4 {
+                for zoom in [rules.camera_control.WHOLE, rules.camera_control.MIDDLE, rules.camera_control.CLOSE] {
+                    let pose = rules.camera_control.fixed(q.to_u32(), zoom)
+                    let focus = rules.camera.follow(inn.width, inn.depth, c, c, 1.3333334, 0.0, true, pose)
+                    let cam = rules.camera.play(inn.width, inn.depth, focus, 1.3333334, pose)
+                    let e = rules.camera.sight_point(cam, c)
+                    let side = rules.roof_beams.camera_side(inn, -cam.fwd.x, -cam.fwd.z)
+                    let kept: u64 = 0
+                    for p in pieces {
+                        // Follow each body point towards the camera through the timber's middle height.
+                        for i in 0..(mesh.len() / rules.mesh.STRIDE) {
+                            if i % 7 == 0 {
+                                let k = i * rules.mesh.STRIDE
+                                let bx = mesh[k]
+                                let by = mesh[k + 1]
+                                let bz = mesh[k + 2]
+                                let slope = (p.bottom1 - p.bottom0) / (p.a1 - p.a0)
+                                let along = if p.along_x { bx } else { bz }
+                                let slope_x = if p.along_x { slope } else { 0.0f32 }
+                                let slope_z = if p.along_x { 0.0f32 } else { slope }
+                                let middle = rules.roof_beams.bottom_at(p, along) + p.height * 0.5
+                                let d = (middle - by) / (-cam.fwd.y + slope_x * cam.fwd.x + slope_z * cam.fwd.z)
+                                let x = bx - cam.fwd.x * d
+                                let y = by - cam.fwd.y * d
+                                let z = bz - cam.fwd.z * d
+                                let a = if p.along_x { x } else { z }
+                                let across = if p.along_x { z } else { x }
+                                if a >= p.a0 && a <= p.a1 && std.f32.abs(across - p.across) <= p.width * 0.5 {
+                                    if !rules.roof_beams.camera_side_hides(side, x, z) {
+                                        far_covered += 1
+                                        assert rules.sight_cut.roof(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, true) >= 0.5
+                                    }
+                                }
+                            }
+                        }
+                        for i in 0..=4 {
+                            let a = p.a0 + (p.a1 - p.a0) * i.to_f32() / 4.0
+                            let x = if p.along_x { a } else { p.across }
+                            let z = if p.along_x { p.across } else { a }
+                            let y = rules.roof_beams.bottom_at(p, a) + p.height * 0.5
+                            if !rules.roof_beams.camera_side_hides(side, x, z) {
+                                if rules.sight_cut.roof(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, true) < 0.5 {
+                                    kept += 1
+                                }
+                            }
+                        }
+                    }
+                    // Roof timbers away from the character keep the play view's depth.
+                    assert kept > 0
+                }
+            }
+        }
+    }
+    // Some of the covering timbers stand on the far side, where the camera-side cut keeps the roof.
+    assert far_covered > 0
+}

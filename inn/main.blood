@@ -147,13 +147,15 @@ bool hearth_cut(vec3 p) {
 
 bool sight_cut(vec3 p) {
     if (hearth_cut(p)) return true;
-    if (v_roof == 1 && u_play_roof.x > 0.5) {
+    bool play_roof = v_roof == 1 && u_play_roof.x > 0.5;
+    if (play_roof) {
         // The same line as rules.roof_beams.camera_side_hides, with a clean edge.
-        return dot(p.xz - u_roof_side.xy, u_roof_side.zw) > 0.0;
+        if (dot(p.xz - u_roof_side.xy, u_roof_side.zw) > 0.0) return true;
     }
+    // On the far side, roof timbers also clear the line from the camera to the player and Brenna.
     if (u_character.w < 0.5 || v_floor == 1) return false;
     float cut = max(cut_amount(p, u_character, u_camera.xyz), cut_amount(p, u_brenna, u_brenna_camera.xyz));
-    if (v_roof == 1) {
+    if (v_roof == 1 && !play_roof) {
         // The same fade as rules.sight_cut.roof_fade.
         vec3 dir = normalize(u_camera.xyz - u_character.xyz);
         vec3 rel = p - u_character.xyz;
