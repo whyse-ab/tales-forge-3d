@@ -50,6 +50,7 @@ layout(location=3) in float a_material;
 uniform mat4 u_view_proj;
 flat out int v_material;
 flat out int v_floor;
+flat out int v_roof;
 out vec3 v_n;
 out vec3 v_c;
 out vec3 v_w;
@@ -63,6 +64,8 @@ void main() {
     v_c = a_colour;
     v_w = a_pos;
     int material = int(floor(a_material + 0.5));
+    v_roof = material >= 32 ? 1 : 0;
+    if (material >= 32) material -= 32;
     v_floor = material >= 16 ? 1 : 0;
     v_material = material >= 16 ? material - 16 : material;
     gl_Position = u_view_proj * vec4(a_pos, 1.0);
@@ -78,34 +81,91 @@ in vec3 v_w;
 uniform vec4 u_hearth;
 // xy: direction of the hearth opening. z: 1 when the place has a hearth.
 uniform vec4 u_hearth_front;
+// xy: centre of the front of the hearth. z: half width. w: top of the chimney breast.
+uniform vec4 u_hearth_face;
 uniform vec4 u_flicker;
 uniform vec4 u_neutral;
 uniform vec4 u_character;
 uniform vec4 u_camera;
+uniform vec4 u_brenna;
+uniform vec4 u_brenna_camera;
 // xy: width and depth of the place. z: candle count. w: 1 for exterior dusk light.
 uniform vec4 u_space;
 uniform vec4 u_candles[${rules.candle_lights.LIMIT}];
 uniform vec4 u_outer_doors[4];
 uniform vec4 u_player;
+// x: 1 in the play view, where the walls facing the camera decide which roof timbers show.
+uniform vec4 u_play_roof;
+// xy: centre of the space. zw: direction towards the walls facing the camera.
+uniform vec4 u_roof_side;
 uniform sampler2D u_surface;
 flat in int v_material;
 flat in int v_floor;
+flat in int v_roof;
 in vec2 v_uv;
 out vec4 o;
 ${inn.forest.LEAF_MASK}
 ${inn.sun_shadow.RECEIVE}
 
-// The same tube as rules.sight_cut: from the character's chest to the camera.
-bool sight_cut(vec3 p) {
-    if (u_character.w < 0.5 || v_floor == 1) return false;
-    vec3 axis = u_camera.xyz - u_character.xyz;
+// The same tube as rules.sight_cut: from a character's chest to the camera.
+float cut_amount(vec3 p, vec4 character, vec3 camera) {
+    if (character.w < 0.5) return 0.0;
+    vec3 axis = camera - character.xyz;
     float span = max(length(axis), 0.00001);
     vec3 dir = axis / span;
-    vec3 rel = p - u_character.xyz;
+    vec3 rel = p - character.xyz;
     float along = dot(rel, dir);
-    if (along <= ${rules.sight_cut.SOLID} || along > span) return false;
-    float radial = length(rel - dir * along);
-    float cut = (1.0 - smoothstep(${rules.sight_cut.RADIUS_START}, ${rules.sight_cut.RADIUS_END}, radial)) * smoothstep(${rules.sight_cut.SOLID}, ${rules.sight_cut.ENTRY_END}, along);
+    if (along <= ${rules.sight_cut.SOLID} || along > span) return 0.0;
+    vec3 off = rel - dir * along;
+    float start = ${rules.sight_cut.RADIUS_START};
+    float end = ${rules.sight_cut.RADIUS_END};
+    if (v_roof == 1) {
+        // The vertical direction of the body, as the camera sees it.
+        vec3 body = vec3(0.0, 1.0, 0.0) - dir * dir.y;
+        float t = clamp(dot(off, body) / max(body.y, 0.00001), ${rules.sight_cut.BODY_LOW}, ${rules.sight_cut.BODY_HIGH});
+        off -= body * t;
+        start = ${rules.sight_cut.ROOF_RADIUS_START};
+        end = ${rules.sight_cut.ROOF_RADIUS_END};
+    }
+    float radial = length(off);
+    return (1.0 - smoothstep(start, end, radial)) * smoothstep(${rules.sight_cut.SOLID}, ${rules.sight_cut.ENTRY_END}, along);
+}
+
+// Removes roof timbers in front of the hearth face with a clean edge.
+bool hearth_cut(vec3 p) {
+    if (v_roof != 1 || u_hearth_front.z < 0.5) return false;
+    vec3 dir = normalize(u_camera.xyz - u_character.xyz);
+    vec2 front = u_hearth_front.xy;
+    float facing = dot(dir.xz, front);
+    if (facing <= 0.05) return false;
+    float distance_front = dot(p.xz - u_hearth_face.xy, front);
+    if (distance_front < -0.05) return false;
+    vec3 q = p - dir * (distance_front / facing);
+    float lateral = dot(q.xz - u_hearth_face.xy, vec2(front.y, -front.x));
+    return abs(lateral) <= u_hearth_face.z + 0.40 && q.y >= -0.20 && q.y <= u_hearth_face.w + 0.55;
+}
+
+bool sight_cut(vec3 p) {
+    if (hearth_cut(p)) return true;
+    bool play_roof = v_roof == 1 && u_play_roof.x > 0.5;
+    if (play_roof) {
+        // The same line as rules.roof_beams.camera_side_hides, with a clean edge.
+        if (dot(p.xz - u_roof_side.xy, u_roof_side.zw) > 0.0) return true;
+    }
+    // On the far side, roof timbers also clear the line from the camera to the player and Brenna.
+    if (u_character.w < 0.5 || v_floor == 1) return false;
+    float cut = max(cut_amount(p, u_character, u_camera.xyz), cut_amount(p, u_brenna, u_brenna_camera.xyz));
+    if (v_roof == 1 && !play_roof) {
+        // The same fade as rules.sight_cut.roof_fade.
+        vec3 dir = normalize(u_camera.xyz - u_character.xyz);
+        vec3 rel = p - u_character.xyz;
+        float h = max(length(dir.xz), 0.00001);
+        float screen_x = (rel.x * dir.z - rel.z * dir.x) / h;
+        float screen_y = -dot(rel.xz, dir.xz) * dir.y / h + rel.y * h - (${rules.sight_cut.ROOF_FADE_CENTER});
+        float distance_to_far = length(vec2(screen_x, screen_y));
+        cut = max(cut, 1.0 - smoothstep(${rules.sight_cut.ROOF_FADE_START}, ${rules.sight_cut.ROOF_FADE_END}, distance_to_far));
+    }
+    if (v_roof == 1) return cut >= 0.5;
     const float bayer[16] = float[16](
         0.0, 8.0, 2.0, 10.0,
         12.0, 4.0, 14.0, 6.0,
@@ -266,6 +326,16 @@ void main() {
 #else
     vec3 c = base * surface_detail(v_w, n) * light;
 #endif
+    if (v_roof == 1 && u_neutral.x < 0.5 && u_sun_shadow.x < 0.5) {
+        // Keep Dark timber at dusk, with shading, grain and compensation for the tone mapping.
+        float shade = 0.92 + 0.08 * (0.5 + 0.5 * n.y);
+        vec3 timber = base * shade * surface_detail(v_w, n);
+        c = vec3(1.16, 1.24, 1.40) * pow(timber, vec3(1.0 / 0.85)) * 0.68;
+    }
+    if (v_roof == 1 && u_play_roof.x > 0.5) {
+        // Darker, slightly hazy timber reads as a roof high above the floor furniture.
+        c = c * 0.72 + vec3(0.018, 0.014, 0.012);
+    }
     float glow_mask = 0.0;
     if (v_material == -1) {
         // Soot absorbs most of the light that reaches the firebox.
@@ -387,6 +457,9 @@ priv fn set_lighting(p: u32, g: Game, vp: [f32], h: rules.mesh.V3, flicker: f32)
     let lit = if hearth.half_x > 0.0 && !g.place.clearing.active { 1.0f32 } else { 0.0f32 }
     inn.host.Gl.set(p, std.bytes.of_str("u_hearth_front"), std.f32.sin(hearth.yaw), std.f32.cos(hearth.yaw), lit, 0.0)
     inn.host.Gl.set(p, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)
+    let ch = rules.roof_beams.chimney(hearth)
+    let face = rules.place_gen.fixture_point(hearth, 0.0, -hearth.half_z + ch.breast_front)
+    inn.host.Gl.set(p, std.bytes.of_str("u_hearth_face"), face.x, face.z, hearth.half_x, ch.bottom)
     let neutral = if g.neutral { 1.0 } else { 0.0 }
     inn.host.Gl.set(p, std.bytes.of_str("u_neutral"), neutral, 0.0, 0.0, 0.0)
 }
@@ -398,6 +471,18 @@ fn set_cut(p: u32, g: Game, cam: rules.camera.Cam, on: bool) needs { inn.host.Gl
     let flag = if on { 1.0f32 } else { 0.0f32 }
     inn.host.Gl.set(p, std.bytes.of_str("u_character"), s.x, rules.camera.CHEST, s.z, flag)
     inn.host.Gl.set(p, std.bytes.of_str("u_camera"), e.x, e.y, e.z, 0.0)
+    // The static surfaces also clear the view of Brenna, wherever she stands.
+    let b = if g.view == 4 { rules.place.brenna(g.place) } else { g.keeper.spot }
+    let be = rules.camera.sight_point(cam, b)
+    let bflag = if on && p == g.program && !g.place.clearing.active { 1.0f32 } else { 0.0f32 }
+    inn.host.Gl.set(p, std.bytes.of_str("u_brenna"), b.x, rules.camera.CHEST, b.z, bflag)
+    inn.host.Gl.set(p, std.bytes.of_str("u_brenna_camera"), be.x, be.y, be.z, 0.0)
+    let play_roof = on && !(g.review && g.view == 0) && !g.place.clearing.active
+    inn.host.Gl.set(p, std.bytes.of_str("u_play_roof"), if play_roof { 1.0f32 } else { 0.0f32 }, 0.0, 0.0, 0.0)
+    if play_roof {
+        let side = rules.roof_beams.camera_side(g.place, -cam.fwd.x, -cam.fwd.z)
+        inn.host.Gl.set(p, std.bytes.of_str("u_roof_side"), side.centre.x, side.centre.z, side.x, side.z)
+    }
 }
 
 fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
@@ -521,7 +606,7 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)
     set_lighting(p, g, vp, h, flicker)
     if outdoor { inn.sun_shadow.set(p, g.place, sun_vp) }
-    let cut = !g.review || g.view == 5 || g.view == 6 || g.view == 11
+    let cut = !g.review || g.view == 0 || g.view == 5 || g.view == 6 || (g.view >= 7 && g.view <= 10) || g.view == 11
     set_cut(p, g, cam, cut)
     inn.host.Gl.bind_layout(g.static_vao)
     inn.host.Gl.draw(g.static_count)

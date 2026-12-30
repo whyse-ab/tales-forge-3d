@@ -1,0 +1,506 @@
+// The roof spans the common space, stays inside its walls and stops at the chimney.
+namespace rules.roof_beams_tests
+
+fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.001 }
+
+// The core of the chimney stack in world coordinates.
+fn stack(f: rules.place_gen.Fixture) -> rules.place.Box2 {
+    let half = f.half_x * 0.96 * 0.40
+    let depth = (f.half_z * 2.0 - 0.34) * 0.60
+    let back = rules.place_gen.fixture_point(f, 0.0, -f.half_z)
+    let front = rules.place_gen.fixture_point(f, 0.0, -f.half_z + depth)
+    let side = rules.place_gen.fixture_point(f, half, -f.half_z)
+    let ex = std.f32.abs(side.x - back.x) + std.f32.abs(front.x - back.x) * 0.5
+    let ez = std.f32.abs(side.z - back.z) + std.f32.abs(front.z - back.z) * 0.5
+    let cx = (back.x + front.x) * 0.5
+    let cz = (back.z + front.z) * 0.5
+    rules.place.Box2 { x0: cx - ex, z0: cz - ez, x1: cx + ex, z1: cz + ez }
+}
+
+fn footprint(p: rules.roof_beams.Piece) -> rules.place.Box2 {
+    let c0 = p.across - p.width * 0.5
+    let c1 = p.across + p.width * 0.5
+    if p.along_x {
+        rules.place.Box2 { x0: p.a0, z0: c0, x1: p.a1, z1: c1 }
+    } else {
+        rules.place.Box2 { x0: c0, z0: p.a0, x1: c1, z1: p.a1 }
+    }
+}
+
+fn overlap(a: rules.place.Box2, b: rules.place.Box2) -> bool {
+    let e: f32 = 0.001
+    a.x0 < b.x1 - e && b.x0 < a.x1 - e && a.z0 < b.z1 - e && b.z0 < a.z1 - e
+}
+
+test "roof beams span the common space inside its walls" {
+    for seed in [1u32, 2u32, 3u32, 162u32] {
+        let place = rules.place.create(seed)
+        let pieces = rules.roof_beams.layout(place)
+        let t = rules.place_gen.WALL_T
+        let x0 = t
+        let z0 = t
+        let x1 = place.width - t
+        let z1 = place.depth - t
+        let crosses: u64 = 0
+        let rafters: u64 = 0
+        let ridges: u64 = 0
+        let purlins: u64 = 0
+        let plates: u64 = 0
+
+        for p in pieces {
+            let b = footprint(p)
+            assert p.a1 > p.a0
+            assert b.x0 >= x0 - 0.001 && b.x1 <= x1 + 0.001
+            assert b.z0 >= z0 - 0.001 && b.z1 <= z1 + 0.001
+            assert p.bottom0 >= rules.place_gen.WALL_H - 0.001
+            assert p.bottom1 >= rules.place_gen.WALL_H - 0.001
+            match p.part {
+                .CrossBeam => {
+                    crosses += 1
+                    assert near(p.bottom0, p.bottom1)
+                }
+                .Rafter => {
+                    rafters += 1
+                    assert std.f32.abs(p.bottom1 - p.bottom0) > 0.01
+                }
+                .Ridge => { ridges += 1 }
+                .Purlin => {
+                    purlins += 1
+                    assert near(p.bottom0, p.bottom1)
+                }
+                .WallPlate => {
+                    plates += 1
+                    assert near(p.bottom0, p.bottom1)
+                }
+            }
+        }
+        assert crosses > 1 && rafters >= 4 && ridges > 0
+        assert purlins >= 4 && plates >= 2
+        for p in pieces {
+            let long = p.along_x == (x1 - x0 >= z1 - z0)
+            match p.part {
+                .CrossBeam => { assert !long }
+                .Rafter => { assert !long }
+                _ => { assert long }
+            }
+        }
+
+        // Each longitudinal line runs from wall to wall; each frame runs between the wall plates.
+        // Only the chimney interrupts a line.
+        for line in pieces {
+            let lo0 = if line.along_x { x0 } else { z0 }
+            let hi0 = if line.along_x { x1 } else { z1 }
+            let frame = line.part == .CrossBeam || line.part == .Rafter
+            let edge = if frame { (hi0 - lo0) * rules.roof_beams.FRAME_INSET } else { 0.0 }
+            let start = lo0 + edge
+            let end = hi0 - edge
+            for i in 0..101 {
+                let a = start + (end - start) * i.to_f32() / 100.0
+                let found = false
+                for p in pieces {
+                    if p.along_x == line.along_x && near(p.across, line.across)
+                        && ((p.part == .CrossBeam) == (line.part == .CrossBeam))
+                        && ((p.part == .Rafter) == (line.part == .Rafter))
+                        && a >= p.a0 - 0.001 && a <= p.a1 + 0.001 {
+                        found = true
+                    }
+                }
+                if !found {
+                    let x = if line.along_x { a } else { line.across }
+                    let z = if line.along_x { line.across } else { a }
+                    let at_chimney = false
+                    for f in place.fixtures {
+                        if f.kind == .OpenHearth {
+                            let back = rules.place_gen.fixture_point(f, 0.0, -f.half_z)
+                            let lateral = (x - f.cx) * std.f32.cos(f.yaw) - (z - f.cz) * std.f32.sin(f.yaw)
+                            let forward = (x - back.x) * std.f32.sin(f.yaw) + (z - back.z) * std.f32.cos(f.yaw)
+                            let half = line.width * 0.5
+                            if std.f32.abs(lateral) <= f.half_x + half && forward >= -half && forward <= f.half_z * 2.0 + half {
+                                at_chimney = true
+                            }
+                        }
+                    }
+                    assert at_chimney
+                }
+            }
+        }
+
+        // The trusses spread over the length of the space.
+        let ridge_x = x1 - x0 >= z1 - z0
+        let lo = if ridge_x { x0 } else { z0 }
+        let hi = if ridge_x { x1 } else { z1 }
+        let min_at = hi
+        let max_at = lo
+        for p in pieces {
+            if p.part == .CrossBeam {
+                min_at = std.f32.min(min_at, p.across)
+                max_at = std.f32.max(max_at, p.across)
+            }
+        }
+        assert min_at - lo < (hi - lo) * 0.1
+        assert hi - max_at < (hi - lo) * 0.1
+    }
+}
+
+fn check_chimney(place: rules.place_gen.GeneratedPlace) -> u64 {
+    let pieces = rules.roof_beams.layout(place)
+    assert pieces.len() > 0
+    let crossing: u64 = 0
+    let stack_bottom = rules.place_gen.WALL_H + 0.28
+    let stack_top = stack_bottom + 1.10 + 0.12
+    for f in place.fixtures {
+        if f.kind == .OpenHearth {
+            let c = stack(f)
+            crossing += 1
+            for p in pieces {
+                let b = footprint(p)
+                if overlap(b, c) {
+                    let a0 = std.f32.max(p.a0, if p.along_x { c.x0 } else { c.z0 })
+                    let a1 = std.f32.min(p.a1, if p.along_x { c.x1 } else { c.z1 })
+                    let y0 = rules.roof_beams.bottom_at(p, a0)
+                    let y1 = rules.roof_beams.bottom_at(p, a1)
+                    let high = std.f32.max(y0, y1) + p.height
+                    let low = std.f32.min(y0, y1)
+                    assert high <= stack_bottom + 0.001 || low >= stack_top - 0.001
+                }
+            }
+        }
+    }
+    crossing
+}
+
+test "roof beams stop at the chimney stack" {
+    for seed in [1u32, 2u32, 3u32, 162u32] {
+        let place = rules.place.create(seed)
+        assert check_chimney(place) == 1
+
+        // Remove the hearth to get the full roof, then put it in the path of a cross beam and the ridge.
+        let hearths: Vec<rules.place_gen.Fixture> = []
+        for f in place.fixtures {
+            if f.kind == .OpenHearth { hearths.push(f) }
+        }
+        for i in 0..place.fixtures.len() {
+            if place.fixtures[i].kind == .OpenHearth { place.fixtures[i].kind = .Store }
+        }
+        let full = rules.roof_beams.layout(place)
+        let cross = full[0]
+        let ridge = full[full.len() - 1]
+        assert cross.part == .CrossBeam && ridge.part == .Ridge
+
+        for target in [cross, ridge] {
+            for turn in 0..4 {
+                let h = hearths[0]
+                let a = target.a0 + (target.a1 - target.a0) * 0.3
+                h.yaw = turn.to_f32() * std.f32.HALF_PI
+                let c0 = stack(h)
+                let x = if target.along_x { a } else { target.across }
+                let z = if target.along_x { target.across } else { a }
+                h.cx += x - (c0.x0 + c0.x1) * 0.5
+                h.cz += z - (c0.z0 + c0.z1) * 0.5
+                let moved = rules.place.create(seed)
+                moved.fixtures = []
+                moved.fixtures.push(h)
+                assert check_chimney(moved) == 1
+
+                let cut = rules.roof_beams.layout(moved)
+                if target.part == .CrossBeam {
+                    // Cross beams and their rafters move beside the hearth.
+                    let hbox = rules.place_gen.fixture_box(h)
+                    let crosses: u64 = 0
+                    for p in cut {
+                        if p.part == .CrossBeam || p.part == .Rafter {
+                            assert !overlap(footprint(p), hbox)
+                        }
+                        let b = footprint(p)
+                        assert b.x0 >= rules.place_gen.WALL_T - 0.001 && b.x1 <= moved.width - rules.place_gen.WALL_T + 0.001
+                        assert b.z0 >= rules.place_gen.WALL_T - 0.001 && b.z1 <= moved.depth - rules.place_gen.WALL_T + 0.001
+                        if p.part == .CrossBeam { crosses += 1 }
+                    }
+                    assert crosses > 0
+                    continue
+                }
+                assert cut.len() > full.len()
+                let c = stack(h)
+                let before = if target.along_x { c.x0 } else { c.z0 }
+                let after = if target.along_x { c.x1 } else { c.z1 }
+                let left = false
+                let right = false
+                for p in cut {
+                    if p.part == target.part && near(p.across, target.across) {
+                        if p.a1 <= before + 0.001 && p.a1 > before - 0.5 { left = true }
+                        if p.a0 >= after - 0.001 && p.a0 < after + 0.5 { right = true }
+                    }
+                }
+                assert left && right
+            }
+        }
+    }
+}
+
+test "roof beams stay overhead when every wall is low" {
+    let place = rules.place.create(1)
+    let before = rules.roof_beams.layout(place)
+    for i in 0..place.walls.len() {
+        place.walls[i].height = rules.place_gen.WALL_H_LOW
+        place.walls[i].low = true
+    }
+    let after = rules.roof_beams.layout(place)
+    assert before.len() == after.len()
+    for i in 0..before.len() {
+        assert before[i] == after[i]
+        assert after[i].bottom0 >= rules.place_gen.WALL_H
+        assert after[i].bottom1 >= rules.place_gen.WALL_H
+    }
+}
+
+test "roof beams follow the generated size and direction of the space" {
+    let base = rules.valley_inn_data.description()
+    for cols in [6u64, 12u64] {
+        let rows = if cols == 6 { 12u64 } else { 6u64 }
+        let grid: Vec<str> = []
+        for r in 0..rows {
+            let row: str = ""
+            for c in 0..cols {
+                if r == 0 || r == rows - 1 || c == 0 || c == cols - 1 {
+                    row.push("#")
+                } else {
+                    row.push(".")
+                }
+            }
+            grid.push(row)
+        }
+        let desc = rules.place_gen.PlaceDesc {
+            cols: cols,
+            rows: rows,
+            cell_m: 1.0,
+            default_seed: 1u32,
+            materials: base.materials,
+            grid: move grid,
+            legend: base.legend.clone(),
+        }
+        let place = rules.place_gen.generate(desc, 1, true)
+        let pieces = rules.roof_beams.layout(place)
+        assert pieces.len() > 0
+        for p in pieces {
+            let b = footprint(p)
+            assert b.x0 >= 0.36 - 0.001 && b.x1 <= place.width - 0.36 + 0.001
+            assert b.z0 >= 0.36 - 0.001 && b.z1 <= place.depth - 0.36 + 0.001
+            if p.part == .Ridge {
+                assert p.along_x == (place.width >= place.depth)
+                assert near(p.a0, rules.place_gen.WALL_T)
+                assert near(p.a1, std.f32.max(place.width, place.depth) - rules.place_gen.WALL_T)
+            }
+        }
+    }
+}
+
+test "the overview clears the roof around the player and the far roof stays" {
+    let inn = rules.place.default_inn()
+    let c = rules.place.player_start(inn)
+    for q in 0..4 {
+        let pose = rules.camera_control.fixed(q.to_u32(), rules.camera_control.MIDDLE)
+        let cam = rules.camera.play(inn.width, inn.depth, c, 1.3333334, pose)
+        let e = rules.camera.sight_point(cam, c)
+        // A roof point beside and below the player on the screen, and one beside and above the player.
+        for side in [-1.0f32, 1.0] {
+            for vertical in [-1.0f32, 1.0] {
+                let sx = side * 0.85
+                let sy = if vertical < 0.0 { -1.0f32 } else { 1.4f32 }
+                let y = rules.place_gen.WALL_H
+                let ox = cam.right.x * sx + cam.up.x * sy
+                let oy = rules.camera.CHEST + cam.right.y * sx + cam.up.y * sy
+                let oz = cam.right.z * sx + cam.up.z * sy
+                let d = (y - oy) / -cam.fwd.y
+                let x = c.x + ox - cam.fwd.x * d
+                let z = c.z + oz - cam.fwd.z * d
+                let fade = rules.sight_cut.roof_fade(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, rules.sight_cut.RoofFade.Overview)
+                if vertical < 0.0 {
+                    assert fade == 1.0
+                } else {
+                    assert fade == 0.0
+                }
+                assert rules.sight_cut.roof_fade(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, rules.sight_cut.RoofFade.Off) == 0.0
+            }
+        }
+    }
+}
+
+test "play view keeps roof timbers clear of the camera side of the floor at four angles" {
+    for seed in [1u32, 2u32, 3u32, 162u32] {
+        let inn = rules.place.create(seed)
+        let full = rules.roof_beams.layout(inn)
+        let cx = inn.width * 0.5
+        let cz = inn.depth * 0.5
+        for q in 0..4 {
+            for zoom in [rules.camera_control.WHOLE, rules.camera_control.MIDDLE, rules.camera_control.CLOSE] {
+                let pose = rules.camera_control.fixed(q.to_u32(), zoom)
+                let start = rules.camera.eye_offset()
+                let dx = pose.c * start.x - pose.s * start.z
+                let dz = pose.s * start.x + pose.c * start.z
+                let cam = rules.camera.play(inn.width, inn.depth, rules.place.Spot { x: cx, z: cz }, 1.3333334, pose)
+                let side = rules.roof_beams.camera_side(inn, -cam.fwd.x, -cam.fwd.z)
+                let far_rafters: u64 = 0
+                let hidden: u64 = 0
+                for p in full {
+                    for i in 0..=20 {
+                        let a = p.a0 + (p.a1 - p.a0) * i.to_f32() / 20.0
+                        for edge in [-0.5f32, 0.0, 0.5] {
+                            let across = p.across + p.width * edge
+                            let x = if p.along_x { a } else { across }
+                            let z = if p.along_x { across } else { a }
+                            let toward = (x - cx) * dx + (z - cz) * dz
+                            if rules.roof_beams.camera_side_hides(side, x, z) {
+                                hidden += 1
+                            } else {
+                                // A kept timber stays on the far side of the room centre.
+                                assert toward <= 0.001
+                                for y in [rules.roof_beams.bottom_at(p, a), rules.roof_beams.bottom_at(p, a) + p.height] {
+                                    // Follow the camera ray through the timber to the floor.
+                                    let t = y / -cam.fwd.y
+                                    let fx = x + cam.fwd.x * t
+                                    let fz = z + cam.fwd.z * t
+                                    let floor_toward = (fx - cx) * dx + (fz - cz) * dz
+                                    let on_floor = fx >= 0.0 && fx <= inn.width && fz >= 0.0 && fz <= inn.depth
+                                    if on_floor { assert floor_toward <= 0.001 }
+                                }
+                                if p.part == .Rafter { far_rafters += 1 }
+                            }
+                        }
+                    }
+                }
+                // Far-side rafters stay and give the play view its depth.
+                assert far_rafters > 0
+                assert hidden > 0
+            }
+        }
+    }
+}
+
+fn covers(p: rules.roof_beams.Piece, cam: rules.camera.Cam, q: rules.place.Spot, y: f32) -> bool {
+    for i in 1..=80 {
+        let d = i.to_f32() * 0.05
+        let x = q.x - cam.fwd.x * d
+        let py = y - cam.fwd.y * d
+        let z = q.z - cam.fwd.z * d
+        // The camera cuts away the roof behind its near plane.
+        let depth = (x - cam.eye.x) * cam.fwd.x + (py - cam.eye.y) * cam.fwd.y + (z - cam.eye.z) * cam.fwd.z
+        if depth < 0.1 { return false }
+        let a = if p.along_x { x } else { z }
+        let c = if p.along_x { z } else { x }
+        if a >= p.a0 && a <= p.a1 && std.f32.abs(c - p.across) < p.width * 0.5 {
+            let bottom = rules.roof_beams.bottom_at(p, a)
+            if py >= bottom && py <= bottom + p.height { return true }
+        }
+    }
+    false
+}
+
+test "the roof leaves the hearth's fire opening clear in close-up views" {
+    for seed in [1u32, 2u32, 3u32, 162u32, 233u32, 720u32] {
+        let place = rules.place.create(seed)
+        let pieces = rules.roof_beams.layout(place)
+        assert pieces.len() > 0
+        let hearths: u64 = 0
+        for f in place.fixtures {
+            if f.kind == .OpenHearth {
+                hearths += 1
+                let o = f.half_x * 0.96 * 0.70
+                let front = rules.roof_beams.chimney(f).breast_front
+                let a = rules.place_gen.fixture_point(f, -o, -f.half_z + front)
+                let b = rules.place_gen.fixture_point(f, o, f.half_z)
+                let opening = rules.place.Box2 {
+                    x0: std.f32.min(a.x, b.x),
+                    z0: std.f32.min(a.z, b.z),
+                    x1: std.f32.max(a.x, b.x),
+                    z1: std.f32.max(a.z, b.z),
+                }
+                for p in pieces {
+                    if p.part == .CrossBeam || p.part == .Rafter {
+                        assert !overlap(footprint(p), opening)
+                    }
+                }
+                for cam in [rules.camera.fire(f), rules.camera.stone(f)] {
+                    for i in 0..9 {
+                        for j in 0..9 {
+                            let q = rules.place_gen.fixture_point(f, -o + 2.0 * o * i.to_f32() / 8.0, -f.half_z + front)
+                            let y = 0.14 + (rules.roof_beams.HEARTH_TOP - 0.14) * j.to_f32() / 8.0
+                            for p in pieces {
+                                assert !covers(p, cam, q, y)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert hearths == 1
+    }
+}
+
+test "play view clears far-side roof timbers over the player and Brenna behind the bar" {
+    let far_covered: u64 = 0
+    for seed in [1u32, 2u32, 3u32, 162u32] {
+        let inn = rules.place.create(seed)
+        let pieces = rules.roof_beams.layout(inn)
+        let bar = rules.place.bar(inn)
+        let brenna = rules.place.brenna(inn)
+        let player = rules.place.Spot { x: bar.x0 + rules.place.RADIUS, z: brenna.z }
+        for c in [player, brenna] {
+            let mesh: Vec<f32> = []
+            let cs: Vec<rules.characters.Character> = []
+            rules.characters.standing(mut mesh, c.x, c.z, 3.1416, 0.0, 0.0, 0.0, rules.characters.player_look(), mut cs)
+            for q in 0..4 {
+                for zoom in [rules.camera_control.WHOLE, rules.camera_control.MIDDLE, rules.camera_control.CLOSE] {
+                    let pose = rules.camera_control.fixed(q.to_u32(), zoom)
+                    let focus = rules.camera.follow(inn.width, inn.depth, c, c, 1.3333334, 0.0, true, pose)
+                    let cam = rules.camera.play(inn.width, inn.depth, focus, 1.3333334, pose)
+                    let e = rules.camera.sight_point(cam, c)
+                    let side = rules.roof_beams.camera_side(inn, -cam.fwd.x, -cam.fwd.z)
+                    let kept: u64 = 0
+                    for p in pieces {
+                        // Follow each body point towards the camera through the timber's middle height.
+                        for i in 0..(mesh.len() / rules.mesh.STRIDE) {
+                            if i % 7 == 0 {
+                                let k = i * rules.mesh.STRIDE
+                                let bx = mesh[k]
+                                let by = mesh[k + 1]
+                                let bz = mesh[k + 2]
+                                let slope = (p.bottom1 - p.bottom0) / (p.a1 - p.a0)
+                                let along = if p.along_x { bx } else { bz }
+                                let slope_x = if p.along_x { slope } else { 0.0f32 }
+                                let slope_z = if p.along_x { 0.0f32 } else { slope }
+                                let middle = rules.roof_beams.bottom_at(p, along) + p.height * 0.5
+                                let d = (middle - by) / (-cam.fwd.y + slope_x * cam.fwd.x + slope_z * cam.fwd.z)
+                                let x = bx - cam.fwd.x * d
+                                let y = by - cam.fwd.y * d
+                                let z = bz - cam.fwd.z * d
+                                let a = if p.along_x { x } else { z }
+                                let across = if p.along_x { z } else { x }
+                                if a >= p.a0 && a <= p.a1 && std.f32.abs(across - p.across) <= p.width * 0.5 {
+                                    if !rules.roof_beams.camera_side_hides(side, x, z) {
+                                        far_covered += 1
+                                        assert rules.sight_cut.roof(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, true) >= 0.5
+                                    }
+                                }
+                            }
+                        }
+                        for i in 0..=4 {
+                            let a = p.a0 + (p.a1 - p.a0) * i.to_f32() / 4.0
+                            let x = if p.along_x { a } else { p.across }
+                            let z = if p.along_x { p.across } else { a }
+                            let y = rules.roof_beams.bottom_at(p, a) + p.height * 0.5
+                            if !rules.roof_beams.camera_side_hides(side, x, z) {
+                                if rules.sight_cut.roof(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, true) < 0.5 {
+                                    kept += 1
+                                }
+                            }
+                        }
+                    }
+                    // Roof timbers away from the character keep the play view's depth.
+                    assert kept > 0
+                }
+            }
+        }
+    }
+    // Some of the covering timbers stand on the far side, where the camera-side cut keeps the roof.
+    assert far_covered > 0
+}
