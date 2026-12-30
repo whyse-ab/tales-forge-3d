@@ -1,0 +1,205 @@
+// Seeded places for the props on tables and the bar, the herbs under the beams and the coats on the walls.
+namespace rules.decor
+
+@derive(Copy, Eq)
+pub enum Kind { Mug, Bottle, StewPot }
+
+@derive(Copy, Eq)
+pub struct Prop {
+    pub kind: Kind
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub colour: u32
+    pub size: f32
+}
+
+// The radius around the centre of each prop, including the handle of a mug.
+pub fn radius(kind: Kind) -> f32 {
+    match kind {
+        .Mug => 0.155
+        .Bottle => 0.090
+        .StewPot => 0.240
+    }
+}
+
+priv fn clear(f: rules.place_gen.Fixture, out: [Prop], p: Prop) -> bool {
+    let r = radius(p.kind)
+    let at = rules.place.Spot { x: p.x, z: p.z }
+    for c in rules.candle_lights.of_fixture(f) {
+        if rules.fixture_walk.distance(rules.place.Spot { x: c.x, z: c.z }, at) < r + 0.06 { return false }
+    }
+    for o in out {
+        let d = rules.fixture_walk.distance(rules.place.Spot { x: o.x, z: o.z }, at)
+        // A mug is narrower across its body than along its handle.
+        if p.kind == .Mug && o.kind == .Mug {
+            let dx = std.f32.abs(p.x - o.x)
+            let dz = std.f32.abs(p.z - o.z)
+            if dx < 0.25 && dz < 0.18 { return false }
+        } else if d < r + radius(o.kind) {
+            return false
+        }
+    }
+    true
+}
+
+// Mugs, bottles and a stew pot on the tables and the bar.
+pub fn tabletop(place: rules.place_gen.GeneratedPlace) -> Vec<Prop> {
+    let out: Vec<Prop> = []
+    let surfaces: Vec<u64> = []
+    for i in 0..place.fixtures.len() {
+        if place.fixtures[i].kind is .Table | .Bar { surfaces.push(i) }
+    }
+    if surfaces.is_empty() { return out }
+    let seed = place.seed
+    let pot = surfaces[(rules.surface_noise.hash(1, 60, seed) * surfaces.len().to_f32()).to_u64() % surfaces.len()]
+    let colours = [rules.mesh.CLOAK, rules.mesh.EMBER, rules.mesh.SMOKE, rules.mesh.TIMBER, rules.mesh.OAK]
+    for i in surfaces {
+        let f = place.fixtures[i]
+        let key = f.seed ^ seed ^ 0x5500
+        let bar = f.kind == .Bar
+        let kinds: Vec<Kind> = []
+        // One seeded surface holds the stew pot. Some seeds add a second pot to the bar.
+        if i == pot || (bar && rules.surface_noise.hash(2, 60, seed) > 0.5) { kinds.push(.StewPot) }
+        let bottles: u64 = if bar { 2 } else { (rules.surface_noise.hash(1, 2, key) * 2.99).to_u64() }
+        for _ in 0..bottles { kinds.push(.Bottle) }
+        let mugs: u64 = if bar { 5 } else { 4 }
+        for _ in 0..mugs { kinds.push(.Mug) }
+
+        let columns: u64 = if bar { 15 } else { 9 }
+        let rows: u64 = 5
+        let total = columns * rows
+        let first = (rules.surface_noise.hash(2, 2, key) * total.to_f32()).to_u64() % total
+        for n in 0..kinds.len() {
+            let kind = kinds[n]
+            let r = radius(kind) + 0.035
+            for j in 0..total {
+                // The step 7 and the number of slots share no divisor, so every slot comes up once.
+                let slot = (first + n * 11 + j * 7) % total
+                let col = slot % columns
+                let row = slot / columns
+                let lx = ((col.to_f32() / (columns.to_f32() - 1.0)) * 2.0 - 1.0) * (f.half_x - r)
+                let lz = ((row.to_f32() / (rows.to_f32() - 1.0)) * 2.0 - 1.0) * (f.half_z - r)
+                let at = rules.place_gen.fixture_point(f, lx, lz)
+                let colour = colours[(rules.surface_noise.hash(10 + n.to_u32(), 2, key) * 4.999).to_u64()]
+                let p = Prop {
+                    kind: kind, x: at.x, y: f.height, z: at.z, colour: colour,
+                    size: 0.85 + rules.surface_noise.hash(30 + n.to_u32(), 2, key) * 0.30,
+                }
+                if clear(f, out, p) {
+                    out.push(p)
+                    break
+                }
+            }
+        }
+    }
+    move out
+}
+
+// The top of each herb bundle, on the underside of a cross beam.
+pub fn herbs(place: rules.place_gen.GeneratedPlace) -> Vec<rules.mesh.V3> {
+    let out: Vec<rules.mesh.V3> = []
+    let beams = rules.roof_beams.layout(place)
+    for i in 0..beams.len() {
+        let b = beams[i]
+        if b.part != .CrossBeam { continue }
+        for j in 0..2 {
+            let h = rules.surface_noise.hash(i.to_u32(), j.to_u32(), place.seed ^ 0x5600)
+            let t = if j == 0 { 0.12 + h * 0.26 } else { 0.62 + h * 0.26 }
+            let a = b.a0 + (b.a1 - b.a0) * t
+            let x = if b.along_x { a } else { b.across }
+            let z = if b.along_x { b.across } else { a }
+            let free = true
+            for f in place.fixtures {
+                if f.kind is .OpenHearth | .HearthBrickwork {
+                    let box = rules.place_gen.fixture_box(f)
+                    if x > box.x0 - 0.4 && x < box.x1 + 0.4 && z > box.z0 - 0.4 && z < box.z1 + 0.4 { free = false }
+                }
+            }
+            if free { out.push(rules.mesh.v3(x, rules.roof_beams.bottom_at(b, a), z)) }
+        }
+    }
+    move out
+}
+
+// A peg on a full-height wall. yaw points from the wall into the space.
+@derive(Copy)
+pub struct Peg {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub yaw: f32
+    pub colour: u32
+}
+
+pub const PEG_HEIGHT: f32 = 1.95
+
+priv fn peg_clear(place: rules.place_gen.GeneratedPlace, p: Peg) -> bool {
+    for op in place.openings {
+        let near = rules.fixture_walk.distance(rules.place.Spot { x: p.x, z: p.z }, rules.place.Spot { x: op.x, z: op.z })
+        if near < op.width * 0.5 + 1.0 { return false }
+    }
+    for f in place.fixtures {
+        // The hearth and the shelves behind the bar and stores take up wall space.
+        if f.kind is .OpenHearth | .HearthBrickwork | .Bar | .Store {
+            let b = rules.place_gen.fixture_box(f)
+            let pad: f32 = if f.kind is .Bar | .Store { 1.65 } else { 0.45 }
+            if f.kind is .Bar | .Store {
+                // Shelves hang on the north wall behind the bar.
+                if p.z > f.cz && std.f32.cos(p.yaw) < -0.5 && p.x > b.x0 - 0.4 && p.x < b.x1 + 0.4 && p.z - f.cz < pad + 0.5 {
+                    return false
+                }
+            } else if p.x > b.x0 - pad && p.x < b.x1 + pad && p.z > b.z0 - pad && p.z < b.z1 + pad {
+                return false
+            }
+        }
+    }
+    true
+}
+
+// Coats on pegs along the inner faces of the full-height walls.
+pub fn coats(place: rules.place_gen.GeneratedPlace) -> Vec<Peg> {
+    let out: Vec<Peg> = []
+    let colours = [rules.mesh.CLOAK, rules.mesh.RUBRIC, rules.mesh.OAK, rules.mesh.CLOAK, rules.mesh.EMBER]
+    for w in 0..place.walls.len() {
+        let wall = place.walls[w]
+        if wall.low || wall.height < 2.4 { continue }
+        let a0 = if wall.horizontal { wall.x0 } else { wall.z0 }
+        let a1 = if wall.horizontal { wall.x1 } else { wall.z1 }
+        let span = a1 - a0
+        if span < 1.6 { continue }
+        let count = (span / 1.7).to_u64()
+        for k in 0..count {
+            let h = rules.surface_noise.hash(w.to_u32(), k.to_u32(), place.seed ^ 0x5700)
+            let a = a0 + span * (k.to_f32() + 0.35 + h * 0.30) / count.to_f32()
+            let x = if wall.horizontal {
+                a
+            } else if (wall.x0 + wall.x1) * 0.5 < place.width * 0.5 {
+                wall.x1
+            } else {
+                wall.x0
+            }
+            let z = if !wall.horizontal {
+                a
+            } else if (wall.z0 + wall.z1) * 0.5 < place.depth * 0.5 {
+                wall.z1
+            } else {
+                wall.z0
+            }
+            let yaw = if wall.horizontal {
+                if z == wall.z1 { 0.0f32 } else { 3.1416f32 }
+            } else if x == wall.x1 {
+                std.f32.HALF_PI
+            } else {
+                -std.f32.HALF_PI
+            }
+            let colour = colours[(out.len() + (rules.surface_noise.hash(3, 60, place.seed) * 4.999).to_u64()) % colours.len()]
+            let p = Peg { x: x, y: PEG_HEIGHT, z: z, yaw: yaw, colour: colour }
+            if a > a0 + 0.65 && a < a1 - 0.65 && peg_clear(place, p) {
+                // Leave some free wall between groups of coats.
+                if h < 0.72 { out.push(p) }
+            }
+        }
+    }
+    move out
+}

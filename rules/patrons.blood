@@ -1,0 +1,150 @@
+// Seated patrons of the inn: background characters with simple idle movement.
+namespace rules.patrons
+
+@derive(Copy, Eq)
+pub struct Patron {
+    pub chair: u64
+    pub seed: u32
+}
+
+@derive(Copy)
+pub struct Idle {
+    pub sway: f32
+    pub lean: f32
+    pub side: f32
+    pub turn: f32
+}
+
+// The floor that a seated patron covers: the chair and the legs towards the table.
+pub fn footprint(ch: rules.place_gen.Chair) -> rules.place.Box2 {
+    let dx = ch.table_x - ch.cx
+    let dz = ch.table_z - ch.cz
+    let d = std.f32.sqrt(dx * dx + dz * dz)
+    let step = if d > 0.0 { std.f32.min(0.35f32, d) / d } else { 0.0f32 }
+    let fx = ch.cx + dx * step
+    let fz = ch.cz + dz * step
+    let c = rules.place_gen.chair_box(ch)
+    rules.place.Box2 {
+        x0: std.f32.min(c.x0, fx - 0.20),
+        z0: std.f32.min(c.z0, fz - 0.20),
+        x1: std.f32.max(c.x1, fx + 0.20),
+        z1: std.f32.max(c.z1, fz + 0.20),
+    }
+}
+
+// Every walk from the main door to the bar, the hearth and the tables is open.
+pub fn walks_open(place: rules.place_gen.GeneratedPlace) -> bool {
+    let from = rules.place.player_start(place)
+    if rules.collision.blocked(place, from.x, from.z) { return false }
+    for f in place.fixtures {
+        if f.kind is .Bar | .OpenHearth | .Table {
+            let front = if f.kind == .OpenHearth { 1.0f32 } else { -1.0f32 }
+            if !rules.fixture_walk.plan_fixture(place, from, f, front).found { return false }
+        }
+    }
+    true
+}
+
+priv fn available(place: rules.place_gen.GeneratedPlace, i: u64) -> bool {
+    // The seated guest uses the first chair.
+    if i == 0 { return false }
+    let ch = place.chairs[i]
+    let at_table = false
+    for f in place.fixtures {
+        if f.kind == .Table && f.cx == ch.table_x && f.cz == ch.table_z { at_table = true }
+    }
+    if !at_table { return false }
+    for op in place.openings {
+        let dx = ch.cx - op.x
+        let dz = ch.cz - op.z
+        let clear = op.width * 0.5 + 1.0
+        if dx * dx + dz * dz < clear * clear { return false }
+    }
+    let start = rules.place.player_start(place)
+    let b = footprint(ch)
+    let r = rules.place.RADIUS
+    if start.x > b.x0 - r && start.x < b.x1 + r && start.z > b.z0 - r && start.z < b.z1 + r { return false }
+    true
+}
+
+// Three to five patrons on different chairs. The first round spreads them over the tables.
+pub fn choose(place: rules.place_gen.GeneratedPlace) -> Vec<Patron> {
+    let out: Vec<Patron> = []
+    if place.clearing.active || place.chairs.len() < 2 { return out }
+    let seed = place.seed
+    let count: u64 = 3 + (rules.surface_noise.hash(1, 55, seed) * 3.0).to_u64() % 3
+    let work = place.clone()
+
+    // Collect the chairs that a patron can use.
+    let order: Vec<u64> = []
+    for i in 1..place.chairs.len() {
+        if available(place, i) { order.push(i) }
+    }
+
+    let used: Vec<u64> = []
+    for round in 0..2 {
+        while out.len() < count {
+            let found = false
+            let best: u64 = 0
+            let best_h: f32 = 2.0
+            for i in 0..order.len() {
+                let c = order[i]
+                if used.contains(c) { continue }
+                if round == 0 {
+                    let ch = place.chairs[c]
+                    let guest = place.chairs[0]
+                    let shared = guest.table_x == ch.table_x && guest.table_z == ch.table_z
+                    for p in out {
+                        let other = place.chairs[p.chair]
+                        if other.table_x == ch.table_x && other.table_z == ch.table_z { shared = true }
+                    }
+                    if shared { continue }
+                }
+                let h = rules.surface_noise.hash(c.to_u32(), 56, seed)
+                if h < best_h || !found {
+                    found = true
+                    best = c
+                    best_h = h
+                }
+            }
+            if !found { break }
+            used.push(best)
+            let ch = place.chairs[best]
+            work.colliders.push(footprint(ch))
+            if walks_open(work) {
+                let own = (rules.surface_noise.hash(best.to_u32(), 57, seed) * 16777215.0).to_u32()
+                out.push(Patron { chair: best, seed: own })
+            } else {
+                // Restore the colliders of the earlier patrons.
+                let kept: Vec<rules.place.Box2> = work.colliders.slice(0, work.colliders.len() - 1)
+                work.colliders = move kept
+            }
+        }
+    }
+    move out
+}
+
+pub fn look(place: rules.place_gen.GeneratedPlace, p: Patron, index: u64) -> rules.characters.Look {
+    let offset = (rules.surface_noise.hash(2, 55, place.seed) * 10.0).to_u64()
+    rules.characters.seeded_look(p.seed, index + offset)
+}
+
+// A slow sway, a lean towards the table and a look around. Frozen patrons keep one moment.
+pub fn idle(p: Patron, time: f32, moving: bool) -> Idle {
+    let t = if moving { time } else { 1.0 }
+    let phase = rules.surface_noise.hash(3, 55, p.seed) * std.f32.TAU
+    let speed = 0.8 + rules.surface_noise.hash(4, 55, p.seed) * 0.4
+    Idle {
+        sway: std.f32.sin(t * 1.3 * speed + phase) * 0.015,
+        lean: 0.06 + std.f32.cos(t * 0.6 * speed + phase) * 0.06,
+        side: std.f32.sin(t * 0.9 * speed + phase) * 0.045,
+        turn: std.f32.sin(t * 0.7 * speed + phase * 2.0) * 0.55,
+    }
+}
+
+pub fn draw(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace, p: Patron, index: u64, time: f32, moving: bool,
+    mut characters: Vec<rules.characters.Character>) {
+    let ch = place.chairs[p.chair]
+    let m = idle(p, time, moving)
+    rules.characters.seated(mut out, ch.cx, ch.cz, ch.yaw, m.sway, look(place, p, index), mut characters, m.lean, m.turn, m.side)
+}

@@ -273,14 +273,10 @@ priv fn build_bar(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     }
     // Overhanging counter top.
     rules.mesh.block(mut out, x0 - 0.08, z0 - 0.08, x1 + 0.08, z1 + 0.06, f.height - 0.10, f.height, rules.mesh.TIMBER, mat)
-    // Mugs and candles on the bar.
-    inn.props.mug(mut out, x0 + 0.9, f.height, f.cz)
-    inn.props.mug(mut out, x1 - 1.1, f.height, f.cz - 0.05)
+    // Candles on the bar.
     for c in rules.candle_lights.of_fixture(f) {
         inn.props.candle(mut out, c.x, c.y, c.z)
     }
-    inn.props.mug(mut out, f.cx - 0.25, f.height, f.cz + 0.05)
-    inn.props.mug(mut out, f.cx + 0.25, f.height, f.cz - 0.05)
 }
 
 priv fn build_table(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
@@ -305,12 +301,6 @@ priv fn build_table(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     for c in rules.candle_lights.of_fixture(f) {
         inn.props.candle(mut out, c.x, c.y, c.z)
     }
-    let mp = rules.mesh.place(rules.mesh.v3(0.32, f.height, 0.12), rules.mesh.v3(f.cx, 0.0, f.cz), f.yaw, 0.0)
-    inn.props.mug(mut out, mp.x, mp.y, mp.z)
-    let second = rules.mesh.place(rules.mesh.v3(-0.35, f.height, -0.12), rules.mesh.v3(f.cx, 0.0, f.cz), f.yaw, 0.0)
-    inn.props.mug(mut out, second.x, second.y, second.z)
-    let third = rules.mesh.place(rules.mesh.v3(0.05, f.height, -0.28), rules.mesh.v3(f.cx, 0.0, f.cz), f.yaw, 0.0)
-    inn.props.mug(mut out, third.x, third.y, third.z)
 }
 
 priv fn hearth_mix(a: u32, b: u32, t: f32) -> rules.mesh.V3 {
@@ -596,8 +586,7 @@ priv fn build_shelves(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace, 
             let k = (i + j) % 3
             let c = if k == 0 { rules.mesh.CLOAK } else if k == 1 { rules.mesh.EMBER } else { rules.mesh.DUSK }
             let h = 0.24 + rules.surface_noise.hash(i.to_u32(), j.to_u32(), f.seed ^ 0x9001) * 0.12
-            rules.mesh.tube(mut out, rules.mesh.v3(x, y + 0.08, wall_z - 0.2), 0.10, 0.08, h, 6, rules.mesh.rgb(c))
-            rules.mesh.tube(mut out, rules.mesh.v3(x, y + 0.08 + h, wall_z - 0.2), 0.035, 0.035, 0.09, 6, rules.mesh.rgb(c))
+            inn.decor.bottle(mut out, rules.mesh.v3(x, y + 0.08, wall_z - 0.2), 0.10, h + 0.05, c)
         }
     }
 }
@@ -664,6 +653,7 @@ pub fn build(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) -> u32 {
     for ch in place.chairs {
         inn.props.chair(mut out, ch.cx, ch.cz, ch.yaw, ch.material)
     }
+    inn.decor.build(mut out, place)
     build_roof(mut out, place)
     (out.len() / rules.mesh.STRIDE).to_u32()
 }

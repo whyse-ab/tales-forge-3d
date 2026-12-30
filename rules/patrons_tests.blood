@@ -1,0 +1,208 @@
+// Patrons and decorations keep the inn open for walking and stay within the triangle budget.
+namespace rules.patrons_tests
+
+
+test "three to five patrons sit on different chairs and leave the guest its chair" {
+    for seed in [1u32, 2, 3, 162] {
+        let inn = rules.place.create(seed)
+        let patrons = rules.patrons.choose(inn)
+        assert patrons.len() >= 3 && patrons.len() <= 5
+        assert inn.chairs.len() > 0
+        for i in 0..patrons.len() {
+            let c = patrons[i].chair
+            assert c > 0 && c < inn.chairs.len()
+            let ch = inn.chairs[c]
+            let guest = rules.place.guest(inn)
+            assert ch.cx != guest.x || ch.cz != guest.z
+            for j in 0..i {
+                assert patrons[j].chair != c
+            }
+        }
+        let again = rules.patrons.choose(inn)
+        assert again.len() == patrons.len()
+        for i in 0..patrons.len() {
+            assert again[i] == patrons[i]
+        }
+    }
+}
+
+test "seeds change the chairs of the patrons and the props" {
+    let a = rules.place.create(1)
+    let chairs: Vec<u64> = []
+    let props = rules.decor.tabletop(a)
+    let changed_chairs = false
+    let changed_props = false
+    for p in rules.patrons.choose(a) { chairs.push(p.chair) }
+    for seed in [2u32, 3, 162] {
+        let b = rules.place.create(seed)
+        let list = rules.patrons.choose(b)
+        if list.len() != chairs.len() { changed_chairs = true }
+        for i in 0..std.num.min(list.len(), chairs.len()) {
+            if list[i].chair != chairs[i] { changed_chairs = true }
+        }
+        let other = rules.decor.tabletop(b)
+        if other.len() != props.len() { changed_props = true }
+        for i in 0..std.num.min(other.len(), props.len()) {
+            if other[i].kind != props[i].kind || other[i].colour != props[i].colour { changed_props = true }
+        }
+    }
+    assert changed_chairs
+    assert changed_props
+}
+
+test "the player walks from the main door to the bar, the hearth and every table" {
+    for seed in [1u32, 2, 3, 162] {
+        let inn = rules.place.create(seed)
+        let from = rules.place.player_start(inn)
+        assert !rules.collision.blocked(inn, from.x, from.z)
+        let targets: u64 = 0
+        for f in inn.fixtures {
+            if f.kind is .Bar | .OpenHearth | .Table {
+                let front = if f.kind == .OpenHearth { 1.0f32 } else { -1.0f32 }
+                let w = rules.fixture_walk.plan_fixture(inn, from, f, front)
+                assert w.found
+                for q in w.points {
+                    assert !rules.collision.blocked(inn, q.x, q.z)
+                }
+                targets += 1
+            }
+        }
+        assert targets == 6
+    }
+}
+
+test "each seated patron has between 1000 and 3000 triangles" {
+    for seed in [1u32, 2, 3, 162] {
+        let inn = rules.place.create(seed)
+        let patrons = rules.patrons.choose(inn)
+        for i in 0..patrons.len() {
+            for time in [0.0f32, 1.7, 4.2] {
+                let out: Vec<f32> = []
+                let characters: Vec<rules.characters.Character> = []
+                rules.patrons.draw(mut out, inn, patrons[i], i, time, true, mut characters)
+                assert characters.len() == 1 && characters[0].seated
+                let triangles = out.len() / rules.mesh.STRIDE / 3
+                assert triangles >= 1000 && triangles <= 3000
+                let ch = inn.chairs[patrons[i].chair]
+                for v in 0..(out.len() / rules.mesh.STRIDE) {
+                    let k = v * rules.mesh.STRIDE
+                    let dx = out[k] - ch.cx
+                    let dz = out[k + 2] - ch.cz
+                    assert out[k + 1] >= -0.0001
+                    assert dx * dx + dz * dz < 0.75 * 0.75
+                }
+            }
+        }
+    }
+}
+
+test "patrons move with time and stay still when frozen" {
+    let inn = rules.place.create(2)
+    let patrons = rules.patrons.choose(inn)
+    assert !patrons.is_empty()
+    for i in 0..patrons.len() {
+        let a: Vec<f32> = []
+        let b: Vec<f32> = []
+        let frozen_a: Vec<f32> = []
+        let frozen_b: Vec<f32> = []
+        let chars: Vec<rules.characters.Character> = []
+        rules.patrons.draw(mut a, inn, patrons[i], i, 0.0, true, mut chars)
+        rules.patrons.draw(mut b, inn, patrons[i], i, 2.0, true, mut chars)
+        rules.patrons.draw(mut frozen_a, inn, patrons[i], i, 0.0, false, mut chars)
+        rules.patrons.draw(mut frozen_b, inn, patrons[i], i, 2.0, false, mut chars)
+        let moves = false
+        for k in 0..a.len() {
+            if std.f32.abs(a[k] - b[k]) > 0.0001 { moves = true }
+        }
+        assert moves
+        let still = true
+        for k in 0..frozen_a.len() {
+            if frozen_a[k] != frozen_b[k] { still = false }
+        }
+        assert still && frozen_a.len() == frozen_b.len()
+    }
+}
+
+test "every table and bar holds props within its top" {
+    for seed in [1u32, 2, 3, 162] {
+        let inn = rules.place.create(seed)
+        let props = rules.decor.tabletop(inn)
+        let mugs: u64 = 0
+        let bottles: u64 = 0
+        let pots: u64 = 0
+        for p in props {
+            match p.kind {
+                .Mug => mugs += 1
+                .Bottle => bottles += 1
+                .StewPot => pots += 1
+            }
+            let held = false
+            for f in inn.fixtures {
+                if (f.kind is .Table | .Bar) && p.y == f.height {
+                    let dx = p.x - f.cx
+                    let dz = p.z - f.cz
+                    let lx = dx * std.f32.cos(f.yaw) - dz * std.f32.sin(f.yaw)
+                    let lz = dx * std.f32.sin(f.yaw) + dz * std.f32.cos(f.yaw)
+                    let r = rules.decor.radius(p.kind)
+                    if std.f32.abs(lx) + r <= f.half_x && std.f32.abs(lz) + r <= f.half_z { held = true }
+                }
+            }
+            assert held
+        }
+        for f in inn.fixtures {
+            if f.kind is .Table | .Bar {
+                let count: u64 = 0
+                let local_mugs: u64 = 0
+                for p in props {
+                    let b = rules.place_gen.fixture_box(f)
+                    if p.y == f.height && p.x >= b.x0 && p.x <= b.x1 && p.z >= b.z0 && p.z <= b.z1 {
+                        count += 1
+                        if p.kind == .Mug { local_mugs += 1 }
+                    }
+                }
+                assert count >= 2
+            }
+        }
+        assert mugs > 16
+        assert bottles > 0 && pots > 0
+    }
+}
+
+test "herbs hang from cross beams and coats hang on full-height walls" {
+    for seed in [1u32, 2, 3, 162] {
+        let inn = rules.place.create(seed)
+        let herbs = rules.decor.herbs(inn)
+        assert herbs.len() >= 2
+        for h in herbs {
+            let attached = false
+            for b in rules.roof_beams.layout(inn) {
+                if b.part == .CrossBeam {
+                    let a = if b.along_x { h.x } else { h.z }
+                    let across = if b.along_x { h.z } else { h.x }
+                    if a >= b.a0 && a <= b.a1 && std.f32.abs(across - b.across) < 0.001 &&
+                        std.f32.abs(h.y - rules.roof_beams.bottom_at(b, a)) < 0.001 {
+                        attached = true
+                    }
+                }
+            }
+            assert attached
+        }
+        let coats = rules.decor.coats(inn)
+        assert coats.len() >= 2
+        for c in coats {
+            let mounted = false
+            for w in inn.walls {
+                if !w.low && w.height >= c.y {
+                    if w.horizontal {
+                        if c.x >= w.x0 && c.x <= w.x1 && (std.f32.abs(c.z - w.z0) < 0.001 || std.f32.abs(c.z - w.z1) < 0.001) {
+                            mounted = true
+                        }
+                    } else if c.z >= w.z0 && c.z <= w.z1 && (std.f32.abs(c.x - w.x0) < 0.001 || std.f32.abs(c.x - w.x1) < 0.001) {
+                        mounted = true
+                    }
+                }
+            }
+            assert mounted
+        }
+    }
+}

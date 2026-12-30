@@ -346,9 +346,25 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
     characters[last].head = scale_point(characters[last].head, root, scale)
 }
 
+// Moves the upper body and its normals around the seat.
+priv fn tilt_point(p: rules.mesh.V3, centre: rules.mesh.V3, yaw: f32, lean: f32, side: f32) -> rules.mesh.V3 {
+    let dx = p.x - centre.x
+    let dz = p.z - centre.z
+    let c = std.f32.cos(yaw)
+    let s = std.f32.sin(yaw)
+    let lx = dx * c - dz * s
+    let lz = dx * s + dz * c
+    let y = p.y - centre.y
+    let ca = std.f32.cos(side)
+    let sa = std.f32.sin(side)
+    rules.mesh.place(rules.mesh.v3(lx * ca - y * sa, lx * sa + y * ca, lz), centre, yaw, lean)
+}
+
 // A seated character on a chair, facing yaw. sway moves the shoulders a little.
+// body_lean and body_side are angles. They tilt the upper body. The angle turn turns the head.
 // The upper body scales uniformly from SEAT_HEIGHT; lower leg length bridges seat to floor.
-pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look, mut characters: Vec<Character>) {
+pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look, mut characters: Vec<Character>,
+    body_lean: f32 = 0.0, turn: f32 = 0.0, body_side: f32 = 0.0) {
     let begin = out.len()
     let root = rules.mesh.v3(x, 0.0, z)
     let scale = scale_of(look.stature)
@@ -393,10 +409,25 @@ pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look
         rounded(mut out, root, yaw, .Hand, rules.mesh.v3(shoulder.x - 0.01 * side, shoulder.y + dy - 0.020, dz + 0.020),
             rules.mesh.v3(0.075 * limb, 0.09 * limb, 0.08 * limb), lean, look.skin, rules.mesh.SKIN)
     }
-    head(mut out, mut characters, begin, root, yaw, rules.character_surface.SEATED_TOP + sway, 0.0, look, 0.0, 0.0)
+    head(mut out, mut characters, begin, root, yaw, rules.character_surface.SEATED_TOP + sway, turn, look, 0.0, 0.0)
     scale_mesh(mut out, upper_begin, seat_anchor, scale)
     let last = characters.len() - 1
     characters[last].head = scale_point(characters[last].head, seat_anchor, scale)
+    if body_lean != 0.0 || body_side != 0.0 {
+        let zero = rules.mesh.v3(0.0, 0.0, 0.0)
+        for i in (upper_begin / rules.mesh.STRIDE)..(out.len() / rules.mesh.STRIDE) {
+            let k = i * rules.mesh.STRIDE
+            let p = tilt_point(rules.mesh.v3(out[k], out[k + 1], out[k + 2]), seat_anchor, yaw, body_lean, body_side)
+            let n = tilt_point(rules.mesh.v3(out[k + 3], out[k + 4], out[k + 5]), zero, yaw, body_lean, body_side)
+            out[k] = p.x
+            out[k + 1] = p.y
+            out[k + 2] = p.z
+            out[k + 3] = n.x
+            out[k + 4] = n.y
+            out[k + 5] = n.z
+        }
+        characters[last].head = tilt_point(characters[last].head, seat_anchor, yaw, body_lean, body_side)
+    }
     characters[last].seated = true
     characters[last].body.root.y = seat_y + sway * scale
 }

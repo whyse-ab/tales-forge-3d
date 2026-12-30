@@ -11,13 +11,16 @@ pub struct Box2 { x0: f32, z0: f32, x1: f32, z1: f32 }
 pub struct Spot { x: f32, z: f32 }
 
 pub fn create(seed: u32) -> rules.place_gen.GeneratedPlace {
-    rules.place_gen.generate(rules.valley_inn_data.description(), seed, true)
+    let inn = rules.place_gen.generate(rules.valley_inn_data.description(), seed, true)
+    inn.patrons = rules.patrons.choose(inn)
+    for p in inn.patrons {
+        inn.colliders.push(rules.patrons.footprint(inn.chairs[p.chair]))
+    }
+    move inn
 }
 
 pub fn default_inn() -> rules.place_gen.GeneratedPlace {
-    let desc = rules.valley_inn_data.description()
-    let seed = desc.default_seed
-    rules.place_gen.generate(desc, seed, true)
+    create(rules.valley_inn_data.description().default_seed)
 }
 
 // The player starts inside the main door.

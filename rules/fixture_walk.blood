@@ -40,24 +40,30 @@ pub fn plan(inn: rules.place_gen.GeneratedPlace, from: rules.place.Spot, target:
     if target == .None { return rules.walk.Steps { found: false, points: [] } }
     for f in inn.fixtures {
         if f.kind == rules.walk.kind(target) {
-            let gap = rules.place.RADIUS + 0.18
             let front = if target == .BarCounter { -1.0f32 } else { 1.0f32 }
-            let z = f.half_z + gap
-            let x = f.half_x + gap
-            let local: Vec<rules.place.Spot> = [
-                rules.place.Spot { x: 0.0, z: front * z },
-                rules.place.Spot { x: -f.half_x * 0.6, z: front * z },
-                rules.place.Spot { x: f.half_x * 0.6, z: front * z },
-                rules.place.Spot { x: -x, z: 0.0 },
-                rules.place.Spot { x: x, z: 0.0 },
-                rules.place.Spot { x: 0.0, z: -front * z },
-            ]
-            for p in local {
-                let to = rules.place_gen.fixture_point(f, p.x, p.z)
-                let w = rules.walk.steps(inn, from, to)
-                if w.found { return w }
-            }
+            return plan_fixture(inn, from, f, front)
         }
+    }
+    rules.walk.Steps { found: false, points: [] }
+}
+
+// The walk to one fixture. front selects the local side of the fixture to try first.
+pub fn plan_fixture(inn: rules.place_gen.GeneratedPlace, from: rules.place.Spot, f: rules.place_gen.Fixture, front: f32) -> rules.walk.Steps {
+    let gap = rules.place.RADIUS + 0.18
+    let z = f.half_z + gap
+    let x = f.half_x + gap
+    let local: Vec<rules.place.Spot> = [
+        rules.place.Spot { x: 0.0, z: front * z },
+        rules.place.Spot { x: -f.half_x * 0.6, z: front * z },
+        rules.place.Spot { x: f.half_x * 0.6, z: front * z },
+        rules.place.Spot { x: -x, z: 0.0 },
+        rules.place.Spot { x: x, z: 0.0 },
+        rules.place.Spot { x: 0.0, z: -front * z },
+    ]
+    for p in local {
+        let to = rules.place_gen.fixture_point(f, p.x, p.z)
+        let w = rules.walk.steps(inn, from, to)
+        if w.found { return w }
     }
     rules.walk.Steps { found: false, points: [] }
 }

@@ -1,0 +1,130 @@
+// Draws the bottles, stew pots, hanging herbs and coats of the inn.
+namespace inn.decor
+
+// A narrow-necked bottle with a wooden cork. height is the height of the glass.
+pub fn bottle(mut out: Vec<f32>, base: rules.mesh.V3, width: f32, height: f32, colour: u32) {
+    let outline = [
+        0.0f32, 0.0,
+        0.85, 0.0,
+        1.0, 0.06,
+        1.0, 0.55,
+        0.70, 0.68,
+        0.36, 0.78,
+        0.34, 1.0,
+        0.0, 1.0,
+    ]
+    rules.mesh.shaped(mut out, rules.shapes.turned(outline, 10), base, rules.mesh.v3(width, height, width), rules.mesh.rgb(colour))
+    rules.mesh.tube(mut out, rules.mesh.v3(base.x, base.y + height, base.z), width * 0.30, width * 0.32, 0.035, 6, rules.mesh.rgb(rules.mesh.OAK))
+}
+
+// An open stoneware pot of stew with two handles and an oak spoon.
+priv fn stew_pot(mut out: Vec<f32>, base: rules.mesh.V3) {
+    let outline = [
+        0.0f32, 0.0,
+        0.13, 0.0,
+        0.19, 0.05,
+        0.205, 0.14,
+        0.18, 0.21,
+        0.195, 0.23,
+        0.16, 0.23,
+        0.15, 0.18,
+        0.0, 0.18,
+    ]
+    let smoke = rules.mesh.rgb(rules.mesh.SMOKE)
+    let start = out.len()
+    rules.mesh.shaped(mut out, rules.shapes.turned(outline, 12), base, rules.mesh.v3(1.0, 1.0, 1.0), smoke)
+    rules.mesh.set_material(mut out, start, rules.mesh.STONE)
+    rules.mesh.tube(mut out, rules.mesh.v3(base.x, base.y + 0.18, base.z), 0.155, 0.155, 0.008, 12, rules.mesh.rgb(rules.mesh.EMBER))
+    for side in [-1.0f32, 1.0] {
+        rules.mesh.cube(mut out, rules.mesh.v3(base.x + side * 0.215, base.y + 0.16, base.z), rules.mesh.v3(0.05, 0.05, 0.10), 0.0, 0.0, inn.props.shade(rules.mesh.SMOKE, 0.8))
+    }
+    rules.mesh.wood_cube(mut out, rules.mesh.v3(base.x + 0.04, base.y + 0.27, base.z + 0.03), rules.mesh.v3(0.025, 0.24, 0.025), 0.0, 0.45, rules.mesh.rgb(rules.mesh.OAK))
+    for i in 0..3 {
+        let a = i.to_f32() * 2.1
+        rules.mesh.cube(mut out, rules.mesh.v3(base.x + std.f32.cos(a) * 0.08, base.y + 0.192, base.z + std.f32.sin(a) * 0.08),
+            rules.mesh.v3(0.045, 0.025, 0.045), a, 0.0, rules.mesh.rgb(if i == 1 { rules.mesh.PARCHMENT } else { rules.mesh.CLOAK }))
+    }
+}
+
+// A bundle of herbs on a cord. It follows the visibility of its beam.
+priv fn herbs(mut out: Vec<f32>, top: rules.mesh.V3, variation: f32) {
+    let start = out.len()
+    let cord = 0.45 + variation * 0.35
+    let tie = top.y - cord
+    rules.mesh.tube(mut out, rules.mesh.v3(top.x, tie, top.z), 0.015, 0.015, cord, 5, rules.mesh.rgb(rules.mesh.OAK))
+    rules.mesh.tube(mut out, rules.mesh.v3(top.x, tie - 0.04, top.z), 0.045, 0.045, 0.06, 6, rules.mesh.rgb(rules.mesh.PARCHMENT))
+    let sprig = [
+        0.0f32, 0.0,
+        0.45, 0.12,
+        1.0, 0.38,
+        0.75, 0.65,
+        0.25, 1.0,
+        0.0, 1.0,
+    ]
+    let shape = rules.shapes.turned(sprig, 6)
+    for i in 0..7 {
+        let a = i.to_f32() * std.f32.TAU / 6.0
+        let spread = if i == 6 { 0.0f32 } else { 0.12f32 }
+        let length = 0.42 + ((i * 3) % 5).to_f32() * 0.045
+        let base = rules.mesh.v3(top.x + std.f32.cos(a) * spread, tie - length, top.z + std.f32.sin(a) * spread)
+        let tone = if i % 3 == 0 { 1.35f32 } else if i % 3 == 1 { 1.0f32 } else { 0.78f32 }
+        rules.mesh.shaped(mut out, shape, base, rules.mesh.v3(0.09, length, 0.09), inn.props.shade(rules.mesh.CLOAK, tone))
+    }
+    rules.mesh.set_material(mut out, start, rules.mesh.PLAIN + rules.mesh.ROOF)
+}
+
+priv fn coat(mut out: Vec<f32>, p: rules.decor.Peg) {
+    let root = rules.mesh.v3(p.x, p.y, p.z)
+    // An oak board and a dark timber peg hold the coat.
+    rules.mesh.wood_cube(mut out, rules.mesh.place(rules.mesh.v3(0.0, 0.02, 0.065), root, p.yaw, 0.0),
+        rules.mesh.v3(0.42, 0.13, 0.05), p.yaw, 0.0, rules.mesh.rgb(rules.mesh.OAK))
+    rules.mesh.wood_cube(mut out, rules.mesh.place(rules.mesh.v3(0.0, 0.02, 0.15), root, p.yaw, 0.0),
+        rules.mesh.v3(0.055, 0.055, 0.22), p.yaw, 0.0, rules.mesh.rgb(rules.mesh.TIMBER))
+    let body = [
+        0.0f32, -0.88,
+        0.48, -0.88,
+        0.50, -0.84,
+        0.44, -0.40,
+        0.48, -0.20,
+        0.36, -0.10,
+        0.16, -0.02,
+        0.0, 0.0,
+    ]
+    rules.mesh.smooth_turned(mut out, body, 10, rules.mesh.place(rules.mesh.v3(0.0, 0.0, 0.14), root, p.yaw, 0.0),
+        rules.mesh.v3(0.52, 1.0, 0.16), p.yaw, 0.0, rules.mesh.rgb(p.colour))
+    let sleeve = [
+        0.0f32, -0.5,
+        0.40, -0.5,
+        0.50, -0.15,
+        0.42, 0.35,
+        0.0, 0.5,
+    ]
+    for side in [-1.0f32, 1.0] {
+        rules.mesh.smooth_turned(mut out, sleeve, 8, rules.mesh.place(rules.mesh.v3(side * 0.27, -0.40, 0.14), root, p.yaw, 0.0),
+            rules.mesh.v3(0.13, 0.52, 0.12), p.yaw, 0.0, inn.props.shade(p.colour, 0.88))
+    }
+    // A dark opening runs down the front of the coat.
+    rules.mesh.cube(mut out, rules.mesh.place(rules.mesh.v3(0.0, -0.49, 0.216), root, p.yaw, 0.0),
+        rules.mesh.v3(0.025, 0.72, 0.018), p.yaw, 0.0, inn.props.shade(p.colour, 0.65))
+    let collar = [0.0f32, -0.13, 0.50, -0.15, 0.42, -0.02, 0.0, 0.0]
+    rules.mesh.smooth_turned(mut out, collar, 8, rules.mesh.place(rules.mesh.v3(0.0, 0.02, 0.14), root, p.yaw, 0.0),
+        rules.mesh.v3(0.24, 1.0, 0.17), p.yaw, 0.0, inn.props.shade(p.colour, 0.75))
+}
+
+pub fn build(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) {
+    for p in rules.decor.tabletop(place) {
+        let base = rules.mesh.v3(p.x, p.y, p.z)
+        match p.kind {
+            .Mug => inn.props.mug(mut out, p.x, p.y, p.z)
+            .Bottle => bottle(mut out, base, 0.075, 0.31 * p.size, p.colour)
+            .StewPot => stew_pot(mut out, base)
+        }
+    }
+    let bundles = rules.decor.herbs(place)
+    for i in 0..bundles.len() {
+        herbs(mut out, bundles[i], rules.surface_noise.hash(i.to_u32(), 5, place.seed ^ 0x5600))
+    }
+    for p in rules.decor.coats(place) {
+        coat(mut out, p)
+    }
+}
