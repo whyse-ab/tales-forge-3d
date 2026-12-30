@@ -1,4 +1,4 @@
-// The browser entry: keeps the game state, steps it each frame and draws the room.
+// The browser entry: keeps the game state, steps it each frame and draws the space.
 namespace inn
 
 const SPEED: f32 = 2.6
@@ -6,7 +6,7 @@ const SPEED: f32 = 2.6
 pub struct Game {
     player: rules.place.Spot
     yaw: f32
-    path: Vec<rules.place.Spot>
+    walk: Vec<rules.place.Spot>
     next: u64
     talk: rules.talk.Talk
     time: f32
@@ -65,7 +65,7 @@ uniform vec4 u_day;
 uniform sampler2D u_surface;
 flat in int v_material;
 out vec4 o;
-${inn.people.SHADER}
+${inn.characters.SHADER}
 
 // Reads the shared texture from the three main directions and blends by the normal.
 vec3 triplanar(vec3 p, vec3 n) {
@@ -136,7 +136,7 @@ fn setup_layout(buf: u32) -> u32 needs { inn.host.Gl } {
 fn prepare(mut g: Game) needs { inn.host.Gl } {
     if g.ready { return }
     g.program = inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FS))
-    let mesh = if g.view == 3 { inn.room.wood_review(g.seed) } else { inn.room.build(g.seed) }
+    let mesh = if g.view == 3 { inn.space.wood_review(g.seed) } else { inn.space.build(g.seed) }
     g.static_count = (mesh.len() / inn.mesh.STRIDE).to_u32()
     g.static_buf = inn.host.Gl.buffer()
     inn.host.Gl.upload(g.static_buf, mesh)
@@ -153,10 +153,10 @@ fn prepare(mut g: Game) needs { inn.host.Gl } {
     g.ready = true
 }
 
-// Walks along the click-to-go path. Returns the time left in this frame.
-fn follow_path(mut g: Game, dt: f32) -> f32 {
-    if g.next >= g.path.len() || dt <= 0.0 { return 0.0 }
-    let target = g.path[g.next]
+// Walks along the click-to-go walk. Returns the time left in this frame.
+fn walk_to(mut g: Game, dt: f32) -> f32 {
+    if g.next >= g.walk.len() || dt <= 0.0 { return 0.0 }
+    let target = g.walk[g.next]
     let dx = target.x - g.player.x
     let dz = target.z - g.player.z
     let dist = std.f32.sqrt(dx * dx + dz * dz)
@@ -166,14 +166,14 @@ fn follow_path(mut g: Game, dt: f32) -> f32 {
         if !rules.collision.blocked(target.x, target.z) { g.player = target }
         g.next += 1
         if dist > 0.001 { g.yaw = std.f32.atan2(dx, dz) }
-        return follow_path(mut g, dt - dist / SPEED)
+        return walk_to(mut g, dt - dist / SPEED)
     }
     let before = g.player
     g.player = rules.collision.walk(g.player, dx / dist * step, dz / dist * step)
     g.yaw = std.f32.atan2(dx, dz)
     let moved_x = g.player.x - before.x
     let moved_z = g.player.z - before.z
-    if std.f32.abs(moved_x) < 0.0001 && std.f32.abs(moved_z) < 0.0001 { g.next = g.path.len() }
+    if std.f32.abs(moved_x) < 0.0001 && std.f32.abs(moved_z) < 0.0001 { g.next = g.walk.len() }
     0.0
 }
 
@@ -183,7 +183,7 @@ fn step_move(mut g: Game, dt: f32) {
     let fwd: f32 = (if k & 1 != 0 { 1.0 } else { 0.0 }) - (if k & 2 != 0 { 1.0 } else { 0.0 })
     let side: f32 = (if k & 8 != 0 { 1.0 } else { 0.0 }) - (if k & 4 != 0 { 1.0 } else { 0.0 })
     if fwd != 0.0 || side != 0.0 {
-        g.path.clear()
+        g.walk.clear()
         g.next = 0
         let (up, right) = inn.camera.ground_axes(inn.camera.new())
         let dx = up.x * fwd + right.x * side
@@ -194,17 +194,17 @@ fn step_move(mut g: Game, dt: f32) {
         g.walking = true
         return
     }
-    let _ = follow_path(mut g, dt)
+    let _ = walk_to(mut g, dt)
 }
 
-fn build_characters(g: Game) -> (Vec<f32>, Vec<inn.people.Character>) {
+fn build_characters(g: Game) -> (Vec<f32>, Vec<inn.characters.Character>) {
     let out: Vec<f32> = []
-    let characters: Vec<inn.people.Character> = []
+    let characters: Vec<inn.characters.Character> = []
     let t = g.time
     let stride = if g.walking { std.f32.sin(g.walk_phase) * 0.55 } else { 0.0 }
     let bob = std.f32.sin(t * 1.6) * 0.02
     if g.view != 4 {
-        inn.people.standing(mut out, g.player.x, g.player.z, g.yaw, stride, 0.0, 0.0, inn.people.player_look(), mut characters)
+        inn.characters.standing(mut out, g.player.x, g.player.z, g.yaw, stride, 0.0, 0.0, inn.characters.player_look(), mut characters)
     }
 
     // Brenna: idle loop, or a glance and a gesture while she waits for the reply.
@@ -217,15 +217,15 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<inn.people.Character>) {
     let face_player = std.f32.atan2(g.player.x - b.x, g.player.z - b.z)
     let face = if waiting || g.talk.phase is .Showing { face_player } else { 3.1416 + sway * 0.5 }
     if g.view == 4 {
-        inn.people.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, inn.people.brenna_look(), mut characters)
+        inn.characters.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, inn.characters.brenna_look(), mut characters)
     } else {
-        inn.people.standing(mut out, b.x, b.z + bob, face, sway, gesture, turn, inn.people.brenna_look(), mut characters)
+        inn.characters.standing(mut out, b.x, b.z + bob, face, sway, gesture, turn, inn.characters.brenna_look(), mut characters)
     }
 
     // The seated guest, with a slow idle sway.
     let s = rules.place.guest()
     if g.view != 4 {
-        inn.people.seated(mut out, s.x, s.z, 3.1416, std.f32.sin(t * 1.3) * 0.015, inn.people.guest_look(), mut characters)
+        inn.characters.seated(mut out, s.x, s.z, 3.1416, std.f32.sin(t * 1.3) * 0.015, inn.characters.guest_look(), mut characters)
     }
     (move out, move characters)
 }
@@ -255,7 +255,7 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     }
     let vp = inn.camera.view_proj(cam, g.aspect)
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
-    let h = inn.room.hearth()
+    let h = inn.space.hearth()
     inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), h.x + 1.6, h.y + 0.9, h.z, 2.6)
     inn.host.Gl.set(p, std.bytes.of_str("u_window"), 10.3, 2.1, 8.2, 1.3)
     let fire_time = if g.talk.keep_moving { g.time } else { 1.0 }
@@ -274,7 +274,7 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
             // Characters are in the order player, Brenna, guest. The Brenna review draws only Brenna.
             let id = if g.view == 4 { 1u32 } else { i.to_u32() }
             let opened = if g.talk.keep_moving { rules.blink.openness(g.time, g.seed, id) } else { 1.0 }
-            inn.people.draw(p, character, opened)
+            inn.characters.draw(p, character, opened)
         }
         inn.fire.draw(g.fire, cam, vp, fire_time, g.seed)
     }
@@ -286,7 +286,7 @@ pub fn inn_new(keep_moving: u32) -> u64 {
     let g = Game {
         player: rules.place.player_start(),
         yaw: 0.0,
-        path: [],
+        walk: [],
         next: 0,
         talk: rules.talk.new(keep_moving != 0),
         time: 0.0,
@@ -345,8 +345,8 @@ pub fn inn_keys(h: u64, keys: u32) {
 pub fn inn_tap(h: u64, ndc_x: f32, ndc_y: f32) {
     let g = std.hot.box_take<Game>(h)
     let to = inn.camera.floor_point(inn.camera.new(), ndc_x, ndc_y, g.aspect)
-    let r = rules.path.route(g.player, to)
-    g.path = if r.found { r.points } else { [] }
+    let r = rules.walk.route(g.player, to)
+    g.walk = if r.found { r.points } else { [] }
     g.next = 0
     std.hot.box_put<Game>(h, move g)
 }

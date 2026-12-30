@@ -37,8 +37,8 @@ function findBrowser() {
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
   );
-  const found = candidates.find((path) => existsSync(path));
-  if (!found) throw new Error("Install Chrome or Chromium, or set CHROME_BIN to its path.");
+  const found = candidates.find((file) => existsSync(file));
+  if (!found) throw new Error("Install Chrome or Chromium, or set CHROME_BIN to the browser file.");
   return found;
 }
 
@@ -238,7 +238,7 @@ try {
       }, url);
     }
 
-    // The hearth is on the right side of the normal view. People outside this area continue to move.
+    // The hearth is on the right side of the normal view. Characters outside this area continue to move.
     async function hearthFrames() {
       const result = await evaluate(`(async () => {
         const canvas = document.getElementById("view");
