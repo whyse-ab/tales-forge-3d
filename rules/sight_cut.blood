@@ -13,7 +13,7 @@ pub const BODY_HIGH: f32 = 0.4
 pub const ROOF_RADIUS_START: f32 = 0.7
 pub const ROOF_RADIUS_END: f32 = 1.1
 
-// A wider opening in the camera-side roof around the player, in metres on the screen.
+// A wider opening in the overview roof around the player, in metres on the screen.
 pub const ROOF_FADE_CENTER: f32 = -0.5
 pub const ROOF_FADE_START: f32 = 1.0
 pub const ROOF_FADE_END: f32 = 1.55
@@ -67,9 +67,8 @@ priv fn tube(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, ey: 
 }
 
 @derive(Copy, Eq)
-pub enum RoofFade { Off, Overview, Play }
+pub enum RoofFade { Off, Overview }
 
-// In play view the camera-side roof fades across the whole width and keeps the far roof.
 // The overview clears the roof around the player.
 pub fn roof_fade(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, ey: f32, ez: f32, mode: RoofFade) -> f32 {
     if mode == .Off { return 0.0 }
@@ -86,7 +85,7 @@ pub fn roof_fade(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, 
     let rz = pz - cz
     let screen_x = (rx * dz - rz * dx) / h
     let screen_y = -(rx * dx + rz * dz) * dy / h + ry * h - ROOF_FADE_CENTER
-    let distance = if mode == .Play { screen_y } else { std.f32.sqrt(screen_x * screen_x + screen_y * screen_y) }
+    let distance = std.f32.sqrt(screen_x * screen_x + screen_y * screen_y)
     1.0 - smooth(ROOF_FADE_START, ROOF_FADE_END, distance)
 }
 

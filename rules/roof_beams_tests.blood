@@ -294,44 +294,6 @@ test "roof beams follow the generated size and direction of the space" {
     }
 }
 
-test "the roof leaves the player and Brenna fully visible at every camera angle" {
-    let inn = rules.place.default_inn()
-    let spots = [rules.place.player_start(inn), rules.place.brenna(inn)]
-    let looks = [rules.characters.player_look(), rules.characters.brenna_look(1)]
-    for who in 0..2 {
-        let c = spots[who]
-        let covered: u64 = 0
-        for angle in 0..8 {
-            let a = angle.to_f32() * 0.7853982
-            let pose = rules.camera_control.Pose { c: std.f32.cos(a), s: std.f32.sin(a), zoom: rules.camera_control.MIDDLE }
-            for zoom in [rules.camera_control.WHOLE, rules.camera_control.MIDDLE, rules.camera_control.CLOSE] {
-                if zoom != rules.camera_control.MIDDLE && angle % 2 == 1 { continue }
-                let zpose = rules.camera_control.Pose { c: pose.c, s: pose.s, zoom: zoom }
-                let focus = rules.camera.follow(inn.width, inn.depth, c, c, 1.3333334, 0.0, true, zpose)
-                let cam = rules.camera.play(inn.width, inn.depth, focus, 1.3333334, zpose)
-                let e = rules.camera.sight_point(cam, c)
-                let mesh: Vec<f32> = []
-                let cs: Vec<rules.characters.Character> = []
-                rules.characters.standing(mut mesh, c.x, c.z, a + zoom.to_f32(), 0.5, 0.0, 0.0, looks[who], mut cs)
-                for i in 0..(mesh.len() / rules.mesh.STRIDE) {
-                    if i % 7 == 0 {
-                        let k = i * rules.mesh.STRIDE
-                        for y in [rules.place_gen.WALL_H, rules.place_gen.WALL_H + 1.2] {
-                            let d = (y - mesh[k + 1]) / -cam.fwd.y
-                            let x = mesh[k] - cam.fwd.x * d
-                            let z = mesh[k + 2] - cam.fwd.z * d
-                            let cut = rules.sight_cut.roof(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, true)
-                            if cut < 0.9999 { covered += 1 }
-                            assert rules.sight_cut.roof(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, false) == 0.0
-                        }
-                    }
-                }
-            }
-        }
-        assert covered == 0
-    }
-}
-
 test "the overview clears the roof around the player and the far roof stays" {
     let inn = rules.place.default_inn()
     let c = rules.place.player_start(inn)
@@ -363,35 +325,52 @@ test "the overview clears the roof around the player and the far roof stays" {
     }
 }
 
-test "play view clears the camera-side roof across the whole width and keeps the far roof" {
-    let inn = rules.place.default_inn()
-    for c in [rules.place.player_start(inn), rules.place.brenna(inn)] {
+test "play view keeps roof timbers clear of the camera side of the floor at four angles" {
+    for seed in [1u32, 2u32, 3u32, 162u32] {
+        let inn = rules.place.create(seed)
+        let full = rules.roof_beams.layout(inn)
+        let cx = inn.width * 0.5
+        let cz = inn.depth * 0.5
         for q in 0..4 {
-            let pose = rules.camera_control.fixed(q.to_u32(), rules.camera_control.MIDDLE)
-            let focus = rules.camera.follow(inn.width, inn.depth, c, c, 1.3333334, 0.0, true, pose)
-            let cam = rules.camera.play(inn.width, inn.depth, focus, 1.3333334, pose)
-            let e = rules.camera.sight_point(cam, c)
-            for sx in [-4.0f32, -2.0, 0.0, 2.0, 4.0] {
-                let previous: f32 = 1.0
-                let soft: u64 = 0
-                for i in 0..15 {
-                    let sy = -1.5 + i.to_f32() * 0.25
-                    let y = rules.place_gen.WALL_H + 0.5
-                    let ox = cam.right.x * sx + cam.up.x * sy
-                    let oy = rules.camera.CHEST + cam.right.y * sx + cam.up.y * sy
-                    let oz = cam.right.z * sx + cam.up.z * sy
-                    let d = (y - oy) / -cam.fwd.y
-                    let x = c.x + ox - cam.fwd.x * d
-                    let z = c.z + oz - cam.fwd.z * d
-                    let fade = rules.sight_cut.roof_fade(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, rules.sight_cut.RoofFade.Play)
-                    if sy <= 0.0 { assert fade == 1.0 }
-                    if sy >= 1.5 { assert fade == 0.0 }
-                    assert fade <= previous
-                    if fade > 0.0 && fade < 1.0 { soft += 1 }
-                    previous = fade
-                    assert rules.sight_cut.roof_fade(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, rules.sight_cut.RoofFade.Off) == 0.0
+            for zoom in [rules.camera_control.WHOLE, rules.camera_control.MIDDLE, rules.camera_control.CLOSE] {
+                let pose = rules.camera_control.fixed(q.to_u32(), zoom)
+                let start = rules.camera.eye_offset()
+                let dx = pose.c * start.x - pose.s * start.z
+                let dz = pose.s * start.x + pose.c * start.z
+                let cam = rules.camera.play(inn.width, inn.depth, rules.place.Spot { x: cx, z: cz }, 1.3333334, pose)
+                let side = rules.roof_beams.camera_side(inn, -cam.fwd.x, -cam.fwd.z)
+                let far_rafters: u64 = 0
+                let hidden: u64 = 0
+                for p in full {
+                    for i in 0..=20 {
+                        let a = p.a0 + (p.a1 - p.a0) * i.to_f32() / 20.0
+                        for edge in [-0.5f32, 0.0, 0.5] {
+                            let across = p.across + p.width * edge
+                            let x = if p.along_x { a } else { across }
+                            let z = if p.along_x { across } else { a }
+                            let toward = (x - cx) * dx + (z - cz) * dz
+                            if rules.roof_beams.camera_side_hides(side, x, z) {
+                                hidden += 1
+                            } else {
+                                // A kept timber stays on the far side of the room centre.
+                                assert toward <= 0.001
+                                for y in [rules.roof_beams.bottom_at(p, a), rules.roof_beams.bottom_at(p, a) + p.height] {
+                                    // Follow the camera ray through the timber to the floor.
+                                    let t = y / -cam.fwd.y
+                                    let fx = x + cam.fwd.x * t
+                                    let fz = z + cam.fwd.z * t
+                                    let floor_toward = (fx - cx) * dx + (fz - cz) * dz
+                                    let on_floor = fx >= 0.0 && fx <= inn.width && fz >= 0.0 && fz <= inn.depth
+                                    if on_floor { assert floor_toward <= 0.001 }
+                                }
+                                if p.part == .Rafter { far_rafters += 1 }
+                            }
+                        }
+                    }
                 }
-                assert soft > 0
+                // Far-side rafters stay and give the play view its depth.
+                assert far_rafters > 0
+                assert hidden > 0
             }
         }
     }

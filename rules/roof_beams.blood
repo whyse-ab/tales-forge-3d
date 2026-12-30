@@ -156,25 +156,40 @@ priv fn clear_hearth(at: f32, ridge_x: bool, width: f32, f: rules.place_gen.Fixt
     at
 }
 
+// The floor inside the outer walls.
+priv fn inner_floor(place: rules.place_gen.GeneratedPlace) -> rules.place.Box2 {
+    let floor = rules.place.Box2 { x0: 0.0, z0: 0.0, x1: place.width, z1: place.depth }
+    for w in place.walls {
+        if w.horizontal {
+            if w.z0 <= 0.001 { floor.z0 = std.f32.max(floor.z0, w.z1) }
+            if w.z1 >= place.depth - 0.001 { floor.z1 = std.f32.min(floor.z1, w.z0) }
+        } else {
+            if w.x0 <= 0.001 { floor.x0 = std.f32.max(floor.x0, w.x1) }
+            if w.x1 >= place.width - 0.001 { floor.x1 = std.f32.min(floor.x1, w.x0) }
+        }
+    }
+    floor
+}
+
+// The centre of the roof, between the inner faces of the outer walls.
+pub fn centre(place: rules.place_gen.GeneratedPlace) -> rules.place.Spot {
+    let floor = inner_floor(place)
+    rules.place.Spot { x: (floor.x0 + floor.x1) * 0.5, z: (floor.z0 + floor.z1) * 0.5 }
+}
+
 // Places the roof from the inner faces of the outer walls and stops every piece at the chimney.
 pub fn layout(place: rules.place_gen.GeneratedPlace) -> Vec<Piece> {
     let out: Vec<Piece> = []
     if place.clearing.active || place.walls.is_empty() { return out }
 
-    let x0: f32 = 0.0
-    let z0: f32 = 0.0
-    let x1 = place.width
-    let z1 = place.depth
+    let floor = inner_floor(place)
+    let x0 = floor.x0
+    let z0 = floor.z0
+    let x1 = floor.x1
+    let z1 = floor.z1
     let base: f32 = 0.0
     for w in place.walls {
         if !w.low { base = std.f32.max(base, w.height) }
-        if w.horizontal {
-            if w.z0 <= 0.001 { z0 = std.f32.max(z0, w.z1) }
-            if w.z1 >= place.depth - 0.001 { z1 = std.f32.min(z1, w.z0) }
-        } else {
-            if w.x0 <= 0.001 { x0 = std.f32.max(x0, w.x1) }
-            if w.x1 >= place.width - 0.001 { x1 = std.f32.min(x1, w.x0) }
-        }
     }
     if base == 0.0 { base = rules.place_gen.WALL_H }
     let width = x1 - x0
@@ -240,4 +255,34 @@ pub fn layout(place: rules.place_gen.GeneratedPlace) -> Vec<Piece> {
         }
     }
     move pieces
+}
+
+// The line through the centre of the space that separates the camera side from the far side.
+@derive(Copy)
+pub struct CameraSide {
+    pub centre: rules.place.Spot
+    pub x: f32
+    pub z: f32
+}
+
+// Builds the camera-side direction from the outer walls that face the camera.
+// The input direction points from the space to the camera.
+pub fn camera_side(place: rules.place_gen.GeneratedPlace, to_x: f32, to_z: f32) -> CameraSide {
+    let side = CameraSide { centre: centre(place), x: 0.0, z: 0.0 }
+    for w in place.walls {
+        if w.horizontal {
+            let south = w.z0 <= 0.001 && to_z < 0.0
+            let north = w.z1 >= place.depth - 0.001 && to_z > 0.0
+            if south || north { side.z = to_z }
+        } else {
+            let west = w.x0 <= 0.001 && to_x < 0.0
+            let east = w.x1 >= place.width - 0.001 && to_x > 0.0
+            if west || east { side.x = to_x }
+        }
+    }
+    side
+}
+
+pub fn camera_side_hides(side: CameraSide, x: f32, z: f32) -> bool {
+    (x - side.centre.x) * side.x + (z - side.centre.z) * side.z > 0.0
 }
