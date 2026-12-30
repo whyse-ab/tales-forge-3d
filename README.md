@@ -79,8 +79,8 @@ Pull requests that change assets, the mood board, its palette or their tools run
 
 ## Layout
 
-- `rules/`: the place, the camera, collision, click-to-go walks, Brenna's talk, blinking, the surface texture and the prop shapes, with unit tests.
-- `inn/`: the browser build. It builds the space and the characters in code and draws them with WebGL2.
+- `rules/`: the place, the camera, collision, click-to-go walks, Brenna's talk, blinking, the surface texture, the meshes and the prop and character shapes, with unit tests.
+- `inn/`: the browser build. It builds the space in code and draws the space and the characters with WebGL2.
 - `web/`: the static page and the JavaScript host that connects Blood to WebGL2.
 
 ## Docs

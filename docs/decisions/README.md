@@ -12,7 +12,7 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0006](0006-hearth-fire.md) | Hearth fire glow and freezing |
 | [0007](0007-stone-and-wood-texture.md) | Stone and wood texture |
 | [0008](0008-stone-and-wood-shapes.md) | Stone and wood shapes |
-| [0009](0009-brenna-face.md) | Brenna's face |
+| [0009](0009-brenna-face.md) | Brenna's face (superseded by 0019) |
 | [0010](0010-vocabulary-for-space-characters-and-walk.md) | Vocabulary for space, characters and walk |
 | [0011](0011-mind-in-elixir-body-in-blood.md) | Mind in Elixir, body in Blood |
 | [0012](0012-generated-place-from-description.md) | Generated place from a place description |
@@ -22,3 +22,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0016](0016-why-blood-for-the-3d-client.md) | Why Blood for the 3D client |
 | [0017](0017-hearth-candles-and-dusk-edge.md) | Hearth, candle and exterior dusk lighting |
 | [0018](0018-stress-scene-and-sun-shadows.md) | Stress scene and sun shadows |
+| [0019](0019-rounded-character-head.md) | Rounded character head |

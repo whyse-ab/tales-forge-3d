@@ -305,7 +305,7 @@ fn prepare(mut g: Game) needs { inn.host.Gl } {
     } else {
         g.shadow_static_count = inn.generated_space.build(mut mesh, g.place)
     }
-    g.static_count = (mesh.len() / inn.mesh.STRIDE).to_u32()
+    g.static_count = (mesh.len() / rules.mesh.STRIDE).to_u32()
     if g.place.clearing.active {
         g.shadow_program = inn.sun_shadow.create(VS)
     }
@@ -353,7 +353,7 @@ fn centre_camera(mut g: Game) {
 }
 
 // Sends the camera and the lighting of this frame to the active program.
-priv fn set_lighting(p: u32, g: Game, vp: [f32], h: inn.mesh.V3, flicker: f32) needs { inn.host.Gl } {
+priv fn set_lighting(p: u32, g: Game, vp: [f32], h: rules.mesh.V3, flicker: f32) needs { inn.host.Gl } {
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
     let light = rules.place_gen.fixture_point(inn.generated_space.hearth(g.place), 0.0, 2.05 - inn.generated_space.hearth(g.place).half_z)
     inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), light.x, h.y + 0.8, light.z, 5.2)
@@ -371,9 +371,9 @@ fn set_cut(p: u32, g: Game, cam: rules.camera.Cam, on: bool) needs { inn.host.Gl
     inn.host.Gl.set(p, std.bytes.of_str("u_camera"), e.x, e.y, e.z, 0.0)
 }
 
-fn build_characters(g: Game) -> (Vec<f32>, Vec<inn.characters.Character>) {
+fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
     let out: Vec<f32> = []
-    let characters: Vec<inn.characters.Character> = []
+    let characters: Vec<rules.characters.Character> = []
     let t = g.time
     if g.place.clearing.active {
         for i in 0..g.place.clearing.walkers.len() {
@@ -384,15 +384,15 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<inn.characters.Character>) {
             let swing = t * 4.2 + w.phase
             let right = 1.1 + std.f32.sin(swing) * 1.0
             let left = -1.1 + std.f32.sin(swing) * 1.0 - stride
-            let look = inn.characters.seeded_look(w.seed, i)
-            inn.characters.standing(mut out, p.x, p.z, rules.stress.yaw(w, t), stride, right, 0.0, look, mut characters, left)
+            let look = rules.characters.seeded_look(w.seed, i)
+            rules.characters.standing(mut out, p.x, p.z, rules.stress.yaw(w, t), stride, right, 0.0, look, mut characters, left)
         }
         return (move out, move characters)
     }
     let stride = if g.walking { std.f32.sin(g.walk_phase) * 0.55 } else { 0.0 }
     let bob = std.f32.sin(t * 1.6) * 0.02
     if g.view != 4 {
-        inn.characters.standing(mut out, g.player.spot.x, g.player.spot.z, g.player.yaw, stride, 0.0, 0.0, inn.characters.player_look(), mut characters)
+        rules.characters.standing(mut out, g.player.spot.x, g.player.spot.z, g.player.yaw, stride, 0.0, 0.0, rules.characters.player_look(), mut characters)
     }
 
     // Brenna: idle loop, or a glance and a gesture while she waits for the reply.
@@ -422,15 +422,15 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<inn.characters.Character>) {
         rest
     }
     if g.view == 4 {
-        inn.characters.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, inn.characters.brenna_look(), mut characters)
+        rules.characters.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, rules.characters.brenna_look(), mut characters)
     } else {
-        inn.characters.standing(mut out, b.x, b.z + bob, face, sway, gesture, turn, inn.characters.brenna_look(), mut characters)
+        rules.characters.standing(mut out, b.x, b.z + bob, face, sway, gesture, turn, rules.characters.brenna_look(), mut characters)
     }
 
     // The seated guest, with a slow idle sway.
     let s = rules.place.guest(g.place)
     if g.view != 4 {
-        inn.characters.seated(mut out, s.x, s.z, rules.place.guest_yaw(g.place), std.f32.sin(t * 1.3) * 0.015, inn.characters.guest_look(), mut characters)
+        rules.characters.seated(mut out, s.x, s.z, rules.place.guest_yaw(g.place), std.f32.sin(t * 1.3) * 0.015, rules.characters.guest_look(), mut characters)
     }
     (move out, move characters)
 }
@@ -442,7 +442,7 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     let sun_vp = rules.camera.view_proj(sun_cam, 1.0)
     // Characters are built and uploaded once, then drawn by the shadow pass and the scene pass.
     let dyn: Vec<f32> = []
-    let characters: Vec<inn.characters.Character> = []
+    let characters: Vec<rules.characters.Character> = []
     if g.view != 3 {
         let (built, built_characters) = build_characters(g)
         dyn = move built
@@ -459,7 +459,7 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
         inn.host.Gl.bind_layout(g.static_vao)
         inn.host.Gl.draw(g.shadow_static_count)
         inn.host.Gl.bind_layout(g.dyn_vao)
-        inn.host.Gl.draw((dyn.len() / inn.mesh.STRIDE).to_u32())
+        inn.host.Gl.draw((dyn.len() / rules.mesh.STRIDE).to_u32())
         inn.host.Gl.shadow_end()
     }
     inn.host.Gl.pass(0)
@@ -468,7 +468,7 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     if g.neutral {
         inn.host.Gl.clear(0.55, 0.55, 0.55)
     } else {
-        let night = inn.mesh.rgb(inn.mesh.NIGHT)
+        let night = rules.mesh.rgb(rules.mesh.NIGHT)
         inn.host.Gl.clear(night.x, night.y, night.z)
     }
     let p = g.program

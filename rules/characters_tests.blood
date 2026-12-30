@@ -1,0 +1,150 @@
+// Triangle budget and closed surfaces of the rounded characters.
+namespace rules.characters_tests
+
+priv fn profiles() -> Vec<rules.characters.Profile> {
+    [rules.characters.Profile.Head, .Limb, .Hand, .Boot, .Torso, .Tunic, .Belt, .Skirt]
+}
+
+priv fn key(m: [f32], i: u64) -> (i32, i32, i32) {
+    let k = i * rules.mesh.STRIDE
+    (
+        std.f32.round(m[k] * 100000.0).to_i32(),
+        std.f32.round(m[k + 1] * 100000.0).to_i32(),
+        std.f32.round(m[k + 2] * 100000.0).to_i32()
+    )
+}
+
+priv fn position(m: [f32], i: u64) -> rules.shapes.Point {
+    let k = i * rules.mesh.STRIDE
+    rules.shapes.point(m[k], m[k + 1], m[k + 2])
+}
+
+priv fn normal(m: [f32], i: u64) -> rules.shapes.Point {
+    let k = i * rules.mesh.STRIDE
+    rules.shapes.point(m[k + 3], m[k + 4], m[k + 5])
+}
+
+priv fn sub(a: rules.shapes.Point, b: rules.shapes.Point) -> rules.shapes.Point {
+    rules.shapes.point(a.x - b.x, a.y - b.y, a.z - b.z)
+}
+
+priv fn cross(a: rules.shapes.Point, b: rules.shapes.Point) -> rules.shapes.Point {
+    rules.shapes.point(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+
+priv fn dot(a: rules.shapes.Point, b: rules.shapes.Point) -> f32 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+priv fn looks() -> Vec<rules.characters.Look> {
+    let out: Vec<rules.characters.Look> = [
+        rules.characters.player_look(),
+        rules.characters.brenna_look(),
+        rules.characters.guest_look()
+    ]
+    for seed in [1u32, 2, 3, 17, 31, 162] {
+        for i in 0u64..4u64 {
+            out.push(rules.characters.seeded_look(seed, i))
+        }
+    }
+    let p = rules.characters.player_look()
+    out.push(rules.characters.Look { skirt: true, apron: false, ..p })
+    out.push(rules.characters.Look { skirt: false, apron: true, ..p })
+    move out
+}
+
+test "every character has between 1000 and 3000 triangles" {
+    for look in looks() {
+        let standing: Vec<f32> = []
+        let seated: Vec<f32> = []
+        let cs: Vec<rules.characters.Character> = []
+        rules.characters.standing(mut standing, 1.0, 2.0, 0.7, 0.55, 0.4, 0.3, look, mut cs)
+        rules.characters.seated(mut seated, 1.0, 2.0, -0.4, 0.015, look, mut cs)
+        let a = standing.len() / rules.mesh.STRIDE / 3
+        let b = seated.len() / rules.mesh.STRIDE / 3
+        assert a >= 1000 && a <= 3000
+        assert b >= 1000 && b <= 3000
+        for i in 0..(standing.len() / rules.mesh.STRIDE) {
+            assert standing[i * rules.mesh.STRIDE + 1] >= -0.0001
+        }
+        for i in 0..(seated.len() / rules.mesh.STRIDE) {
+            assert seated[i * rules.mesh.STRIDE + 1] >= -0.0001
+        }
+    }
+}
+
+test "every turned character part is closed with outward triangles and smooth unit normals" {
+    for profile in profiles() {
+        let m: Vec<f32> = []
+        rules.mesh.smooth_turned(mut m, rules.characters.profile_outline(profile), rules.characters.profile_sides(profile),
+            rules.mesh.v3(0.2, 0.7, -0.3), rules.mesh.v3(0.42, 0.32, 0.26), 0.7, -0.6, rules.mesh.rgb(0xffffff))
+        let count = m.len() / rules.mesh.STRIDE
+        assert count > 0
+        let edges: Map<((i32, i32, i32), (i32, i32, i32)), u32> = Map.new()
+        let normals: Map<(i32, i32, i32), rules.shapes.Point> = Map.new()
+        let volume = 0.0f32
+        for t in 0..(count / 3) {
+            let a = position(m, t * 3)
+            let b = position(m, t * 3 + 1)
+            let c = position(m, t * 3 + 2)
+            let face = cross(sub(b, a), sub(c, a))
+            assert dot(face, face) > 0.0
+            volume += dot(a, cross(b, c)) / 6.0
+            for j in 0u64..3u64 {
+                let i = t * 3 + j
+                let next = t * 3 + (j + 1) % 3
+                let ka = key(m, i)
+                let kb = key(m, next)
+                let edge = (ka, kb)
+                let previous = match edges.lookup(edge) {
+                    .Some(v) => v
+                    .None => 0u32
+                }
+                edges.put(edge, previous + 1)
+                let n = normal(m, i)
+                assert std.f32.abs(dot(n, n) - 1.0) < 0.0001
+                assert dot(face, n) > 0.0
+                match normals.lookup(ka) {
+                    .Some(previous_normal) => assert dot(previous_normal, n) > 0.9999
+                    .None => normals.put(ka, n)
+                }
+            }
+        }
+        assert volume > 0.0
+        for edge in edges.keys() {
+            assert edges.lookup(edge) == .Some(1u32)
+            assert edges.lookup((edge.1, edge.0)) == .Some(1u32)
+        }
+    }
+}
+
+test "the round head follows the head sizes of the look" {
+    let base = rules.characters.player_look()
+    for look in [base, rules.characters.brenna_look(), rules.characters.Look { head_width: 0.5, head_depth: 0.2, head_centre_height: 0.25, ..base }] {
+        let m: Vec<f32> = []
+        let cs: Vec<rules.characters.Character> = []
+        rules.characters.standing(mut m, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look, mut cs)
+        let h = cs[0].head
+        assert std.f32.abs(h.y - (1.28 + look.head_centre_height)) < 0.0001
+        let left = 0.0f32
+        let right = 0.0f32
+        let front = 0.0f32
+        let back = 0.0f32
+        let found = false
+        for i in 0..(m.len() / rules.mesh.STRIDE) {
+            let k = i * rules.mesh.STRIDE
+            if m[k + 9] == rules.mesh.FACE {
+                found = true
+                left = std.f32.min(left, m[k] - h.x)
+                right = std.f32.max(right, m[k] - h.x)
+                front = std.f32.max(front, m[k + 2] - h.z)
+                back = std.f32.min(back, m[k + 2] - h.z)
+            }
+        }
+        assert found
+        assert std.f32.abs(right - look.head_width / 2.0) < 0.0001
+        assert std.f32.abs(left + look.head_width / 2.0) < 0.0001
+        assert std.f32.abs(front - look.head_depth / 2.0) < 0.0001
+        assert std.f32.abs(back + look.head_depth / 2.0) < 0.0001
+    }
+}

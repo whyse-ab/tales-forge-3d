@@ -1,5 +1,7 @@
 # Brenna's face
 
+**Superseded by:** [0019-rounded-character-head.md](0019-rounded-character-head.md)
+
 **Decided by:** Fredrik, 2026-12-30, by approving the issue with its recommended options
 **Issue:** #10, Brenna's face: eyes, brows, mouth and blush painted by the shader, with blinking
 
