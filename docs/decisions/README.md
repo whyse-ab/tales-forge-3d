@@ -27,3 +27,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0021](0021-valley-inn-is-one-smaller-common-room.md) | Valley Inn is one smaller common room |
 | [0022](0022-fireplace-on-the-north-wall.md) | Fireplace on the north wall |
 | [0023](0023-shared-sight-cut-for-the-player-and-brenna.md) | Shared sight cut for the player and Brenna |
+| [0024](0024-human-heights-and-seven-heads-scale.md) | Human heights and seven-heads scale |

@@ -1,14 +1,16 @@
 // The frame of a character's body. Surface patterns use this frame, so they move and turn with the character.
 namespace rules.character_surface
 
-// Half the width of the torso, for a body of width 1.
-pub const TORSO_HALF: f32 = 0.26
-pub const SHOULDER_X: f32 = 0.32
+// Reference body proportions, in local units before per-character stature scaling.
+pub const TORSO_HALF: f32 = 0.15
+pub const SHOULDER_X: f32 = 0.175
 pub const SHOULDER_Y: f32 = 1.27
 pub const BELT_Y: f32 = 0.69
-pub const SEATED_BELT_Y: f32 = 0.54
+pub const SEAT_HEIGHT: f32 = 0.49
+pub const SEATED_BELT_Y: f32 = 0.57
 pub const BODY_TOP: f32 = 1.33
-pub const SEATED_TOP: f32 = 1.16
+pub const SEATED_TOP: f32 = 1.08
+pub const SEATED_SHOULDER_Y: f32 = 1.02
 
 @derive(Copy)
 pub struct Frame {
