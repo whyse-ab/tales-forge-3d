@@ -257,9 +257,10 @@ priv fn emit_cap_shell(
 
 // Curved hairline height around the head: around = 0 at forehead, PI/2 at temples, PI at nape.
 priv fn hairline_y(style: rules.characters.HairStyle, around: f32) -> f32 {
+    let back = 0.5 - 0.5 * std.f32.cos(around)
     match style {
-        .PinnedUp => 0.108 - 0.075 * smoothstep(0.18, 1.35, around) - 0.140 * smoothstep(1.35, 2.25, around)
-        .Down => 0.095 - 0.135 * smoothstep(0.15, 1.20, around) - 0.125 * smoothstep(1.20, 2.10, around)
+        .PinnedUp => 0.105 - 0.210 * back
+        .Down => 0.095 - 0.255 * back
     }
 }
 
@@ -286,7 +287,9 @@ pub fn hair_shell(
             let phi = std.f32.TAU * c.to_f32() / cols.to_f32()
             let around = if phi <= std.f32.PI { phi } else { std.f32.TAU - phi }
             let y0 = hairline_y(look.hair_style, around)
-            let y = y0 + (0.16 - y0) * s
+            // Rows spread evenly along the curve of the skull, with room for a smooth crown.
+            let start_angle = std.f32.asin(y0 / 0.16)
+            let y = 0.16 * std.f32.sin(start_angle + (std.f32.HALF_PI - start_angle) * s)
             let ny = std.f32.max(-0.5, std.f32.min(0.5, y / 0.32))
             let r_skull = profile_radius(head_outline, ny)
             let r_base = match look.hair_style {
@@ -297,8 +300,10 @@ pub fn hair_shell(
                     std.f32.max(r_skull, drape)
                 }
             }
-            let thick = match look.hair_style {
-                .PinnedUp => 0.015 + 0.008 * s
+            // The hair starts thin at the hairline and grows to its full body above it.
+            let edge = 0.25 + 0.75 * smoothstep(0.0, 0.35, s)
+            let thick = edge * match look.hair_style {
+                .PinnedUp => 0.012 + 0.004 * s
                 .Down => 0.016 + 0.013 * smoothstep(0.55, 2.10, around) * (1.0 - 0.45 * s)
             }
             let lift = std.f32.max(y / 0.16, 0.0)
@@ -314,7 +319,7 @@ pub fn hair_shell(
     }
 
     let top_thick = match look.hair_style {
-        .PinnedUp => 0.023f32
+        .PinnedUp => 0.016f32
         .Down => 0.020f32
     }
     let inner_pole = rules.mesh.v3(0.0, 0.16 + inner_off, 0.0)
@@ -441,7 +446,7 @@ pub fn cloak_shell(
     let cols: u64 = 11
     let inner_off = if seated { 0.010f32 } else { 0.012f32 }
     let thick = if seated { 0.015f32 } else { 0.018f32 }
-    let y_hem = if seated { 0.51 + sway * 0.5 } else { 0.54 }
+    let y_hem = if seated { 0.51 + sway * 0.5 } else { 0.44 }
     let y_top = if seated { 1.06 + sway } else { 1.28 }
 
     let outer: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
@@ -453,14 +458,14 @@ pub fn cloak_shell(
         let y_curve = if r == rows - 1 { 0.99 } else { t * 0.96 }
         let y = y_hem + (y_top - y_hem) * y_curve
         let radii = body_radii(y, look, seated, sway)
-        // Wrap wider over the shoulders and narrower down the back so the arms swing freely.
+        // The cloak wraps across the shoulders and down both sides of the body.
         let shoulder = smoothstep(0.68, 1.0, t)
-        let half_angle = 1.15 + 0.85 * shoulder
-        // Standing cloak flares gently towards the hem; seated cloak stays inside the chair backrest.
+        let half_angle = 1.70 + 0.55 * shoulder
+        // Standing cloak flares towards the knee.
         let flare = if seated {
             0.004 * (1.0 - t)
         } else {
-            0.042 * (1.0 - t) * (1.0 - t)
+            0.075 * (1.0 - t) * (1.0 - t)
         }
         let lift = smoothstep(0.82, 1.0, t)
         for c in 0..cols {
@@ -468,8 +473,14 @@ pub fn cloak_shell(
             let phi = std.f32.PI - half_angle + 2.0 * half_angle * u
             let sp = std.f32.sin(phi)
             let cp = std.f32.cos(phi)
-            let rx_in = radii.0 + inner_off + flare
-            let rz_in = radii.1 + inner_off + flare
+            // Seated cloth drapes forward over the thighs, clear of the chair behind it.
+            let lap = if seated {
+                0.20 * smoothstep(-0.65, 0.45, cp) * (1.0 - smoothstep(0.0, 0.65, t))
+            } else {
+                0.0
+            }
+            let rx_in = radii.0 + inner_off + flare + 0.25 * lap
+            let rz_in = radii.1 + inner_off + flare + 1.6 * lap * smoothstep(0.0, 0.35, cp)
             let rx_out = rx_in + thick
             let rz_out = rz_in + thick
             inner.push(rules.mesh.v3(rx_in * sp, y + inner_off * lift, rz_in * cp))
@@ -478,4 +489,38 @@ pub fn cloak_shell(
     }
 
     emit_patch_shell(mut out, outer, inner, rows, cols, root, yaw, look.cloak, rules.mesh.CHARACTER_CLOAK)
+
+    // A folded hood lies over the shoulders and comes forward to the chest.
+    let hood_rows: u64 = 3
+    let hood_cols: u64 = 13
+    let hood_outer: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(hood_rows * hood_cols)
+    let hood_inner: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(hood_rows * hood_cols)
+    for r in 0..hood_rows {
+        let t = r.to_f32() / (hood_rows - 1).to_f32()
+        for c in 0..hood_cols {
+            let u = c.to_f32() / (hood_cols - 1).to_f32()
+            let half_angle = 2.65 + 0.20 * t
+            let phi = std.f32.PI - half_angle + 2.0 * half_angle * u
+            let sp = std.f32.sin(phi)
+            let cp = std.f32.cos(phi)
+            let back = 0.5 - 0.5 * cp
+            let drop = if seated { 0.20 + 0.08 * back } else { 0.21 + 0.12 * back }
+            let y = y_top - drop * (1.0 - t)
+            let radii = body_radii(y, look, seated, sway)
+            let fold = if r == 1 { 1.0f32 } else { 0.35f32 }
+            let base = inner_off + thick + 0.006
+            let off_x = base + 0.060 * (1.0 - t) + 0.025 * fold
+            let off_z = if seated {
+                base + (0.002 + 0.055 * smoothstep(-0.5, 0.5, cp)) * fold
+            } else {
+                base + 0.035 * (1.0 - t) + 0.035 * fold + 0.035 * back * fold
+            }
+            let hood_thick = 0.012f32
+            let raise = if r == 2 { 0.035f32 } else { 0.0f32 }
+            hood_inner.push(rules.mesh.v3((radii.0 + off_x) * sp, y + raise, (radii.1 + off_z) * cp))
+            hood_outer.push(rules.mesh.v3((radii.0 + off_x + hood_thick) * sp, y + raise + 0.006 * t,
+                (radii.1 + off_z + hood_thick) * cp))
+        }
+    }
+    emit_patch_shell(mut out, hood_outer, hood_inner, hood_rows, hood_cols, root, yaw, look.cloak, rules.mesh.CHARACTER_CLOAK)
 }

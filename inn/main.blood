@@ -422,9 +422,9 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
         rest
     }
     if g.view == 4 {
-        rules.characters.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, rules.characters.brenna_look(), mut characters)
+        rules.characters.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, rules.characters.brenna_look(g.seed), mut characters)
     } else {
-        rules.characters.standing(mut out, b.x, b.z + bob, face, sway, gesture, turn, rules.characters.brenna_look(), mut characters)
+        rules.characters.standing(mut out, b.x, b.z + bob, face, sway, gesture, turn, rules.characters.brenna_look(g.seed), mut characters)
     }
 
     // The seated guest, with a slow idle sway.
