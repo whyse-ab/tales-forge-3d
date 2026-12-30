@@ -82,9 +82,9 @@ bool sight_cut(vec3 p) {
     vec3 dir = axis / span;
     vec3 rel = p - u_character.xyz;
     float along = dot(rel, dir);
-    if (along <= 1.0 || along > span) return false;
+    if (along <= ${rules.sight_cut.SOLID} || along > span) return false;
     float radial = length(rel - dir * along);
-    float cut = (1.0 - smoothstep(0.5, 1.0, radial)) * smoothstep(1.0, 1.5, along);
+    float cut = (1.0 - smoothstep(${rules.sight_cut.RADIUS_START}, ${rules.sight_cut.RADIUS_END}, radial)) * smoothstep(${rules.sight_cut.SOLID}, ${rules.sight_cut.ENTRY_END}, along);
     const float bayer[16] = float[16](
         0.0, 8.0, 2.0, 10.0,
         12.0, 4.0, 14.0, 6.0,

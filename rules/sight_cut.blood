@@ -1,6 +1,12 @@
 // The soft tube between the character and the camera, where surfaces are cut with a dither pattern.
 namespace rules.sight_cut
 
+// The first part in front of the chest stays solid, in metres.
+pub const SOLID: f32 = 1.0
+pub const ENTRY_END: f32 = 1.5
+pub const RADIUS_START: f32 = 0.5
+pub const RADIUS_END: f32 = 1.0
+
 // How much of a surface point is cut: 0 keeps it, 1 cuts it fully.
 pub fn amount(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, ey: f32, ez: f32, enabled: bool) -> f32 {
     if !enabled { return 0.0 }
@@ -16,13 +22,13 @@ pub fn amount(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, ey:
     let rz = pz - cz
     let along = rx * dx + ry * dy + rz * dz
     // The first metre in front of the chest stays solid.
-    if along <= 1.0 || along > len { return 0.0 }
+    if along <= SOLID || along > len { return 0.0 }
     let ox = rx - dx * along
     let oy = ry - dy * along
     let oz = rz - dz * along
     let radial = std.f32.sqrt(ox * ox + oy * oy + oz * oz)
-    let edge = 1.0 - smooth(0.5, 1.0, radial)
-    let near = smooth(1.0, 1.5, along)
+    let edge = 1.0 - smooth(RADIUS_START, RADIUS_END, radial)
+    let near = smooth(SOLID, ENTRY_END, along)
     edge * near
 }
 

@@ -55,6 +55,7 @@ test "in the open middle of the common space no wall or fixture is cut" {
     let inn = rules.place.default_inn()
     let character = at(7.0, 12.5)
     assert !rules.collision.blocked(inn, character.x, character.z)
+    let offset = rules.camera.eye_offset()
     let cuts: u64 = 0
     for w in inn.walls {
         for i in 0..=40 {
@@ -65,7 +66,7 @@ test "in the open middle of the common space no wall or fixture is cut" {
                     let x = if w.horizontal { w.x0 + (w.x1 - w.x0) * t } else if side == 0 { w.x0 } else { w.x1 }
                     let z = if w.horizontal { if side == 0 { w.z0 } else { w.z1 } } else { w.z0 + (w.z1 - w.z0) * t }
                     if rules.sight_cut.amount(x, y, z, character.x, rules.camera.CHEST, character.z,
-                        character.x + 14.0, rules.camera.CHEST + 20.8, character.z - 18.0, true) > 0.0 {
+                        character.x + offset.x, rules.camera.CHEST + offset.y, character.z + offset.z, true) > 0.0 {
                         cuts += 1
                     }
                 }
