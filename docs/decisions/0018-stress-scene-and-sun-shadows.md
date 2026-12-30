@@ -59,6 +59,7 @@ Measured by Fredrik on 2026-12-30. The first table is the box characters before 
 | Device | Density | Shadows | FPS | CPU ms | GPU scene ms | GPU shadow ms | GPU glow ms | Triangles | Draw calls |
 |---|---|---|---|---|---|---|---|---|---|
 | Mac | Default | On | 120 (refresh cap) | 1.8 | 1.5 | 1.6 | 2.3 | 58,115 | 16 |
+| Mac, after #60 and #61 | Default | On | 120 (refresh cap) | 2.0 | 1.9 | 2.6 | 2.9 | 60,851 | 16 |
 
 From #43 on, the stress scene is measured on the Mac only (Fredrik, 2026-12-30).
 
