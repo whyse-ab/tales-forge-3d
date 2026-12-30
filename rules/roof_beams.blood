@@ -19,6 +19,9 @@ pub struct Piece {
     pub height: f32
 }
 
+// The top of the hearth's firebox. The chimney breast starts just above it.
+pub const HEARTH_TOP: f32 = 2.02
+
 // The chimney sizes in the local frame of its hearth.
 @derive(Copy, Eq)
 pub struct Chimney {
@@ -40,7 +43,7 @@ pub fn chimney(f: rules.place_gen.Fixture) -> Chimney {
         breast_front: front,
         half: b * 0.40,
         front: front * 0.60,
-        breast_bottom: 2.16,
+        breast_bottom: HEARTH_TOP + 0.14,
         bottom: bottom,
         top: bottom + 1.10,
     }

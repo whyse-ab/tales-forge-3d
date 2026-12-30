@@ -433,7 +433,7 @@ priv fn build_open_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     let o = b * 0.70
     let d = f.half_z * 2.0
     let front = d - 0.34
-    let top: f32 = 2.02
+    let top = rules.roof_beams.HEARTH_TOP
     let opening = rules.mesh.v3(o, top, 0.0)
     let soot = rules.mesh.rgb(rules.mesh.INK)
 
