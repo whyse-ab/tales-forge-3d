@@ -2,7 +2,7 @@
 namespace rules.characters_tests
 
 priv fn profiles() -> Vec<rules.characters.Profile> {
-    [rules.characters.Profile.Head, .Limb, .Hand, .Boot, .Torso, .Tunic, .Belt, .Skirt]
+    [rules.characters.Profile.Head, .Limb, .Sleeve, .Hand, .Boot, .Torso, .Tunic, .Belt, .Skirt]
 }
 
 priv fn key(m: [f32], i: u64) -> (i32, i32, i32) {

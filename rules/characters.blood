@@ -114,7 +114,7 @@ fn hair_mass(mut out: Vec<f32>, h: rules.mesh.V3, face: f32, local: rules.mesh.V
 // Closed outlines of the rounded character parts.
 // Each outline is centred on its part, with height from -0.5 to 0.5.
 @derive(Copy, Eq)
-pub enum Profile { Head, Limb, Hand, Boot, Torso, Tunic, Belt, Skirt }
+pub enum Profile { Head, Limb, Sleeve, Hand, Boot, Torso, Tunic, Belt, Skirt }
 
 pub fn profile_sides(profile: Profile) -> u64 {
     match profile {
@@ -124,6 +124,7 @@ pub fn profile_sides(profile: Profile) -> u64 {
         .Belt => 16u64
         .Tunic => 12u64
         .Limb => 10u64
+        .Sleeve => 10u64
         .Hand => 8u64
         .Boot => 10u64
     }
@@ -147,6 +148,8 @@ pub fn profile_outline(profile: Profile) -> Vec<f32> {
             out
         }
         .Limb => [0.0f32, -0.5, 0.34, -0.45, 0.40, -0.28, 0.46, 0.05, 0.50, 0.32, 0.42, 0.46, 0.0, 0.5]
+        // A sleeve that ends in a rolled cuff above the elbow.
+        .Sleeve => [0.0f32, -0.5, 0.50, -0.5, 0.50, -0.36, 0.45, -0.33, 0.50, 0.05, 0.47, 0.25, 0.30, 0.42, 0.0, 0.5]
         .Hand => [0.0f32, -0.5, 0.30, -0.39, 0.47, -0.10, 0.50, 0.15, 0.34, 0.42, 0.0, 0.5]
         .Boot => [0.0f32, -0.5, 0.38, -0.5, 0.50, -0.25, 0.47, 0.10, 0.30, 0.38, 0.0, 0.5]
         .Torso => [0.0f32, -0.5, 0.42, -0.46, 0.43, -0.28, 0.47, -0.02, 0.50, 0.25, 0.48, 0.38, 0.32, 0.48, 0.0, 0.5]
@@ -162,6 +165,46 @@ priv fn rounded(mut out: Vec<f32>, root: rules.mesh.V3, yaw: f32, profile: Profi
     let p = rules.mesh.place(local, root, yaw, 0.0)
     rules.mesh.smooth_turned(mut out, profile_outline(profile), profile_sides(profile), p, size, yaw, lean, rules.mesh.rgb(colour))
     rules.mesh.set_material(mut out, start, material)
+}
+
+// An arm whose top lies inside the chest. The outer line slopes down from the shoulder.
+priv fn arm_part(mut out: Vec<f32>, root: rules.mesh.V3, yaw: f32, profile: Profile, centre: rules.mesh.V3, size: rules.mesh.V3,
+    shoulder: rules.mesh.V3, side: f32, lean: f32, colour: u32, material: f32, cloaked: bool = false) {
+    let part: Vec<f32> = []
+    let zero = rules.mesh.v3(0.0, 0.0, 0.0)
+    rules.mesh.smooth_turned(mut part, profile_outline(profile), profile_sides(profile), centre, size, 0.0, 0.0, rules.mesh.rgb(colour))
+    rules.mesh.set_material(mut part, 0, material)
+    let low = shoulder.y - (if cloaked { 0.20 } else { 0.13 })
+    let high = shoulder.y + 0.04
+    let inward = (if cloaked { 0.42 } else { 0.28 }) * std.f32.abs(shoulder.x)
+    for i in 0..(part.len() / rules.mesh.STRIDE) {
+        let k = i * rules.mesh.STRIDE
+        let y = part[k + 1]
+        let t = std.f32.max(0.0, std.f32.min(1.0, (y - low) / (high - low)))
+        let shift = t * t * (3.0 - 2.0 * t)
+        let slope = 6.0 * t * (1.0 - t) / (high - low)
+        // Under a cloak the upper arm rests close to the body, and the forearm comes forward.
+        let below = std.f32.max(0.0, std.f32.min(1.0, (shoulder.y - 0.27 - y) / 0.30))
+        let tuck = if cloaked { 0.22 * std.f32.abs(shoulder.x) * (1.0 - shift) } else { 0.0 }
+        let forward = if cloaked { 0.23 * below } else { 0.0 }
+        let p = rules.mesh.v3(part[k] - side * (inward * shift + tuck), y, part[k + 2] + forward)
+        let tuck_slope = if cloaked { -0.22 * std.f32.abs(shoulder.x) * slope } else { 0.0 }
+        let bend = if cloaked && below > 0.0 && below < 1.0 { -0.77f32 } else { 0.0f32 }
+        let n = rules.mesh.v3(part[k + 3], part[k + 4] + side * (inward * slope + tuck_slope) * part[k + 3] - bend * part[k + 5], part[k + 5])
+        let len = std.f32.sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
+        let wp = rules.mesh.place(rules.mesh.place(rules.mesh.v3(p.x - shoulder.x, p.y - shoulder.y, p.z - shoulder.z), shoulder, 0.0, lean), root, yaw, 0.0)
+        let wn = rules.mesh.place(n, zero, yaw, lean)
+        out.push(wp.x)
+        out.push(wp.y)
+        out.push(wp.z)
+        out.push(wn.x / len)
+        out.push(wn.y / len)
+        out.push(wn.z / len)
+        out.push(part[k + 6])
+        out.push(part[k + 7])
+        out.push(part[k + 8])
+        out.push(part[k + 9])
+    }
 }
 
 fn head(mut out: Vec<f32>, mut characters: Vec<Character>, begin: u64, root: rules.mesh.V3, yaw: f32, top: f32, turn: f32, look: Look, arm_right: f32, arm_left: f32) {
@@ -248,9 +291,19 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
     for side in [-1.0f32, 1.0] {
         let swing = if side > 0.0 { arm_right } else { arm_left }
         let shoulder = rules.mesh.v3(rules.character_surface.SHOULDER_X * width * side, rules.character_surface.SHOULDER_Y, 0.0)
-        let arm = rules.mesh.place(rules.mesh.v3(-0.025 * width * side, -0.25, 0.0), shoulder, 0.0, swing)
-        rounded(mut out, root, yaw, .Limb, arm, rules.mesh.v3(0.15 * limb, 0.58, 0.15 * limb), swing, look.sleeves, rules.mesh.SLEEVES)
-        let hand = rules.mesh.place(rules.mesh.v3(-0.025 * width * side, -0.57, 0.0), shoulder, 0.0, swing)
+        let ax = shoulder.x - 0.025 * width * side
+        if look.apron {
+            arm_part(mut out, root, yaw, .Sleeve, rules.mesh.v3(ax, shoulder.y - 0.13, 0.0), rules.mesh.v3(0.15 * limb, 0.34, 0.15 * limb),
+                shoulder, side, swing, look.sleeves, rules.mesh.SLEEVES)
+            arm_part(mut out, root, yaw, .Limb, rules.mesh.v3(ax, shoulder.y - 0.41, 0.0), rules.mesh.v3(0.112 * limb, 0.26, 0.112 * limb),
+                shoulder, side, swing, look.skin, rules.mesh.SKIN)
+        } else {
+            arm_part(mut out, root, yaw, .Limb, rules.mesh.v3(ax, shoulder.y - 0.25, 0.0), rules.mesh.v3(0.15 * limb, 0.58, 0.15 * limb),
+                shoulder, side, swing, look.sleeves, rules.mesh.SLEEVES, true)
+        }
+        let hx = if look.apron { -0.025 * width * side } else { -0.025 * width * side - 0.22 * shoulder.x }
+        let hz = if look.apron { 0.0f32 } else { 0.23f32 }
+        let hand = rules.mesh.place(rules.mesh.v3(hx, -0.57, hz), shoulder, 0.0, swing)
         rounded(mut out, root, yaw, .Hand, hand, rules.mesh.v3(0.11 * limb, 0.13 * limb, 0.12 * limb), swing, look.skin, rules.mesh.SKIN)
     }
     head(mut out, mut characters, begin, root, yaw, rules.character_surface.BODY_TOP, turn, look, arm_right, arm_left)
@@ -284,8 +337,9 @@ pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look
         let length = std.f32.sqrt(dy * dy + dz * dz)
         // Direction of the upper end: backwards and upwards.
         let lean = std.f32.atan2(-dz, -dy)
-        rounded(mut out, root, yaw, .Limb, rules.mesh.v3(shoulder.x - 0.01 * side, shoulder.y + dy / 2.0, dz / 2.0),
-            rules.mesh.v3(0.15 * limb, length + 0.08, 0.15 * limb), lean, look.sleeves, rules.mesh.SLEEVES)
+        let centre = rules.mesh.place(rules.mesh.v3(-0.01 * side, dy / 2.0, dz / 2.0), rules.mesh.v3(0.0, 0.0, 0.0), 0.0, -lean)
+        arm_part(mut out, root, yaw, .Limb, rules.mesh.v3(shoulder.x + centre.x, shoulder.y + centre.y, shoulder.z + centre.z),
+            rules.mesh.v3(0.15 * limb, length + 0.08, 0.15 * limb), shoulder, side, lean, look.sleeves, rules.mesh.SLEEVES)
         rounded(mut out, root, yaw, .Hand, rules.mesh.v3(shoulder.x - 0.01 * side, shoulder.y + dy - 0.025, dz + 0.025),
             rules.mesh.v3(0.11 * limb, 0.13 * limb, 0.11 * limb), lean, look.skin, rules.mesh.SKIN)
     }

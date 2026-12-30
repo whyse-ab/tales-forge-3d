@@ -235,7 +235,10 @@ float character_crease(vec3 p, vec3 h, int material, float width) {
         float beside = joint_shade(abs(p.x) - ${rules.character_surface.TORSO_HALF} * width, 0.075);
         float height = seated ? joint_shade(p.y - 0.82, 0.15)
             : smoothstep(0.55, 0.65, p.y) * (1.0 - smoothstep(1.32, 1.37, p.y));
-        arm = 0.30 * beside * height;
+        // The shade fades over the shoulders so that the sleeves join the chest.
+        float shoulder = float(${rules.character_surface.SHOULDER_Y}) - (seated ? 0.17 : 0.0);
+        float upper = 1.0 - smoothstep(shoulder - 0.27, shoulder - 0.08, p.y);
+        arm = 0.30 * beside * height * upper;
     }
 
     float belt = 0.0;
