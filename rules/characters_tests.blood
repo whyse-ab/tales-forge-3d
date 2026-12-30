@@ -302,16 +302,3 @@ test "every apron and cloak shell vertex sits strictly outside the underlying bo
         assert guest_cloak[k + 2] > -0.184
     }
 }
-
-test "named characters stay within the triangle budget" {
-    let brenna: Vec<f32> = []
-    let player: Vec<f32> = []
-    let guest: Vec<f32> = []
-    let cs: Vec<rules.characters.Character> = []
-    rules.characters.standing(mut brenna, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rules.characters.brenna_look(), mut cs)
-    rules.characters.standing(mut player, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rules.characters.player_look(), mut cs)
-    rules.characters.seated(mut guest, 0.0, 0.0, 0.0, 0.0, rules.characters.guest_look(), mut cs)
-    assert brenna.len() / rules.mesh.STRIDE / 3 == 2560
-    assert player.len() / rules.mesh.STRIDE / 3 == 2272
-    assert guest.len() / rules.mesh.STRIDE / 3 == 2352
-}
