@@ -273,3 +273,43 @@ test "the guest sits on a generated chair and faces its table" {
     assert same(g, at(ch.cx, ch.cz))
     assert std.f32.abs(rules.place.guest_yaw(inn) - ch.yaw) < 0.0001
 }
+
+test "the player reaches the talk spot in front of the bar at different cell sizes" {
+    for size in [0.75f32, 1.0f32, 1.5f32] {
+        let d = rules.valley_inn_data.description()
+        d.cell_m = size
+        let inn = rules.place_gen.generate(d, 1, true)
+        let b = rules.place.bar(inn)
+        assert std.f32.abs((b.z1 - b.z0) - 0.90) < 0.001
+        let talk = at(b.x1 - 0.5, b.z0 - 0.6)
+        let arrived = follow(inn, rules.place.player_start(inn), talk)
+        assert same(arrived, talk)
+        assert rules.place.near_brenna(inn, arrived)
+
+        for op in inn.openings {
+            if op.kind is .MainDoor | .BackDoor | .InnerDoor {
+                assert std.f32.abs(op.width - std.f32.max(size, 1.0f32)) < 0.001
+            }
+        }
+        for f in inn.fixtures {
+            if f.kind == .Table {
+                let t = rules.place_gen.fixture_box(f)
+                if t.x1 > b.x0 && t.x0 < b.x1 {
+                    assert t.z1 <= b.z0 - 0.85 + 0.001
+                }
+            }
+        }
+        // The chairs alternate by row: two chairs to the east, then two chairs to the south.
+        assert inn.chairs.len() == 8
+        for i in 0..inn.chairs.len() {
+            let ch = inn.chairs[i]
+            if i % 4 < 2 {
+                assert ch.cx > ch.table_x
+                assert std.f32.abs(ch.cz - ch.table_z) < 0.01
+            } else {
+                assert ch.cz < ch.table_z
+                assert std.f32.abs(ch.cx - ch.table_x) < 0.01
+            }
+        }
+    }
+}

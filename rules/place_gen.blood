@@ -386,7 +386,7 @@ priv fn extract_openings(grid: [CellKind], cols: u64, rows: u64, cell_m: f32, ma
                         }
                     }
                     openings.push(Opening {
-                        x: ox, z: oz, width: if cell_m < 1.0 { 1.0f32 } else { cell_m }, height: h,
+                        x: ox, z: oz, width: std.f32.max(cell_m, 1.0f32), height: h,
                         side: side, kind: kind, low: low, material: mats.door,
                     })
                 }
@@ -631,10 +631,9 @@ pub fn generate(desc: PlaceDesc, seed: u32, include_fixtures: bool) -> Generated
         let bar_tmp: Vec<Fixture> = []
         add_rect_group(mut bar_tmp, cells, cols, rows, cell_m, FixtureKind.Bar, 1.15, 0.05, 0.08, seed ^ 0x2201, mats.fixture)
         for b in bar_tmp {
-            let bar_hz = if cell_m < 1.0 { 0.45f32 } else { b.half_z }
-            let bz_grid = b.cz - 0.18
+            let bar_hz: f32 = 0.45
             let bz_back = depth - WALL_T - 0.90 - bar_hz
-            let bz_want = if cell_m < 1.0 && bz_grid > bz_back { bz_back } else { bz_grid }
+            let bz_want = std.f32.min(b.cz - 0.18, bz_back)
             let (bx, bz) = keep_clear(b.cx, bz_want, b.half_x, bar_hz, width, depth, walls, openings)
             fixtures.push(Fixture {
                 kind: b.kind, cx: bx, cz: bz, half_x: b.half_x, half_z: bar_hz,
@@ -670,17 +669,14 @@ pub fn generate(desc: PlaceDesc, seed: u32, include_fixtures: bool) -> Generated
                     let sa = std.f32.abs(std.f32.sin(yaw))
                     let ex = hx * ca + hz * sa
                     let ez = hx * sa + hz * ca
-                    let (fx, initial_z) = keep_clear(base_x + ox, base_z + oz, ex, ez, width, depth, walls, openings)
-                    let fz = initial_z
+                    let (fx, fz) = keep_clear(base_x + ox, base_z + oz, ex, ez, width, depth, walls, openings)
                     // Leave a walking space on the customer side of the bar.
-                    if cell_m < 1.0 {
-                        for bar in fixtures {
-                            if bar.kind == .Bar {
-                                let bb = fixture_box(bar)
-                                let limit = bb.z0 - 0.85 - ez
-                                if fx + ex > bb.x0 && fx - ex < bb.x1 && fz > limit && fz < bb.z1 {
-                                    fz = limit
-                                }
+                    for bar in fixtures {
+                        if bar.kind == .Bar {
+                            let bb = fixture_box(bar)
+                            let limit = bb.z0 - 0.85 - ez
+                            if fx + ex > bb.x0 && fx - ex < bb.x1 && fz > limit && fz < bb.z1 {
+                                fz = limit
                             }
                         }
                     }
@@ -704,30 +700,17 @@ pub fn generate(desc: PlaceDesc, seed: u32, include_fixtures: bool) -> Generated
             }
         }
 
-        // Chairs: each chair faces the nearest table, with a small seeded offset and yaw jitter.
+        // Chairs: each chair stands on the side of the table that the grid gives it, and faces the table.
         for r in 0..rows {
             for c in 0..cols {
                 if cell_at(cells, cols, rows, c.to_i64(), r.to_i64()) == .Chair {
                     let base_x = (c.to_f32() + 0.5) * cell_m
                     let base_z = (rows.to_f32() - 0.5 - r.to_f32()) * cell_m
-                    let ox = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x6001) * 0.09
-                    let oz = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x6002) * 0.09
-                    let (cx, cz) = keep_clear(base_x + ox, base_z + oz, 0.28, 0.28, width, depth, walls, openings)
+                    let (cx, cz) = keep_clear(base_x, base_z, 0.28, 0.28, width, depth, walls, openings)
                     let tx = cx
                     let tz = cz + 1.0
-                    let best_d: f32 = 100000.0
-                    for t in table_spots {
-                        let dx = t.x - cx
-                        let dz = t.z - cz
-                        let d2 = dx * dx + dz * dz
-                        if d2 < best_d {
-                            best_d = d2
-                            tx = t.x
-                            tz = t.z
-                        }
-                    }
                     // Put the chair on the side of the table that the grid gives it.
-                    if cell_m < 1.0 && !table_cells.is_empty() {
+                    if !table_cells.is_empty() {
                         let nearest: u64 = 0
                         let nearest_d: f32 = 100000.0
                         for i in 0..table_cells.len() {
