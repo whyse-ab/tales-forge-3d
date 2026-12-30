@@ -332,7 +332,7 @@ test "the roof leaves the player and Brenna fully visible at every camera angle"
     }
 }
 
-test "the camera-side roof fades around the player and the far roof stays" {
+test "the overview clears the roof around the player and the far roof stays" {
     let inn = rules.place.default_inn()
     let c = rules.place.player_start(inn)
     for q in 0..4 {
@@ -351,13 +351,47 @@ test "the camera-side roof fades around the player and the far roof stays" {
                 let d = (y - oy) / -cam.fwd.y
                 let x = c.x + ox - cam.fwd.x * d
                 let z = c.z + oz - cam.fwd.z * d
-                let fade = rules.sight_cut.roof_fade(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, true)
+                let fade = rules.sight_cut.roof_fade(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, rules.sight_cut.RoofFade.Overview)
                 if vertical < 0.0 {
                     assert fade == 1.0
                 } else {
                     assert fade == 0.0
                 }
-                assert rules.sight_cut.roof_fade(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, false) == 0.0
+                assert rules.sight_cut.roof_fade(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, rules.sight_cut.RoofFade.Off) == 0.0
+            }
+        }
+    }
+}
+
+test "play view clears the camera-side roof across the whole width and keeps the far roof" {
+    let inn = rules.place.default_inn()
+    for c in [rules.place.player_start(inn), rules.place.brenna(inn)] {
+        for q in 0..4 {
+            let pose = rules.camera_control.fixed(q.to_u32(), rules.camera_control.MIDDLE)
+            let focus = rules.camera.follow(inn.width, inn.depth, c, c, 1.3333334, 0.0, true, pose)
+            let cam = rules.camera.play(inn.width, inn.depth, focus, 1.3333334, pose)
+            let e = rules.camera.sight_point(cam, c)
+            for sx in [-4.0f32, -2.0, 0.0, 2.0, 4.0] {
+                let previous: f32 = 1.0
+                let soft: u64 = 0
+                for i in 0..15 {
+                    let sy = -1.5 + i.to_f32() * 0.25
+                    let y = rules.place_gen.WALL_H + 0.5
+                    let ox = cam.right.x * sx + cam.up.x * sy
+                    let oy = rules.camera.CHEST + cam.right.y * sx + cam.up.y * sy
+                    let oz = cam.right.z * sx + cam.up.z * sy
+                    let d = (y - oy) / -cam.fwd.y
+                    let x = c.x + ox - cam.fwd.x * d
+                    let z = c.z + oz - cam.fwd.z * d
+                    let fade = rules.sight_cut.roof_fade(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, rules.sight_cut.RoofFade.Play)
+                    if sy <= 0.0 { assert fade == 1.0 }
+                    if sy >= 1.5 { assert fade == 0.0 }
+                    assert fade <= previous
+                    if fade > 0.0 && fade < 1.0 { soft += 1 }
+                    previous = fade
+                    assert rules.sight_cut.roof_fade(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, rules.sight_cut.RoofFade.Off) == 0.0
+                }
+                assert soft > 0
             }
         }
     }

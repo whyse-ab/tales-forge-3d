@@ -94,6 +94,8 @@ uniform vec4 u_space;
 uniform vec4 u_candles[${rules.candle_lights.LIMIT}];
 uniform vec4 u_outer_doors[4];
 uniform vec4 u_player;
+// x: 1 in the zoomed play view, where the camera-side roof fades across the whole place.
+uniform vec4 u_play_roof;
 uniform sampler2D u_surface;
 flat in int v_material;
 flat in int v_floor;
@@ -152,9 +154,10 @@ bool sight_cut(vec3 p) {
         float h = max(length(dir.xz), 0.00001);
         float screen_x = (rel.x * dir.z - rel.z * dir.x) / h;
         float screen_y = -dot(rel.xz, dir.xz) * dir.y / h + rel.y * h - (${rules.sight_cut.ROOF_FADE_CENTER});
-        cut = max(cut, 1.0 - smoothstep(${rules.sight_cut.ROOF_FADE_START}, ${rules.sight_cut.ROOF_FADE_END}, length(vec2(screen_x, screen_y))));
+        float distance_to_far = u_play_roof.x > 0.5 ? screen_y : length(vec2(screen_x, screen_y));
+        cut = max(cut, 1.0 - smoothstep(${rules.sight_cut.ROOF_FADE_START}, ${rules.sight_cut.ROOF_FADE_END}, distance_to_far));
     }
-    if (v_roof == 1) return cut >= 0.5;
+    if (v_roof == 1 && u_play_roof.x < 0.5) return cut >= 0.5;
     const float bayer[16] = float[16](
         0.0, 8.0, 2.0, 10.0,
         12.0, 4.0, 14.0, 6.0,
@@ -321,6 +324,10 @@ void main() {
         vec3 timber = base * shade * surface_detail(v_w, n);
         c = vec3(1.16, 1.24, 1.40) * pow(timber, vec3(1.0 / 0.85)) * 0.68;
     }
+    if (v_roof == 1 && u_play_roof.x > 0.5) {
+        // Darker, slightly hazy timber reads as a roof high above the floor furniture.
+        c = c * 0.72 + vec3(0.018, 0.014, 0.012);
+    }
     float glow_mask = 0.0;
     if (v_material == -1) {
         // Soot absorbs most of the light that reaches the firebox.
@@ -462,6 +469,8 @@ fn set_cut(p: u32, g: Game, cam: rules.camera.Cam, on: bool) needs { inn.host.Gl
     let bflag = if on && p == g.program && !g.place.clearing.active { 1.0f32 } else { 0.0f32 }
     inn.host.Gl.set(p, std.bytes.of_str("u_brenna"), b.x, rules.camera.CHEST, b.z, bflag)
     inn.host.Gl.set(p, std.bytes.of_str("u_brenna_camera"), be.x, be.y, be.z, 0.0)
+    let play_roof = on && g.camera.zoom == rules.camera_control.MIDDLE && !(g.review && g.view == 0) && !g.place.clearing.active
+    inn.host.Gl.set(p, std.bytes.of_str("u_play_roof"), if play_roof { 1.0f32 } else { 0.0f32 }, 0.0, 0.0, 0.0)
 }
 
 fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {

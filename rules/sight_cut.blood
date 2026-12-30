@@ -66,9 +66,13 @@ priv fn tube(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, ey: 
     edge * near
 }
 
-// The camera-side roof fades around the player, while the roof at the edges frames the view.
-pub fn roof_fade(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, ey: f32, ez: f32, enabled: bool) -> f32 {
-    if !enabled { return 0.0 }
+@derive(Copy, Eq)
+pub enum RoofFade { Off, Overview, Play }
+
+// In play view the camera-side roof fades across the whole width and keeps the far roof.
+// The overview clears the roof around the player.
+pub fn roof_fade(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, ey: f32, ez: f32, mode: RoofFade) -> f32 {
+    if mode == .Off { return 0.0 }
     let ax = ex - cx
     let ay = ey - cy
     let az = ez - cz
@@ -82,8 +86,8 @@ pub fn roof_fade(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, 
     let rz = pz - cz
     let screen_x = (rx * dz - rz * dx) / h
     let screen_y = -(rx * dx + rz * dz) * dy / h + ry * h - ROOF_FADE_CENTER
-    let radial = std.f32.sqrt(screen_x * screen_x + screen_y * screen_y)
-    1.0 - smooth(ROOF_FADE_START, ROOF_FADE_END, radial)
+    let distance = if mode == .Play { screen_y } else { std.f32.sqrt(screen_x * screen_x + screen_y * screen_y) }
+    1.0 - smooth(ROOF_FADE_START, ROOF_FADE_END, distance)
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
