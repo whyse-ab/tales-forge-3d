@@ -89,19 +89,6 @@ pub fn seeded_look(seed: u32, index: u64) -> Look {
     }
 }
 
-// A box with a material that tells the shader which colour to use.
-fn mark(mut out: Vec<f32>, p: rules.mesh.V3, size: rules.mesh.V3, yaw: f32, lean: f32, colour: u32, material: f32) {
-    let start = out.len()
-    rules.mesh.cube(mut out, p, size, yaw, lean, rules.mesh.rgb(colour))
-    rules.mesh.set_material(mut out, start, material)
-}
-
-// A part placed in the character's own frame: x right, y up, z forward.
-fn part(mut out: Vec<f32>, root: rules.mesh.V3, yaw: f32, local: rules.mesh.V3, size: rules.mesh.V3, lean: f32, colour: u32, material: f32 = 0.0) {
-    let p = rules.mesh.place(local, root, yaw, 0.0)
-    mark(mut out, p, size, yaw, lean, colour, material)
-}
-
 // A rounded mass of hair that turns with the head.
 fn hair_mass(mut out: Vec<f32>, h: rules.mesh.V3, face: f32, local: rules.mesh.V3, size: rules.mesh.V3, outline: [f32], colour: u32, material: f32) {
     let start = out.len()
@@ -180,23 +167,16 @@ fn head(mut out: Vec<f32>, mut characters: Vec<Character>, begin: u64, root: rul
     let d = look.head_depth
     let h = rules.mesh.place(rules.mesh.v3(0.0, top + look.head_centre_height, 0.0), root, yaw, 0.0)
     rounded(mut out, h, face, .Head, rules.mesh.v3(0.0, 0.0, 0.0), rules.mesh.v3(w, 0.32, d), 0.0, look.skin, rules.mesh.FACE)
+    rules.character_shells.hair_shell(mut out, h, face, look)
     match look.hair_style {
         .PinnedUp => {
-            // Pinned-up hair: a low rounded crown and a bun tied with a wool band.
-            let crown = [0.0f32, 0.0, 1.0, 0.0, 0.88, 0.40, 0.55, 0.80, 0.0, 1.0]
-            hair_mass(mut out, h, face, rules.mesh.v3(0.0, 0.105, -0.005 * d / 0.32), rules.mesh.v3(0.16 * w / 0.42, 0.075, 0.122 * d / 0.32), crown, look.hair, rules.mesh.HAIR)
+            // Pinned-up hair adds a wool tie and a bun on top of the hair shell.
             let tie = [0.0f32, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]
-            hair_mass(mut out, h, face, rules.mesh.v3(0.0, 0.165, -0.025 * d / 0.32), rules.mesh.v3(0.08, 0.02, 0.08), tie, look.dress, rules.mesh.DRESS)
+            hair_mass(mut out, h, face, rules.mesh.v3(0.0, 0.172, -0.025 * d / 0.32), rules.mesh.v3(0.08, 0.02, 0.08), tie, look.dress, rules.mesh.DRESS)
             let bun = [0.0f32, 0.0, 0.65, 0.08, 1.0, 0.40, 0.90, 0.73, 0.55, 0.94, 0.0, 1.0]
-            hair_mass(mut out, h, face, rules.mesh.v3(0.0, 0.175, -0.025 * d / 0.32), rules.mesh.v3(0.125, 0.075, 0.11), bun, look.hair, rules.mesh.HAIR)
+            hair_mass(mut out, h, face, rules.mesh.v3(0.0, 0.182, -0.025 * d / 0.32), rules.mesh.v3(0.125, 0.075, 0.11), bun, look.hair, rules.mesh.HAIR)
         }
-        .Down => {
-            // Hair: a cap, and hair down the back.
-            let cap = rules.mesh.place(rules.mesh.v3(0.0, 0.13, -0.02 * d / 0.3), h, face, 0.0)
-            mark(mut out, cap, rules.mesh.v3(0.34 * w / 0.3, 0.12, 0.32 * d / 0.3), face, 0.0, look.hair, rules.mesh.HAIR)
-            let back = rules.mesh.place(rules.mesh.v3(0.0, -0.04, -0.15 * d / 0.3), h, face, 0.0)
-            mark(mut out, back, rules.mesh.v3(0.32 * w / 0.3, 0.3, 0.08), face, 0.0, look.hair, rules.mesh.HAIR)
-        }
+        .Down => {}
     }
     characters.push(Character {
         start: (begin / rules.mesh.STRIDE).to_u32(),
@@ -241,12 +221,11 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
     let belt_depth = if look.skirt { 0.31 * width } else { 0.25 * width }
     rounded(mut out, root, yaw, .Belt, rules.mesh.v3(0.0, rules.character_surface.BELT_Y, 0.0), rules.mesh.v3(0.46 * width, 0.07, belt_depth), 0.0, rules.mesh.TIMBER)
     if look.apron {
-        // A linen apron with a bib and two straps over the shoulders.
-        apron(mut out, root, yaw, look)
+        // A curved linen apron shell with waist tie and hugging shoulder straps.
+        rules.character_shells.apron_shell(mut out, root, yaw, look)
     } else {
-        // A pinned cloak over the shoulders and down the back.
-        part(mut out, root, yaw, rules.mesh.v3(0.0, 1.0, -0.17), rules.mesh.v3(0.52, 0.8, 0.06), 0.0, look.cloak, rules.mesh.CHARACTER_CLOAK)
-        part(mut out, root, yaw, rules.mesh.v3(0.0, 1.26, 0.0), rules.mesh.v3(0.54, 0.1, 0.34), 0.0, look.cloak, rules.mesh.CHARACTER_CLOAK)
+        // A curved wool cloak shell draping over the shoulders and down the back.
+        rules.character_shells.cloak_shell(mut out, root, yaw, look, false, 0.0)
     }
     // Arms.
     let arm_right = -stride - arm_r
@@ -260,21 +239,6 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
         rounded(mut out, root, yaw, .Hand, hand, rules.mesh.v3(0.11 * limb, 0.13 * limb, 0.12 * limb), swing, look.skin, rules.mesh.SKIN)
     }
     head(mut out, mut characters, begin, root, yaw, 1.28, turn, look, arm_right, arm_left)
-}
-
-// The apron keeps its flat pieces, placed on the front of the rounded body.
-priv fn apron(mut out: Vec<f32>, root: rules.mesh.V3, yaw: f32, look: Look) {
-    let width = look.build_width
-    let apron_z = if look.skirt { 0.195 * width + 0.015 } else { 0.14 * width + 0.01 }
-    let lean = if look.skirt { -std.f32.atan(0.14 * width) } else { 0.0f32 }
-    part(mut out, root, yaw, rules.mesh.v3(0.0, 0.64, apron_z), rules.mesh.v3(0.40 * width, 0.50, 0.03), lean, look.apron_colour, rules.mesh.APRON)
-    part(mut out, root, yaw, rules.mesh.v3(0.0, 1.01, 0.14 * width + 0.008), rules.mesh.v3(0.36, 0.36, 0.03), 0.0, look.apron_colour, rules.mesh.APRON)
-    let tie_depth = if look.skirt { 0.32 * width + 0.015 } else { 0.26 * width + 0.015 }
-    part(mut out, root, yaw, rules.mesh.v3(0.0, 0.83, 0.0), rules.mesh.v3(0.46 * width + 0.015, 0.055, tie_depth), 0.0, look.apron_colour, rules.mesh.APRON)
-    for side in [-1.0f32, 1.0] {
-        part(mut out, root, yaw, rules.mesh.v3(0.145 * side, 1.21, 0.12 * width + 0.012), rules.mesh.v3(0.065, 0.12, 0.035), -0.40, look.apron_colour, rules.mesh.APRON)
-        part(mut out, root, yaw, rules.mesh.v3(0.145 * side, 1.255, 0.0), rules.mesh.v3(0.065, 0.025, 0.22 * width + 0.02), 0.0, look.apron_colour, rules.mesh.APRON)
-    }
 }
 
 // A seated character on a bench, facing yaw. sway moves the shoulders a little.
@@ -293,8 +257,9 @@ pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look
     }
     rounded(mut out, root, yaw, .Torso, rules.mesh.v3(0.0, 0.67 + sway * 0.5, 0.0), rules.mesh.v3(0.54 * width, 0.78 + sway, 0.28 * width), 0.0, look.dress, rules.mesh.DRESS)
     rounded(mut out, root, yaw, .Belt, rules.mesh.v3(0.0, rules.character_surface.SEATED_BELT_Y, 0.0), rules.mesh.v3(0.465 * width, 0.07, 0.25 * width), 0.0, rules.mesh.TIMBER)
-    part(mut out, root, yaw, rules.mesh.v3(0.0, 0.8 + sway, -0.17), rules.mesh.v3(0.52, 0.6, 0.06), 0.0, look.cloak, rules.mesh.CHARACTER_CLOAK)
-    part(mut out, root, yaw, rules.mesh.v3(0.0, 1.04 + sway, 0.0), rules.mesh.v3(0.54, 0.1, 0.34), 0.0, look.cloak, rules.mesh.CHARACTER_CLOAK)
+    if !look.apron {
+        rules.character_shells.cloak_shell(mut out, root, yaw, look, true, sway)
+    }
     for side in [-1.0f32, 1.0] {
         // Seated shoulders are 0.24 lower. The arms rest forward from them.
         let shoulder = rules.mesh.v3(rules.character_surface.SHOULDER_X * width * side, rules.character_surface.SHOULDER_Y - 0.24 + sway, 0.0)

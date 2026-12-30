@@ -1,0 +1,481 @@
+// Procedural curved shells for character hair, aprons and cloaks.
+namespace rules.character_shells
+
+priv fn sub(a: rules.mesh.V3, b: rules.mesh.V3) -> rules.mesh.V3 {
+    rules.mesh.v3(a.x - b.x, a.y - b.y, a.z - b.z)
+}
+
+priv fn cross(a: rules.mesh.V3, b: rules.mesh.V3) -> rules.mesh.V3 {
+    rules.mesh.v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+
+priv fn unit(v: rules.mesh.V3) -> rules.mesh.V3 {
+    let len = std.f32.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+    if len > 0.000001 {
+        rules.mesh.v3(v.x / len, v.y / len, v.z / len)
+    } else {
+        rules.mesh.v3(0.0, 1.0, 0.0)
+    }
+}
+
+priv fn neg(v: rules.mesh.V3) -> rules.mesh.V3 {
+    rules.mesh.v3(-v.x, -v.y, -v.z)
+}
+
+priv fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = std.f32.max(0.0, std.f32.min(1.0, (x - edge0) / (edge1 - edge0)))
+    t * t * (3.0 - 2.0 * t)
+}
+
+// Evaluates the radius of a turned outline at normalised height ny in [-0.5, 0.5].
+pub fn profile_radius(outline: [f32], ny: f32) -> f32 {
+    if ny < -0.5001 || ny > 0.5001 {
+        return 0.0
+    }
+    let count = outline.len() / 2
+    let best = 0.0f32
+    let found = false
+    for j in 1..count {
+        let r0 = outline[(j - 1) * 2]
+        let y0 = outline[(j - 1) * 2 + 1]
+        let r1 = outline[j * 2]
+        let y1 = outline[j * 2 + 1]
+        if ny >= y0 - 0.00001 && ny <= y1 + 0.00001 {
+            let r = if y1 - y0 > 0.00001 {
+                let t = std.f32.max(0.0, std.f32.min(1.0, (ny - y0) / (y1 - y0)))
+                r0 + (r1 - r0) * t
+            } else {
+                std.f32.max(r0, r1)
+            }
+            if !found || r > best {
+                best = r
+                found = true
+            }
+        }
+    }
+    best
+}
+
+// Evaluates the skull ellipse radii (rx, rz) at head-local height y.
+pub fn skull_radii(y: f32, head_width: f32, head_depth: f32) -> (f32, f32) {
+    let r = profile_radius(rules.characters.profile_outline(.Head), y / 0.32)
+    (r * head_width, r * head_depth)
+}
+
+// Evaluates the outermost underlying body ellipse radii (rx, rz) at body-local height y.
+pub fn body_radii(y: f32, look: rules.characters.Look, seated: bool, sway: f32) -> (f32, f32) {
+    let width = look.build_width
+    let skirt = look.skirt
+    let rx = 0.0f32
+    let rz = 0.0f32
+    let torso_outline = rules.characters.profile_outline(.Torso)
+    let belt_outline = rules.characters.profile_outline(.Belt)
+    if seated {
+        let torso_h = 0.78 + sway
+        let torso_y = 0.67 + sway * 0.5
+        let rt = profile_radius(torso_outline, (y - torso_y) / torso_h)
+        rx = std.f32.max(rx, rt * 0.54 * width)
+        rz = std.f32.max(rz, rt * 0.28 * width)
+        let rb = profile_radius(belt_outline, (y - rules.character_surface.SEATED_BELT_Y) / 0.07)
+        rx = std.f32.max(rx, rb * 0.465 * width)
+        rz = std.f32.max(rz, rb * 0.25 * width)
+    } else {
+        let rt = profile_radius(torso_outline, (y - 1.01) / 0.54)
+        rx = std.f32.max(rx, rt * 0.54 * width)
+        rz = std.f32.max(rz, rt * 0.28 * width)
+        let belt_depth = if skirt { 0.31 * width } else { 0.25 * width }
+        let rb = profile_radius(belt_outline, (y - rules.character_surface.BELT_Y) / 0.07)
+        rx = std.f32.max(rx, rb * 0.46 * width)
+        rz = std.f32.max(rz, rb * belt_depth)
+        if skirt {
+            let rs = profile_radius(rules.characters.profile_outline(.Skirt), (y - 0.435) / 0.79)
+            rx = std.f32.max(rx, rs * 0.70 * width)
+            rz = std.f32.max(rz, rs * 0.50 * width)
+        } else {
+            let ru = profile_radius(rules.characters.profile_outline(.Tunic), (y - 0.61) / 0.44)
+            rx = std.f32.max(rx, ru * 0.44 * width)
+            rz = std.f32.max(rz, ru * 0.27 * width)
+        }
+    }
+    (rx, rz)
+}
+
+priv fn world_point(p: rules.mesh.V3, origin: rules.mesh.V3, yaw: f32) -> rules.mesh.V3 {
+    rules.mesh.place(p, origin, yaw, 0.0)
+}
+
+priv fn world_normal(n: rules.mesh.V3, yaw: f32) -> rules.mesh.V3 {
+    rules.mesh.place(n, rules.mesh.v3(0.0, 0.0, 0.0), yaw, 0.0)
+}
+
+// Emits a closed thin shell from an open outer and inner point grid (rows x cols).
+// Outer winding follows increasing col then increasing row so col x row points outward.
+priv fn emit_patch_shell(
+    mut out: Vec<f32>,
+    outer: [rules.mesh.V3],
+    inner: [rules.mesh.V3],
+    rows: u64,
+    cols: u64,
+    origin: rules.mesh.V3,
+    yaw: f32,
+    colour: u32,
+    material: f32,
+) {
+    let start = out.len()
+    let rgb = rules.mesh.rgb(colour)
+    let op: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+    let ip: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+    let on: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+    let inn_n: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+
+    for r in 0..rows {
+        let r0 = if r > 0 { r - 1 } else { 0 }
+        let r1 = if r + 1 < rows { r + 1 } else { rows - 1 }
+        for c in 0..cols {
+            let c0 = if c > 0 { c - 1 } else { 0 }
+            let c1 = if c + 1 < cols { c + 1 } else { cols - 1 }
+            let idx = r * cols + c
+            let tu = sub(outer[r * cols + c1], outer[r * cols + c0])
+            let tv = sub(outer[r1 * cols + c], outer[r0 * cols + c])
+            let n = world_normal(unit(cross(tu, tv)), yaw)
+            op.push(world_point(outer[idx], origin, yaw))
+            ip.push(world_point(inner[idx], origin, yaw))
+            on.push(n)
+            inn_n.push(neg(n))
+        }
+    }
+
+    for r in 0..(rows - 1) {
+        for c in 0..(cols - 1) {
+            let b0 = r * cols + c
+            let b1 = r * cols + c + 1
+            let t0 = (r + 1) * cols + c
+            let t1 = (r + 1) * cols + c + 1
+            rules.mesh.smooth_tri(mut out, op[b0], on[b0], op[b1], on[b1], op[t1], on[t1], rgb)
+            rules.mesh.smooth_tri(mut out, op[b0], on[b0], op[t1], on[t1], op[t0], on[t0], rgb)
+            rules.mesh.smooth_tri(mut out, ip[b0], inn_n[b0], ip[t1], inn_n[t1], ip[b1], inn_n[b1], rgb)
+            rules.mesh.smooth_tri(mut out, ip[b0], inn_n[b0], ip[t0], inn_n[t0], ip[t1], inn_n[t1], rgb)
+        }
+    }
+
+    // Close the four boundary rims with outward quads.
+    for c in 0..(cols - 1) {
+        let b0 = c
+        let b1 = c + 1
+        rules.mesh.quad(mut out, ip[b0], ip[b1], op[b1], op[b0], rgb)
+        let t0 = (rows - 1) * cols + c
+        let t1 = (rows - 1) * cols + c + 1
+        rules.mesh.quad(mut out, op[t0], op[t1], ip[t1], ip[t0], rgb)
+    }
+    for r in 0..(rows - 1) {
+        let l0 = r * cols
+        let l1 = (r + 1) * cols
+        rules.mesh.quad(mut out, op[l0], op[l1], ip[l1], ip[l0], rgb)
+        let rg0 = r * cols + cols - 1
+        let rg1 = (r + 1) * cols + cols - 1
+        rules.mesh.quad(mut out, ip[rg0], ip[rg1], op[rg1], op[rg0], rgb)
+    }
+
+    rules.mesh.set_material(mut out, start, material)
+}
+
+// Emits a closed thin cap shell wrapping 360 degrees around the upright axis to a crown pole.
+priv fn emit_cap_shell(
+    mut out: Vec<f32>,
+    outer: [rules.mesh.V3],
+    inner: [rules.mesh.V3],
+    outer_pole: rules.mesh.V3,
+    inner_pole: rules.mesh.V3,
+    rows: u64,
+    cols: u64,
+    origin: rules.mesh.V3,
+    yaw: f32,
+    colour: u32,
+    material: f32,
+) {
+    let start = out.len()
+    let rgb = rules.mesh.rgb(colour)
+    let op: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+    let ip: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+    let on: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+    let inn_n: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+
+    for r in 0..rows {
+        let r0 = if r > 0 { r - 1 } else { 0 }
+        for c in 0..cols {
+            let prev = (c + cols - 1) % cols
+            let next = (c + 1) % cols
+            let idx = r * cols + c
+            let tu = sub(outer[r * cols + next], outer[r * cols + prev])
+            let upper = if r + 1 < rows { outer[(r + 1) * cols + c] } else { outer_pole }
+            let tv = sub(upper, outer[r0 * cols + c])
+            let n = world_normal(unit(cross(tu, tv)), yaw)
+            op.push(world_point(outer[idx], origin, yaw))
+            ip.push(world_point(inner[idx], origin, yaw))
+            on.push(n)
+            inn_n.push(neg(n))
+        }
+    }
+
+    let opole = world_point(outer_pole, origin, yaw)
+    let ipole = world_point(inner_pole, origin, yaw)
+    let up = rules.mesh.v3(0.0, 1.0, 0.0)
+    let down = rules.mesh.v3(0.0, -1.0, 0.0)
+
+    for r in 0..(rows - 1) {
+        for c in 0..cols {
+            let next = (c + 1) % cols
+            let b0 = r * cols + c
+            let b1 = r * cols + next
+            let t0 = (r + 1) * cols + c
+            let t1 = (r + 1) * cols + next
+            rules.mesh.smooth_tri(mut out, op[b0], on[b0], op[b1], on[b1], op[t1], on[t1], rgb)
+            rules.mesh.smooth_tri(mut out, op[b0], on[b0], op[t1], on[t1], op[t0], on[t0], rgb)
+            rules.mesh.smooth_tri(mut out, ip[b0], inn_n[b0], ip[t1], inn_n[t1], ip[b1], inn_n[b1], rgb)
+            rules.mesh.smooth_tri(mut out, ip[b0], inn_n[b0], ip[t0], inn_n[t0], ip[t1], inn_n[t1], rgb)
+        }
+    }
+
+    // Crown cap around the top pole.
+    let top = (rows - 1) * cols
+    for c in 0..cols {
+        let next = (c + 1) % cols
+        let t0 = top + c
+        let t1 = top + next
+        rules.mesh.smooth_tri(mut out, op[t0], on[t0], op[t1], on[t1], opole, up, rgb)
+        rules.mesh.smooth_tri(mut out, ip[t0], inn_n[t0], ipole, down, ip[t1], inn_n[t1], rgb)
+    }
+
+    // Hairline rim at the bottom ring.
+    for c in 0..cols {
+        let next = (c + 1) % cols
+        rules.mesh.quad(mut out, ip[c], ip[next], op[next], op[c], rgb)
+    }
+
+    rules.mesh.set_material(mut out, start, material)
+}
+
+// Curved hairline height around the head: around = 0 at forehead, PI/2 at temples, PI at nape.
+priv fn hairline_y(style: rules.characters.HairStyle, around: f32) -> f32 {
+    match style {
+        .PinnedUp => 0.108 - 0.075 * smoothstep(0.18, 1.35, around) - 0.140 * smoothstep(1.35, 2.25, around)
+        .Down => 0.095 - 0.135 * smoothstep(0.15, 1.20, around) - 0.125 * smoothstep(1.20, 2.10, around)
+    }
+}
+
+// Shared hair shell generator for both PinnedUp and Down styles.
+pub fn hair_shell(
+    mut out: Vec<f32>,
+    head_centre: rules.mesh.V3,
+    face: f32,
+    look: rules.characters.Look,
+) {
+    let cols: u64 = 24
+    let rows: u64 = 5
+    let w = look.head_width
+    let d = look.head_depth
+    let inner_off = 0.008f32
+    let head_outline = rules.characters.profile_outline(.Head)
+
+    let outer: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+    let inner: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+
+    for r in 0..rows {
+        let s = r.to_f32() / rows.to_f32()
+        for c in 0..cols {
+            let phi = std.f32.TAU * c.to_f32() / cols.to_f32()
+            let around = if phi <= std.f32.PI { phi } else { std.f32.TAU - phi }
+            let y0 = hairline_y(look.hair_style, around)
+            let y = y0 + (0.16 - y0) * s
+            let ny = std.f32.max(-0.5, std.f32.min(0.5, y / 0.32))
+            let r_skull = profile_radius(head_outline, ny)
+            let r_base = match look.hair_style {
+                .PinnedUp => r_skull
+                .Down => {
+                    // Keep fullness where Down hair drapes past the tapering nape and sides.
+                    let drape = 0.36 * smoothstep(1.05, 2.00, around) * smoothstep(0.02, -0.10, y)
+                    std.f32.max(r_skull, drape)
+                }
+            }
+            let thick = match look.hair_style {
+                .PinnedUp => 0.015 + 0.008 * s
+                .Down => 0.016 + 0.013 * smoothstep(0.55, 2.10, around) * (1.0 - 0.45 * s)
+            }
+            let lift = std.f32.max(y / 0.16, 0.0)
+            let sp = std.f32.sin(phi)
+            let cp = std.f32.cos(phi)
+            let rx_in = r_base * w + inner_off
+            let rz_in = r_base * d + inner_off
+            let rx_out = r_base * w + inner_off + thick
+            let rz_out = r_base * d + inner_off + thick
+            inner.push(rules.mesh.v3(rx_in * sp, y + inner_off * lift, rz_in * cp))
+            outer.push(rules.mesh.v3(rx_out * sp, y + (inner_off + thick) * lift, rz_out * cp))
+        }
+    }
+
+    let top_thick = match look.hair_style {
+        .PinnedUp => 0.023f32
+        .Down => 0.020f32
+    }
+    let inner_pole = rules.mesh.v3(0.0, 0.16 + inner_off, 0.0)
+    let outer_pole = rules.mesh.v3(0.0, 0.16 + inner_off + top_thick, 0.0)
+    emit_cap_shell(mut out, outer, inner, outer_pole, inner_pole, rows, cols, head_centre, face, look.hair, rules.mesh.HAIR)
+}
+
+// Curved linen apron shell: continuous front skirt and bib, waist tie and hugging shoulder straps.
+pub fn apron_shell(
+    mut out: Vec<f32>,
+    root: rules.mesh.V3,
+    yaw: f32,
+    look: rules.characters.Look,
+) {
+    let width = look.build_width
+    let inner_off = 0.012f32
+    let thick = 0.014f32
+
+    // 1. Continuous curved front apron from lower skirt hem to upper bib.
+    let ys = [0.36f32, 0.50, 0.66, 0.78, 0.85, 0.96, 1.08, 1.19]
+    let rows = ys.len()
+    let cols: u64 = 9
+    let outer: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+    let inner: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+
+    for r in 0..rows {
+        let y = ys[r]
+        let radii = body_radii(y, look, false, 0.0)
+        // Wide over the skirt, narrowing cleanly to a bib across the chest.
+        let bib = smoothstep(0.80, 0.94, y)
+        let half_angle = 0.88 - 0.26 * bib
+        for c in 0..cols {
+            let u = c.to_f32() / (cols - 1).to_f32()
+            let phi = -half_angle + 2.0 * half_angle * u
+            let sp = std.f32.sin(phi)
+            let cp = std.f32.cos(phi)
+            inner.push(rules.mesh.v3((radii.0 + inner_off) * sp, y, (radii.1 + inner_off) * cp))
+            outer.push(rules.mesh.v3((radii.0 + inner_off + thick) * sp, y, (radii.1 + inner_off + thick) * cp))
+        }
+    }
+    emit_patch_shell(mut out, outer, inner, rows, cols, root, yaw, look.apron_colour, rules.mesh.APRON)
+
+    // 2. Curved waist tie wrapping the sides and back of the waist.
+    let tie_ys = [0.785f32, 0.835]
+    let tie_cols: u64 = 13
+    let tie_outer: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(2 * tie_cols)
+    let tie_inner: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(2 * tie_cols)
+    let start_phi = 0.82f32
+    let end_phi = std.f32.TAU - start_phi
+    for r in 0u64..2u64 {
+        let y = tie_ys[r]
+        let radii = body_radii(y, look, false, 0.0)
+        for c in 0..tie_cols {
+            let u = c.to_f32() / (tie_cols - 1).to_f32()
+            let phi = start_phi + (end_phi - start_phi) * u
+            let sp = std.f32.sin(phi)
+            let cp = std.f32.cos(phi)
+            tie_inner.push(rules.mesh.v3((radii.0 + inner_off) * sp, y, (radii.1 + inner_off) * cp))
+            tie_outer.push(rules.mesh.v3((radii.0 + inner_off + thick) * sp, y, (radii.1 + inner_off + thick) * cp))
+        }
+    }
+    emit_patch_shell(mut out, tie_outer, tie_inner, 2, tie_cols, root, yaw, look.apron_colour, rules.mesh.APRON)
+
+    // 3. Two shoulder straps hugging the rounded torso from the bib over the shoulders to the back waist.
+    let strap_rows: u64 = 7
+    let strap_half = 0.026f32
+    let strap_off = 0.009f32
+    let strap_thick = 0.012f32
+
+    for side in [-1.0f32, 1.0] {
+        let s_outer: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(strap_rows * 2)
+        let s_inner: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(strap_rows * 2)
+        let x_centre = side * 0.132 * width
+        for r in 0..strap_rows {
+            for c in 0u64..2u64 {
+                let x = x_centre + (if c == 0 { -strap_half } else { strap_half })
+                let rn = std.f32.abs(x) / (0.54 * width)
+                let top_ny = if rn <= 0.32 {
+                    0.50 - 0.02 * (rn / 0.32)
+                } else if rn <= 0.48 {
+                    0.48 - 0.10 * ((rn - 0.32) / 0.16)
+                } else {
+                    0.38
+                }
+                let y_crest = 1.01 + top_ny * 0.54
+                let y = if r == 0 { 1.16 }
+                    else if r == 1 { 1.215 }
+                    else if r == 2 { y_crest - 0.018 }
+                    else if r == 3 { y_crest }
+                    else if r == 4 { y_crest - 0.018 }
+                    else if r == 5 { 1.12 }
+                    else { 0.82 }
+                let sz = if r <= 2 { 1.0f32 } else if r == 3 { 0.0f32 } else { -1.0f32 }
+                let yl = if r == 3 { 1.0f32 } else if r == 2 || r == 4 { 0.65f32 } else { 0.0f32 }
+                let radii = body_radii(y, look, false, 0.0)
+                let z_body = if radii.0 > 0.001 && std.f32.abs(x) < radii.0 {
+                    let frac = x / radii.0
+                    radii.1 * std.f32.sqrt(std.f32.max(0.0, 1.0 - frac * frac))
+                } else {
+                    0.0
+                }
+                let z_in = sz * (z_body + strap_off)
+                let z_out = sz * (z_body + strap_off + strap_thick)
+                let y_in = y + strap_off * yl
+                let y_out = y + (strap_off + strap_thick) * yl
+                s_inner.push(rules.mesh.v3(x, y_in, z_in))
+                s_outer.push(rules.mesh.v3(x, y_out, z_out))
+            }
+        }
+        emit_patch_shell(mut out, s_outer, s_inner, strap_rows, 2, root, yaw, look.apron_colour, rules.mesh.APRON)
+    }
+}
+
+// Curved wool cloak shell draping over the rounded shoulders and down the back (standing or seated).
+pub fn cloak_shell(
+    mut out: Vec<f32>,
+    root: rules.mesh.V3,
+    yaw: f32,
+    look: rules.characters.Look,
+    seated: bool,
+    sway: f32,
+) {
+    let rows: u64 = 7
+    let cols: u64 = 11
+    let inner_off = if seated { 0.010f32 } else { 0.012f32 }
+    let thick = if seated { 0.015f32 } else { 0.018f32 }
+    let y_hem = if seated { 0.51 + sway * 0.5 } else { 0.54 }
+    let y_top = if seated { 1.06 + sway } else { 1.28 }
+
+    let outer: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+    let inner: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
+
+    for r in 0..rows {
+        let t = r.to_f32() / (rows - 1).to_f32()
+        // Slightly denser rows near the rounded shoulder top.
+        let y_curve = if r == rows - 1 { 0.99 } else { t * 0.96 }
+        let y = y_hem + (y_top - y_hem) * y_curve
+        let radii = body_radii(y, look, seated, sway)
+        // Wrap wider over the shoulders and narrower down the back so the arms swing freely.
+        let shoulder = smoothstep(0.68, 1.0, t)
+        let half_angle = 1.15 + 0.85 * shoulder
+        // Standing cloak flares gently towards the hem; seated cloak stays inside the chair backrest.
+        let flare = if seated {
+            0.004 * (1.0 - t)
+        } else {
+            0.042 * (1.0 - t) * (1.0 - t)
+        }
+        let lift = smoothstep(0.82, 1.0, t)
+        for c in 0..cols {
+            let u = c.to_f32() / (cols - 1).to_f32()
+            let phi = std.f32.PI - half_angle + 2.0 * half_angle * u
+            let sp = std.f32.sin(phi)
+            let cp = std.f32.cos(phi)
+            let rx_in = radii.0 + inner_off + flare
+            let rz_in = radii.1 + inner_off + flare
+            let rx_out = rx_in + thick
+            let rz_out = rz_in + thick
+            inner.push(rules.mesh.v3(rx_in * sp, y + inner_off * lift, rz_in * cp))
+            outer.push(rules.mesh.v3(rx_out * sp, y + (inner_off + thick) * lift, rz_out * cp))
+        }
+    }
+
+    emit_patch_shell(mut out, outer, inner, rows, cols, root, yaw, look.cloak, rules.mesh.CHARACTER_CLOAK)
+}

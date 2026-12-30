@@ -86,6 +86,13 @@ pub fn tri(mut out: Vec<f32>, a: V3, b: V3, c: V3, colour: V3) {
     push_v(mut out, c, nn, colour)
 }
 
+
+pub fn smooth_tri(mut out: Vec<f32>, a: V3, na: V3, b: V3, nb: V3, c: V3, nc: V3, colour: V3) {
+    push_v(mut out, a, na, colour)
+    push_v(mut out, b, nb, colour)
+    push_v(mut out, c, nc, colour)
+}
+
 pub fn quad(mut out: Vec<f32>, a: V3, b: V3, c: V3, d: V3, colour: V3) {
     tri(mut out, a, b, c, colour)
     tri(mut out, a, c, d, colour)

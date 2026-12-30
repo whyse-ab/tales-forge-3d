@@ -26,23 +26,6 @@ float oval(vec2 p, vec2 radius, float edge) {
     return cover((length(p / radius) - 1.0) * min(radius.x, radius.y), edge);
 }
 
-// Pinned-up hair is swept back from the forehead and gathered in a bun.
-bool pinned_hair(vec3 world, vec3 n) {
-    if (u_head_shape.z <= 0.5) return false;
-    vec3 forward = u_head_facing.xyz;
-    vec3 right = vec3(forward.z, 0.0, -forward.x);
-    vec3 rel = world - u_head.xyz;
-    float across = abs(dot(rel, right)) / u_head_shape.x;
-    float along = dot(rel, forward) / u_head_shape.y;
-    float radial = length(vec2(across, along));
-    if (radial < 0.00001) return rel.y > 0.0;
-    float around = atan(across, along);
-    // The hairline descends from the forehead, past the temples, to the back of the head.
-    float hairline = 0.115 - 0.075 * smoothstep(0.0, 1.35, around)
-        - 0.15 * smoothstep(1.35, 2.25, around);
-    return rel.y > hairline;
-}
-
 vec3 painted_face(vec3 world, vec3 n, float pixel) {
     vec3 c = u_skin.rgb;
     vec3 forward = u_head_facing.xyz;
@@ -51,7 +34,6 @@ vec3 painted_face(vec3 world, vec3 n, float pixel) {
     float half_width = u_head_shape.x;
     bool lined = u_head_shape.w > 0.5;
     bool small_eyes = u_eyes.x > 0.5;
-    if (pinned_hair(world, n)) return u_hair.rgb;
     float along = dot(rel, forward) / u_head_shape.y;
     // The face is projected onto the front hemisphere, in head-local coordinates.
     if (along <= 0.0) return c;
@@ -277,10 +259,9 @@ vec3 shade_character(vec3 base, vec3 light, vec3 world, vec3 n, float pixel) {
     vec3 h = head_direction(world - u_head.xyz);
     float width = max(u_body.w, 0.1);
     bool head = material == 7 || material == 11;
-    bool painted = material == 11 && pinned_hair(world, n);
 
     float detail = 1.0;
-    if (material == 7 || painted) detail = hair_detail(h, n, pixel);
+    if (material == 7) detail = hair_detail(h, n, pixel);
     else if (material == 8 || material == 9 || material == 10 || material == 12)
         detail = cloth_detail(p, n, pixel, material, width);
     float open = 1.0 - character_crease(p, h, material, width);
@@ -294,7 +275,7 @@ vec3 shade_character(vec3 base, vec3 light, vec3 world, vec3 n, float pixel) {
         vec3 outward = vec3(q.x, q.y * 0.65, q.z * 0.45);
         outward /= max(1.0, length(outward));
         rim = 0.5 * (rim_amount(hn, outward, hv) + rim_amount(hn, outward, mhv));
-        if (material == 11 && !painted) {
+        if (material == 11) {
             // Keep the middle of the face and its lines clear.
             rim *= 0.65 * smoothstep(0.78, 1.0, length(q.xy));
         }
