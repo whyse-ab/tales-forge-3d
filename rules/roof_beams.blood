@@ -127,6 +127,32 @@ priv fn add(mut out: Vec<Piece>, part: Part, along_x: bool, a0: f32, a1: f32,
     })
 }
 
+// Moves a beam line beside the hearth to keep the fire opening clear.
+priv fn clear_hearth(at: f32, ridge_x: bool, width: f32, f: rules.place_gen.Fixture,
+    low: f32, high: f32) -> f32 {
+    let h = rules.place_gen.fixture_box(f)
+    let h0 = if ridge_x { h.x0 } else { h.z0 }
+    let h1 = if ridge_x { h.x1 } else { h.z1 }
+    let half = width * 0.5
+    if at + half <= h0 || at - half >= h1 { return at }
+
+    let c = std.f32.cos(f.yaw)
+    let s = std.f32.sin(f.yaw)
+    let lateral = if ridge_x { c } else { -s }
+    let forward = if ridge_x { s } else { c }
+
+    // The hearth close-ups look from local +x, so the opposite side shows the fire.
+    // A beam across the hearth moves to the front of the hearth.
+    let direction = if std.f32.abs(lateral) > std.f32.abs(forward) { -lateral } else { forward }
+    let before = h0 - half
+    let after = h1 + half
+    let preferred = if direction < 0.0 { before } else { after }
+    let other = if direction < 0.0 { after } else { before }
+    if preferred >= low && preferred <= high { return preferred }
+    if other >= low && other <= high { return other }
+    at
+}
+
 // Places the roof from the inner faces of the outer walls and stops every piece at the chimney.
 pub fn layout(place: rules.place_gen.GeneratedPlace) -> Vec<Piece> {
     let out: Vec<Piece> = []
@@ -173,6 +199,11 @@ pub fn layout(place: rules.place_gen.GeneratedPlace) -> Vec<Piece> {
     let inset: f32 = 0.15
     for i in 0..(rafters + 1) {
         let at = l0 + inset + (length - 2.0 * inset) * i.to_f32() / rafters.to_f32()
+        for f in place.fixtures {
+            if f.kind == .OpenHearth {
+                at = clear_hearth(at, ridge_x, 0.26, f, l0 + inset, l1 - inset)
+            }
+        }
         add(mut out, .CrossBeam, !ridge_x, s0, s1, at, 0.26, base, base, cross_h)
         add(mut out, .Rafter, !ridge_x, s0, mid, at, 0.18, eave, ridge, rafter_h)
         add(mut out, .Rafter, !ridge_x, mid, s1, at, 0.18, ridge, eave, rafter_h)
