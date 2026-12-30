@@ -1,0 +1,30 @@
+// The frame of a character's body. Surface patterns use this frame, so they move and turn with the character.
+namespace rules.character_surface
+
+// Half the width of the torso, for a body of width 1.
+pub const TORSO_HALF: f32 = 0.23
+pub const SHOULDER_X: f32 = 0.29
+pub const SHOULDER_Y: f32 = 1.22
+pub const BELT_Y: f32 = 0.80
+pub const SEATED_BELT_Y: f32 = 0.56
+
+@derive(Copy)
+pub struct Frame {
+    pub root: rules.shapes.Point
+    pub facing_x: f32
+    pub facing_z: f32
+}
+
+pub fn frame(x: f32, y: f32, z: f32, yaw: f32) -> Frame {
+    Frame { root: rules.shapes.point(x, y, z), facing_x: std.f32.sin(yaw), facing_z: std.f32.cos(yaw) }
+}
+
+// A direction in the body's frame: x right, y up, z forward.
+pub fn local_direction(f: Frame, d: rules.shapes.Point) -> rules.shapes.Point {
+    rules.shapes.point(d.x * f.facing_z - d.z * f.facing_x, d.y, d.x * f.facing_x + d.z * f.facing_z)
+}
+
+// A point in the body's frame: x right, y up, z forward.
+pub fn local(f: Frame, p: rules.shapes.Point) -> rules.shapes.Point {
+    local_direction(f, rules.shapes.point(p.x - f.root.x, p.y - f.root.y, p.z - f.root.z))
+}

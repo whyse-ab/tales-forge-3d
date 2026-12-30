@@ -20,6 +20,7 @@ pub struct Game {
     width: u32
     height: u32
     program: u32
+    character_program: u32
     static_buf: u32
     static_vao: u32
     static_count: u32
@@ -218,7 +219,11 @@ void main() {
         float shadow = 1.0 - smoothstep(0.35, 0.95, brightness);
         base *= mix(vec3(1.0), vec3(1.0, 0.91, 0.73), shadow);
     }
+#ifdef CHARACTER_DETAIL
+    vec3 c = shade_character(base, light, v_w, n, pixel);
+#else
     vec3 c = base * surface_detail(v_w, n) * light;
+#endif
     o = vec4(pow(c, vec3(0.85)), 1.0);
 }
 """
@@ -233,9 +238,8 @@ fn setup_layout(buf: u32) -> u32 needs { inn.host.Gl } {
     vao
 }
 
-// Sends the fixed candle and doorway spots of a place to the shader.
+// Sends the fixed candle and doorway spots of a place to the space and the character shaders.
 fn set_place_lights(g: Game) needs { inn.host.Gl } {
-    let p = g.program
     let candles: Vec<f32> = []
     let doors: Vec<f32> = [0.0f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     if g.view != 3 {
@@ -257,15 +261,19 @@ fn set_place_lights(g: Game) needs { inn.host.Gl } {
             }
         }
     }
-    inn.host.Gl.set_vec4s(p, std.bytes.of_str("u_candles[0]"), candles)
-    inn.host.Gl.set_vec4s(p, std.bytes.of_str("u_outer_doors[0]"), doors)
     let exterior = if g.view != 3 { 1.0f32 } else { 0.0f32 }
-    inn.host.Gl.set(p, std.bytes.of_str("u_space"), g.place.width, g.place.depth, (candles.len() / 4).to_f32(), exterior)
+    for p in [g.program, g.character_program] {
+        inn.host.Gl.use_program(p)
+        inn.host.Gl.set_vec4s(p, std.bytes.of_str("u_candles[0]"), candles)
+        inn.host.Gl.set_vec4s(p, std.bytes.of_str("u_outer_doors[0]"), doors)
+        inn.host.Gl.set(p, std.bytes.of_str("u_space"), g.place.width, g.place.depth, (candles.len() / 4).to_f32(), exterior)
+    }
 }
 
 fn prepare(mut g: Game) needs { inn.host.Gl } {
     if g.ready { return }
     g.program = inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FS))
+    g.character_program = inn.characters.create_program(VS, FS)
     let mesh = if g.view == 3 {
         inn.props.wood_review(g.seed)
     } else {
@@ -313,6 +321,16 @@ fn current_camera(g: Game) -> rules.camera.Cam {
 
 fn centre_camera(mut g: Game) {
     g.focus = rules.camera.follow(g.place.width, g.place.depth, g.focus, g.player.spot, g.aspect, 0.0, true, pose(g))
+}
+
+// Sends the camera and the lighting of this frame to the active program.
+priv fn set_lighting(p: u32, g: Game, vp: [f32], h: inn.mesh.V3, flicker: f32) needs { inn.host.Gl } {
+    inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
+    let light = rules.place_gen.fixture_point(inn.generated_space.hearth(g.place), 0.0, 2.05 - inn.generated_space.hearth(g.place).half_z)
+    inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), light.x, h.y + 0.8, light.z, 5.2)
+    inn.host.Gl.set(p, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)
+    let neutral = if g.neutral { 1.0 } else { 0.0 }
+    inn.host.Gl.set(p, std.bytes.of_str("u_neutral"), neutral, 0.0, 0.0, 0.0)
 }
 
 // Sets the enabled flag of the cut for the next drawn surfaces.
@@ -399,14 +417,9 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
         current_camera(g)
     }
     let vp = rules.camera.view_proj(cam, g.aspect)
-    inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
-    let light = rules.place_gen.fixture_point(inn.generated_space.hearth(g.place), 0.0, 2.05 - inn.generated_space.hearth(g.place).half_z)
-    inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), light.x, h.y + 0.8, light.z, 5.2)
     let fire_time = if g.talk.keep_moving { g.time } else { 1.0 }
     let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)
-    inn.host.Gl.set(p, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)
-    let neutral = if g.neutral { 1.0 } else { 0.0 }
-    inn.host.Gl.set(p, std.bytes.of_str("u_neutral"), neutral, 0.0, 0.0, 0.0)
+    set_lighting(p, g, vp, h, flicker)
     let cut = !g.review || g.view == 5 || g.view == 6
     set_cut(p, g, cam, cut)
     inn.host.Gl.bind_layout(g.static_vao)
@@ -415,19 +428,22 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
         let (dyn, characters) = build_characters(g)
         inn.host.Gl.bind_layout(g.dyn_vao)
         inn.host.Gl.upload(g.dyn_buf, dyn)
+        let cp = g.character_program
+        inn.characters.begin(cp, cam)
+        set_lighting(cp, g, vp, h, flicker)
         for i in 0..characters.len() {
             let character = characters[i]
             // Characters are in the order player, Brenna, guest. The Brenna review draws only Brenna.
             let id = if g.view == 4 { 1u32 } else { i.to_u32() }
             let opened = if g.talk.keep_moving { rules.blink.openness(g.time, g.seed, id) } else { 1.0 }
             // The player and Brenna are never cut. The guest can stand between the player and the camera.
-            set_cut(p, g, cam, cut && id == 2)
+            set_cut(cp, g, cam, cut && id == 2)
             if id == 0 {
-                inn.host.Gl.set(p, std.bytes.of_str("u_player"), 1.0, 0.0, 0.0, 0.0)
+                inn.host.Gl.set(cp, std.bytes.of_str("u_player"), 1.0, 0.0, 0.0, 0.0)
             }
-            inn.characters.draw(p, character, opened)
+            inn.characters.draw(cp, character, opened)
             if id == 0 {
-                inn.host.Gl.set(p, std.bytes.of_str("u_player"), 0.0, 0.0, 0.0, 0.0)
+                inn.host.Gl.set(cp, std.bytes.of_str("u_player"), 0.0, 0.0, 0.0, 0.0)
             }
         }
         inn.fire.draw(g.fire, cam, vp, fire_time, g.seed, h)
@@ -460,6 +476,7 @@ pub fn inn_new(keep_moving: u32) -> u64 {
         width: 1,
         height: 1,
         program: 0,
+        character_program: 0,
         static_buf: 0,
         static_vao: 0,
         static_count: 0,
@@ -511,7 +528,6 @@ pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
     }
     provide { inn.host.Gl } {
         if changed && g.ready {
-            inn.host.Gl.use_program(g.program)
             set_place_lights(g)
         }
         draw(mut g)
