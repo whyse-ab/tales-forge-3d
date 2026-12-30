@@ -1,9 +1,9 @@
-// Cross beams, rafters and the ridge over the common space.
+// Cross beams, rafters, wall plates, purlins and the ridge over the common space.
 // The roof keeps the height of the full walls, also where the walls are low.
 namespace rules.roof_beams
 
 @derive(Copy, Eq)
-pub enum Part { CrossBeam, Rafter, Ridge }
+pub enum Part { CrossBeam, Rafter, Ridge, Purlin, WallPlate }
 
 // A straight piece with vertical ends. a runs along x when along_x is true, else along z.
 @derive(Copy, Eq)
@@ -188,10 +188,15 @@ pub fn layout(place: rules.place_gen.GeneratedPlace) -> Vec<Piece> {
     let span = s1 - s0
     let mid = (s0 + s1) * 0.5
 
-    let cross_h: f32 = 0.26
-    let rafter_h: f32 = 0.18
-    let eave = base + cross_h
-    let ridge = eave + span * 0.12
+    let cross_h: f32 = 0.22
+    let rafter_h: f32 = 0.16
+    // The wall plates stand above the full walls and keep the rafter feet away from the floor.
+    let plate = base + 0.30
+    let edge = span * 0.16
+    let r0 = s0 + edge
+    let r1 = s1 - edge
+    let eave = plate + cross_h
+    let ridge = eave + (r1 - r0) * 0.10
 
     let counted = (length / 3.5 + 0.5).to_u64()
     let bays = if counted < 1 { 1u64 } else { counted }
@@ -201,14 +206,25 @@ pub fn layout(place: rules.place_gen.GeneratedPlace) -> Vec<Piece> {
         let at = l0 + inset + (length - 2.0 * inset) * i.to_f32() / rafters.to_f32()
         for f in place.fixtures {
             if f.kind == .OpenHearth {
-                at = clear_hearth(at, ridge_x, 0.26, f, l0 + inset, l1 - inset)
+                at = clear_hearth(at, ridge_x, 0.22, f, l0 + inset, l1 - inset)
             }
         }
-        add(mut out, .CrossBeam, !ridge_x, s0, s1, at, 0.26, base, base, cross_h)
-        add(mut out, .Rafter, !ridge_x, s0, mid, at, 0.18, eave, ridge, rafter_h)
-        add(mut out, .Rafter, !ridge_x, mid, s1, at, 0.18, ridge, eave, rafter_h)
+        add(mut out, .CrossBeam, !ridge_x, r0, r1, at, 0.22, plate, plate, cross_h)
+        add(mut out, .Rafter, !ridge_x, r0, mid, at, 0.16, eave, ridge, rafter_h)
+        add(mut out, .Rafter, !ridge_x, mid, r1, at, 0.16, ridge, eave, rafter_h)
     }
-    add(mut out, .Ridge, ridge_x, l0, l1, mid, 0.24, ridge - 0.04, ridge - 0.04, 0.24)
+
+    // Longitudinal timbers join the frames into one ceiling.
+    add(mut out, .WallPlate, ridge_x, l0, l1, r0 + 0.12, 0.24, plate, plate, 0.40)
+    add(mut out, .WallPlate, ridge_x, l0, l1, r1 - 0.12, 0.24, plate, plate, 0.40)
+    for side in [-1.0f32, 1.0] {
+        for fraction in [0.35f32, 0.68] {
+            let across = mid + side * (mid - r0) * fraction
+            let y = ridge + (eave - ridge) * fraction
+            add(mut out, .Purlin, ridge_x, l0, l1, across, 0.16, y - 0.02, y - 0.02, 0.18)
+        }
+    }
+    add(mut out, .Ridge, ridge_x, l0, l1, mid, 0.32, ridge - 0.08, ridge - 0.08, 0.30)
 
     let pieces: Vec<Piece> = move out
     for f in place.fixtures {

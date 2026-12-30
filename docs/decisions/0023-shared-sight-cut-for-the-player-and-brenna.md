@@ -5,9 +5,9 @@
 
 ## Decision
 
-- The common space has an open roof of Dark timber cross beams, rafters and a ridge. The roof starts at the full wall height and stays in place above the low walls.
-- The roof follows the inner faces of the walls, and its pieces stop at the chimney.
-- The sight cut from [0014](0014-dither-cut-between-camera-and-character.md) uses the same tube for the player and for Brenna. The inn review and the four camera reviews show this cut.
+- The common space has an open roof of Dark timber `#3b2618` cross beams, rafters, wall plates, purlins and a ridge. The wall plates stand 0.30 m above the full wall height and stay in place above the low walls. The beams stay dark and brown at dusk.
+- The roof follows the inner faces of the walls, and its pieces stop at the chimney. Its frames stand 16% of the span inside the long walls. Cross beams and rafters move beside the hearth, and the renderer cuts roof timbers that cover the hearth face.
+- The sight cut from [0014](0014-dither-cut-between-camera-and-character.md) uses the same tube for the player and for Brenna. The inn review and the four camera reviews show this cut. Roof timbers use a clean edge where this cut removes them.
 
 ## Why
 

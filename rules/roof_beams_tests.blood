@@ -44,6 +44,8 @@ test "roof beams span the common space inside its walls" {
         let crosses: u64 = 0
         let rafters: u64 = 0
         let ridges: u64 = 0
+        let purlins: u64 = 0
+        let plates: u64 = 0
 
         for p in pieces {
             let b = footprint(p)
@@ -62,20 +64,43 @@ test "roof beams span the common space inside its walls" {
                     assert std.f32.abs(p.bottom1 - p.bottom0) > 0.01
                 }
                 .Ridge => { ridges += 1 }
+                .Purlin => {
+                    purlins += 1
+                    assert near(p.bottom0, p.bottom1)
+                }
+                .WallPlate => {
+                    plates += 1
+                    assert near(p.bottom0, p.bottom1)
+                }
             }
         }
         assert crosses > 1 && rafters >= 4 && ridges > 0
+        assert purlins >= 4 && plates >= 2
+        for p in pieces {
+            let long = p.along_x == (x1 - x0 >= z1 - z0)
+            match p.part {
+                .CrossBeam => { assert !long }
+                .Rafter => { assert !long }
+                _ => { assert long }
+            }
+        }
 
-        // Each line runs from wall to wall. Only the chimney interrupts it.
+        // Each longitudinal line runs from wall to wall; each frame runs between the wall plates.
+        // Only the chimney interrupts a line.
         for line in pieces {
-            let start = if line.along_x { x0 } else { z0 }
-            let end = if line.along_x { x1 } else { z1 }
+            let lo0 = if line.along_x { x0 } else { z0 }
+            let hi0 = if line.along_x { x1 } else { z1 }
+            let frame = line.part == .CrossBeam || line.part == .Rafter
+            let edge = if frame { (hi0 - lo0) * 0.16 } else { 0.0 }
+            let start = lo0 + edge
+            let end = hi0 - edge
             for i in 0..101 {
                 let a = start + (end - start) * i.to_f32() / 100.0
                 let found = false
                 for p in pieces {
                     if p.along_x == line.along_x && near(p.across, line.across)
-                        && (p.part == .CrossBeam) == (line.part == .CrossBeam)
+                        && ((p.part == .CrossBeam) == (line.part == .CrossBeam))
+                        && ((p.part == .Rafter) == (line.part == .Rafter))
                         && a >= p.a0 - 0.001 && a <= p.a1 + 0.001 {
                         found = true
                     }
@@ -183,12 +208,12 @@ test "roof beams stop at the chimney stack" {
                     let hbox = rules.place_gen.fixture_box(h)
                     let crosses: u64 = 0
                     for p in cut {
-                        if p.part != .Ridge {
+                        if p.part == .CrossBeam || p.part == .Rafter {
                             assert !overlap(footprint(p), hbox)
-                            let b = footprint(p)
-                            assert b.x0 >= rules.place_gen.WALL_T - 0.001 && b.x1 <= moved.width - rules.place_gen.WALL_T + 0.001
-                            assert b.z0 >= rules.place_gen.WALL_T - 0.001 && b.z1 <= moved.depth - rules.place_gen.WALL_T + 0.001
                         }
+                        let b = footprint(p)
+                        assert b.x0 >= rules.place_gen.WALL_T - 0.001 && b.x1 <= moved.width - rules.place_gen.WALL_T + 0.001
+                        assert b.z0 >= rules.place_gen.WALL_T - 0.001 && b.z1 <= moved.depth - rules.place_gen.WALL_T + 0.001
                         if p.part == .CrossBeam { crosses += 1 }
                     }
                     assert crosses > 0
@@ -223,6 +248,8 @@ test "roof beams stay overhead when every wall is low" {
     assert before.len() == after.len()
     for i in 0..before.len() {
         assert before[i] == after[i]
+        assert after[i].bottom0 >= rules.place_gen.WALL_H
+        assert after[i].bottom1 >= rules.place_gen.WALL_H
     }
 }
 
@@ -375,7 +402,7 @@ test "the roof leaves the hearth's fire opening clear in close-up views" {
                     z1: std.f32.max(a.z, b.z),
                 }
                 for p in pieces {
-                    if p.part != .Ridge {
+                    if p.part == .CrossBeam || p.part == .Rafter {
                         assert !overlap(footprint(p), opening)
                     }
                 }
