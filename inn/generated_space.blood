@@ -362,20 +362,6 @@ priv fn build_open_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     }
 }
 
-priv fn build_kitchen_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
-    let x0 = f.cx - f.half_x
-    let x1 = f.cx + f.half_x
-    let z0 = f.cz - f.half_z
-    let z1 = f.cz + f.half_z
-    let mat = inn.props.surface_id(f.material)
-    rules.mesh.block(mut out, x0, z0, x1, z1, 0.0, f.height, rules.mesh.SMOKE, mat)
-    build_rock_row(mut out, x0, x1, 0.0, 0.38, z0 - 0.10, z0 + 0.12, 5, f.seed ^ 0x301)
-    // Dark stove recess + iron grate + stew pot.
-    rules.mesh.block(mut out, x0 + 0.45, z0 - 0.02, x1 - 0.45, z0 + 0.35, 0.22, 0.85, rules.mesh.EMBER, rules.mesh.PLAIN)
-    let pot_outline = [0.0f32, 0.0, 0.24, 0.0, 0.30, 0.18, 0.26, 0.36, 0.22, 0.36, 0.20, 0.06, 0.0, 0.06]
-    rules.mesh.shaped(mut out, rules.shapes.turned(pot_outline, 12), rules.mesh.v3(f.cx, f.height, f.cz), rules.mesh.v3(1.0, 1.0, 1.0), rules.mesh.rgb(rules.mesh.INK))
-}
-
 priv fn build_store(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     let hex = inn.props.surface_colour(f.material, rules.mesh.OAK)
     let mat = inn.props.surface_id(f.material)
@@ -478,7 +464,6 @@ pub fn build(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) -> u32 {
             .Table => build_table(mut out, f)
             .OpenHearth => build_open_hearth(mut out, f)
             .HearthBrickwork => {}
-            .KitchenHearth => build_kitchen_hearth(mut out, f)
             .Store => {
                 build_store(mut out, f)
                 build_shelves(mut out, place, f)

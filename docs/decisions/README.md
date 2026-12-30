@@ -24,3 +24,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0018](0018-stress-scene-and-sun-shadows.md) | Stress scene and sun shadows |
 | [0019](0019-rounded-character-head.md) | Rounded character head |
 | [0020](0020-character-clothes-and-hair-as-shells.md) | Character clothes and hair as shells |
+| [0021](0021-valley-inn-is-one-smaller-common-room.md) | Valley Inn is one smaller common room |

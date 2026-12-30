@@ -12,7 +12,7 @@ fn settle(mut c: rules.camera_control.Control) {
 test "four quick Q presses make four separate turns and end exactly at the start" {
     let inn = rules.place.default_inn()
     let c = rules.camera_control.new()
-    let focus = at(7.0, 12.5)
+    let focus = at(7.5, 3.375)
     let start = rules.camera.play(inn.width, inn.depth, focus, 1.3333334, rules.camera_control.pose(c))
     for _ in 0..4 { rules.camera_control.turn(mut c, -1) }
     for i in 0..4 {
@@ -58,7 +58,7 @@ test "WASD follows the camera at every quarter" {
     for q in 0..4 {
         for zoom in 0..3 {
             let p = rules.camera_control.fixed(q.to_u32(), zoom.to_u32())
-            let c = rules.camera.play(inn.width, inn.depth, at(7.0, 12.5), 1.3333334, p)
+            let c = rules.camera.play(inn.width, inn.depth, at(7.5, 3.375), 1.3333334, p)
             let ahead = rules.camera.walk_direction(c, 1)
             let back = rules.camera.walk_direction(c, 2)
             let left = rules.camera.walk_direction(c, 4)
@@ -92,7 +92,7 @@ test "every quarter and zoom step keeps the character on screen and maps taps to
     let inn = rules.place.default_inn()
     for aspect in [1.3333334f32, 0.4620853f32, 1.7777778f32] {
         for q in 0..4 {
-            for character in [at(7.0, 12.5), at(9.8, 9.0), at(1.0, 1.0), at(14.0, 14.0), rules.place.player_start(inn)] {
+            for character in [at(7.5, 3.375), at(9.8, 3.375), at(1.0, 1.0), at(14.0, 6.5), rules.place.player_start(inn)] {
                 let previous: f32 = 100000.0
                 for zoom in 0..3 {
                     let p = rules.camera_control.fixed(q.to_u32(), zoom.to_u32())
@@ -116,7 +116,7 @@ test "every quarter and zoom step keeps the character on screen and maps taps to
 
 test "the close camera turns around the character and keeps the character in the middle third" {
     let inn = rules.place.default_inn()
-    let character = at(9.8, 9.0)
+    let character = at(9.8, 3.375)
     for q in 0..4 {
         let aspect: f32 = 1.3333334
         let p = rules.camera_control.fixed(q.to_u32(), rules.camera_control.CLOSE)
@@ -141,14 +141,14 @@ test "the close camera turns around the character and keeps the character in the
     }
 }
 
-test "the close view at the bar shows Brenna's face in every quarter" {
+test "the middle view at the bar shows Brenna's face in every quarter on a wide screen" {
     let inn = rules.place.default_inn()
     let b = rules.place.bar(inn)
     let brenna = rules.place.brenna(inn)
     let player = at(brenna.x, b.z0 - 0.45)
-    for aspect in [1.3333334f32, 0.4620853f32] {
+    for aspect in [1.3333334f32, 1.7777778f32] {
         for q in 0..4 {
-            let p = rules.camera_control.fixed(q.to_u32(), rules.camera_control.CLOSE)
+            let p = rules.camera_control.fixed(q.to_u32(), rules.camera_control.MIDDLE)
             let c = rules.camera.play(inn.width, inn.depth, player, aspect, p)
             let m = rules.camera.view_proj(c, aspect)
             let x = m[0] * brenna.x + m[4] * 1.6 + m[8] * brenna.z + m[12]

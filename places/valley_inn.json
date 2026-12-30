@@ -51,26 +51,11 @@
       "passable": true
     },
     {
-      "id": "kitchen_back_door",
-      "symbol": "d",
-      "to": "inn_yard",
-      "kind": "kitchen_back_door",
-      "passable": true
-    },
-    {
       "id": "stairs_up",
       "symbol": "S",
       "to": "valley_inn_upstairs",
       "kind": "stairs_up",
       "dz": 1,
-      "passable": true
-    },
-    {
-      "id": "stairs_down",
-      "symbol": "s",
-      "to": "valley_inn_cellar",
-      "kind": "stairs_down",
-      "dz": -1,
       "passable": true
     }
   ],
@@ -97,14 +82,6 @@
         "item": "main door",
         "opaque": true
       },
-      "d": {
-        "item": "kitchen back door",
-        "opaque": true
-      },
-      "+": {
-        "item": "inner door",
-        "opaque": true
-      },
       "=": {
         "item": "bar desk",
         "blocks": true
@@ -129,25 +106,11 @@
         "blocks": true,
         "opaque": true
       },
-      "K": {
-        "item": "kitchen hearth",
-        "blocks": true
-      },
       "S": {
         "item": "stairs up",
         "link": {
           "dz": 1
         }
-      },
-      "s": {
-        "item": "stairs down",
-        "link": {
-          "dz": -1
-        }
-      },
-      "X": {
-        "item": "store",
-        "blocks": true
       },
       ".": {
         "item": "floor"
@@ -163,17 +126,7 @@
       "#..T.C..HHHH..T.C..#",
       "#..C....HHHH..C....#",
       "#.......HHHH.......#",
-      "#######+WWWW+#######",
-      "#...#...KKKK.......#",
-      "#.X.+...KKKK.......#",
-      "#...#..............#",
-      "#####..............#",
-      "#..s...............#",
-      "#..................#",
-      "#.........T........#",
-      "#..................#",
-      "#..................#",
-      "#########d##########"
+      "########WWWW########"
     ]
   }
 }

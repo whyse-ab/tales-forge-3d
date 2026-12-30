@@ -37,7 +37,7 @@ pub enum WallSide { North, East, South, West, Floor }
 pub enum OpeningKind { MainDoor, BackDoor, InnerDoor, StairsUp, StairsDown }
 
 @derive(Copy, Eq)
-pub enum FixtureKind { Bar, Barrel, Table, OpenHearth, HearthBrickwork, KitchenHearth, Store }
+pub enum FixtureKind { Bar, Barrel, Table, OpenHearth, HearthBrickwork, Store }
 
 @derive(Copy, Eq)
 pub enum CellKind { Floor, Wall, Opening(OpeningKind), Fixture(FixtureKind), Chair }
@@ -533,10 +533,8 @@ priv fn add_hearths(
 ) {
     let backs: Vec<Fixture> = []
     let fronts: Vec<Fixture> = []
-    let kitchens: Vec<Fixture> = []
     add_rect_group(mut backs, cells, cols, rows, cell_m, FixtureKind.HearthBrickwork, WALL_H, 0.0, 0.0, seed ^ 0x1101, mat)
     add_rect_group(mut fronts, cells, cols, rows, cell_m, FixtureKind.OpenHearth, 2.8, 0.0, 0.0, seed ^ 0x1102, mat)
-    add_rect_group(mut kitchens, cells, cols, rows, cell_m, FixtureKind.KitchenHearth, 1.15, 0.10, 0.08, seed ^ 0x1103, mat)
 
     for h in fronts {
         if backs.is_empty() {
@@ -571,30 +569,6 @@ priv fn add_hearths(
                 height: 2.8,
                 yaw: std.f32.atan2(d.x, d.z),
                 seed: h.seed,
-                material: mat,
-            })
-        }
-    }
-
-    for k in kitchens {
-        if backs.is_empty() {
-            fixtures.push(k)
-        } else {
-            let back = backs[0]
-            let d = direction(back, k)
-            let wall = hearth_wall(back, cols.to_f32() * cell_m, rows.to_f32() * cell_m)
-            let hx = if d.x != 0.0 { 0.5f32 } else { k.half_x }
-            let hz = if d.z != 0.0 { 0.5f32 } else { k.half_z }
-            let away = WALL_T * 0.5 + 0.5
-            fixtures.push(Fixture {
-                kind: k.kind,
-                cx: wall.x + d.x * away,
-                cz: wall.z + d.z * away,
-                half_x: hx,
-                half_z: hz,
-                height: k.height,
-                yaw: 0.0,
-                seed: k.seed,
                 material: mat,
             })
         }

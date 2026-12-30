@@ -208,7 +208,7 @@ try {
     }
   }
   if (!process.argv[2] || process.argv[2] === "inn") {
-    shots.push({ asset: "kitchen", light: "dusk", seed: 1 });
+    shots.push({ asset: "south-wall", light: "dusk", seed: 1 });
     shots.push({ asset: "bar", light: "dusk", seed: 1 });
   }
   if (!process.argv[2] || process.argv[2] === "inn") {
@@ -236,7 +236,7 @@ try {
     const shot = await send("Page.captureScreenshot", { format: "png", fromSurface: true });
     const extreme = seed === extremeFor(asset) ? " (extreme)" : "";
     const names = new Map([
-      ["kitchen", "character behind the kitchen wall"],
+      ["south-wall", "character beside the low south wall"],
       ["bar", "character behind the bar"],
       ["stress", "stress scene / normal camera"],
       ["stress-under", "stress scene / under the trees"],
