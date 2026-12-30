@@ -23,39 +23,51 @@ fn cut(inn: rules.place_gen.GeneratedPlace, character: rules.place.Spot, p: rule
     rules.sight_cut.amount(p.x, p.y, p.z, character.x, rules.camera.CHEST, character.z, e.x, e.y, e.z, enabled) > 0.5
 }
 
-// The kitchen wall is the wall south of the open hearth.
-fn kitchen_wall(inn: rules.place_gen.GeneratedPlace, x: f32) -> rules.place_gen.WallSeg {
-    let bar = rules.place.bar(inn)
+// The north wall is tall. The camera stands behind it after two quarter turns.
+fn north_wall(inn: rules.place_gen.GeneratedPlace, x: f32) -> rules.place_gen.WallSeg {
     for w in inn.walls {
-        if w.horizontal && !w.low && w.z1 < bar.z0 && w.x0 <= x && w.x1 >= x {
+        if w.horizontal && !w.low && w.z1 >= inn.depth - 0.01 && w.x0 <= x && w.x1 >= x {
             return w
         }
     }
     inn.walls[0]
 }
 
+fn turned() -> rules.camera_control.Pose { rules.camera_control.fixed(2, rules.camera_control.MIDDLE) }
+
 // Where the line to the camera crosses a horizontal plane at z.
 fn to_wall(inn: rules.place_gen.GeneratedPlace, character: rules.place.Spot, z: f32) -> rules.shapes.Point {
-    let c = rules.camera.new(inn)
-    along(inn, character, (character.z - z) / c.fwd.z, 1.3333334)
+    let aspect: f32 = 1.3333334
+    let focus = rules.camera.follow(inn.width, inn.depth, character, character, aspect, 0.0, true, turned())
+    let c = rules.camera.play(inn.width, inn.depth, focus, aspect, turned())
+    let d = (character.z - z) / c.fwd.z
+    rules.shapes.point(character.x - c.fwd.x * d, rules.camera.CHEST - c.fwd.y * d, character.z - c.fwd.z * d)
+}
+
+fn turned_cut(inn: rules.place_gen.GeneratedPlace, character: rules.place.Spot, p: rules.shapes.Point, enabled: bool) -> bool {
+    let aspect: f32 = 1.3333334
+    let focus = rules.camera.follow(inn.width, inn.depth, character, character, aspect, 0.0, true, turned())
+    let c = rules.camera.play(inn.width, inn.depth, focus, aspect, turned())
+    let e = rules.camera.sight_point(c, character)
+    rules.sight_cut.amount(p.x, p.y, p.z, character.x, rules.camera.CHEST, character.z, e.x, e.y, e.z, enabled) > 0.5
 }
 
 test "a wall between the character and the camera is cut, and the wall 3 m to the side stays" {
     let inn = rules.place.default_inn()
-    let character = at(9.8, 9.0)
+    let character = at(14.0, 6.2)
     assert !rules.collision.blocked(inn, character.x, character.z)
-    let wall = kitchen_wall(inn, 10.5)
-    let p = to_wall(inn, character, wall.z1)
+    let wall = north_wall(inn, 13.0)
+    let p = to_wall(inn, character, wall.z0)
     assert p.x >= wall.x0 && p.x <= wall.x1 && p.y < wall.height
-    assert cut(inn, character, p, true)
-    let side = rules.shapes.point(p.x + 3.0, p.y, p.z)
-    assert side.x <= wall.x1
-    assert !cut(inn, character, side, true)
+    assert turned_cut(inn, character, p, true)
+    let side = rules.shapes.point(p.x - 3.0, p.y, p.z)
+    assert side.x >= wall.x0
+    assert !turned_cut(inn, character, side, true)
 }
 
-test "in the open middle of the common space no wall or fixture is cut" {
+test "in the open south-east of the common space no wall or fixture is cut" {
     let inn = rules.place.default_inn()
-    let character = at(7.0, 12.5)
+    let character = at(14.0, 1.0)
     assert !rules.collision.blocked(inn, character.x, character.z)
     let offset = rules.camera.eye_offset()
     let cuts: u64 = 0
@@ -179,14 +191,14 @@ test "in a doorway the follow camera stops at the edge of the space" {
             }
         }
     }
-    assert doors >= 2
+    assert doors == 1
 }
 
 test "the camera eases after a move and R puts the character in the centre" {
     let inn = rules.place.default_inn()
     for aspect in [1.3333334f32, 0.4620853f32] {
-        let start = at(6.0, 10.0)
-        let moved = at(7.5, 10.0)
+        let start = at(6.0, 3.375)
+        let moved = at(7.5, 3.375)
         let focus = rules.camera.follow(inn.width, inn.depth, start, start, aspect, 0.0, true, middle())
         focus = rules.camera.follow(inn.width, inn.depth, focus, moved, aspect, 1.0 / 60.0, false, middle())
         // One frame eases only part of the way.
@@ -206,10 +218,10 @@ test "the camera eases after a move and R puts the character in the centre" {
 test "with a moved camera a tap on a floor cell walks to that cell" {
     let inn = rules.place.default_inn()
     for aspect in [1.3333334f32, 0.4620853f32] {
-        let start = at(7.0, 11.0)
-        let focus = rules.camera.follow(inn.width, inn.depth, at(4.0, 9.0), start, aspect, 0.0, true, middle())
+        let start = at(7.0, 3.375)
+        let focus = rules.camera.follow(inn.width, inn.depth, at(4.0, 3.375), start, aspect, 0.0, true, middle())
         let c = camera(inn, focus, aspect)
-        let goal = at(8.125, 11.875)
+        let goal = at(8.125, 3.375)
         assert !rules.collision.blocked(inn, goal.x, goal.z)
         let m = rules.camera.view_proj(c, aspect)
         let x = m[0] * goal.x + m[8] * goal.z + m[12]
@@ -238,17 +250,39 @@ test "with a moved camera a tap on a floor cell walks to that cell" {
     }
 }
 
-test "with the cut turned off the character stays hidden behind the kitchen wall and the shelf" {
+test "with the cut turned off the character stays hidden behind the north wall and the shelf" {
     let inn = rules.place.default_inn()
-    let behind = at(9.8, 9.0)
-    let wall = kitchen_wall(inn, 10.5)
-    let p = to_wall(inn, behind, wall.z1)
-    assert cut(inn, behind, p, true)
-    assert !cut(inn, behind, p, false)
+    let behind = at(14.0, 6.2)
+    let wall = north_wall(inn, 13.0)
+    let p = to_wall(inn, behind, wall.z0)
+    assert turned_cut(inn, behind, p, true)
+    assert !turned_cut(inn, behind, p, false)
 
     let b = rules.place.bar(inn)
     let bar = at(4.0, b.z1 + 0.4)
     let shelf = along(inn, bar, 2.2, 1.3333334)
     assert cut(inn, bar, shelf, true)
     assert !cut(inn, bar, shelf, false)
+}
+
+test "the middle zoom shows a standing character about twice as large as before" {
+    let inn = rules.place.default_inn()
+    let p = rules.place.player_start(inn)
+    // The middle view of the former 15 × 15 m inn, in half-heights: 4:3, phone and 16:9.
+    let aspects = [1.3333334f32, 0.4620853f32, 1.7777778f32]
+    let before = [3.0f32, 4.517f32, 2.671f32]
+    for i in 0..aspects.len() {
+        let aspect = aspects[i]
+        for q in 0..4 {
+            let pose = rules.camera_control.fixed(q.to_u32(), rules.camera_control.MIDDLE)
+            let focus = rules.camera.follow(inn.width, inn.depth, p, p, aspect, 0.0, true, pose)
+            let c = rules.camera.play(inn.width, inn.depth, focus, aspect, pose)
+            let m = rules.camera.view_proj(c, aspect)
+            let foot = m[1] * p.x + m[9] * p.z + m[13]
+            let head = m[1] * p.x + m[5] * 1.75 + m[9] * p.z + m[13]
+            let former = c.up.y * 1.75 / before[i]
+            let ratio = (head - foot) / former
+            assert ratio > 1.7 && ratio < 2.3
+        }
+    }
 }

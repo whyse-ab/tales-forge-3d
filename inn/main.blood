@@ -32,7 +32,7 @@ pub struct Game {
     seed: u32
     neutral: bool
     // Review view: 0 = the inn, 1 = fire, 2 = stone, 3 = wood, 4 = Brenna,
-    // 5 = the character behind the kitchen wall, 6 = the character behind the bar.
+    // 5 = the character beside the low south wall, 6 = the character behind the bar.
     // 7 to 10 = the play view at the middle zoom, from each of the four angles.
     // 11 = the stress scene from the normal camera, 12 = under the trees.
     view: u32
@@ -609,16 +609,14 @@ pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
     g.neutral = neutral != 0
     g.time = 1.0
     if view == 5 {
-        // Just north of the wall between the common space and the kitchen, on its west part.
-        let hearth = inn.generated_space.hearth(g.place)
-        let back = rules.place_gen.fixture_point(hearth, 0.0, -hearth.half_z)
-        g.player.spot = rules.place.Spot { x: back.x - hearth.half_x - 2.6, z: back.z + 0.95 }
+        // Just north of the low south wall, on its east part.
+        g.player.spot = rules.place.Spot { x: g.place.width * 13.1 / 15.0, z: 0.85 }
         g.player.yaw = 3.1416
         centre_camera(mut g)
     } else if view >= 7 && view <= 10 {
         g.camera.quarter = view - 7
         // Show the middle of the common space.
-        g.player.spot = rules.place.Spot { x: g.place.width * 7.0 / 15.0, z: g.place.depth * 12.5 / 15.0 }
+        g.player.spot = rules.place.Spot { x: g.place.width * 8.0 / 15.0, z: g.place.depth * 0.5 }
         g.player.yaw = 3.1416
         centre_camera(mut g)
     } else if view == 6 {

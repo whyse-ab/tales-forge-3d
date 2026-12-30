@@ -268,7 +268,7 @@ pub fn play_height(width: f32, depth: f32, aspect: f32) -> f32 {
     std.f32.max(h, 0.1)
 }
 
-// The close view shows the player and Brenna across the bar.
+// The close view centres on the player and is closer than the middle view.
 fn close_height(width: f32, depth: f32, aspect: f32) -> f32 {
     let h = if aspect < 1.0 { 1.58 / aspect } else { 1.6f32 }
     std.f32.min(h, play_height(width, depth, aspect) * 0.8)

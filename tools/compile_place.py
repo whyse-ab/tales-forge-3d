@@ -32,7 +32,6 @@ ITEM_MAP = {
     "chair": "rules.place_gen.CellKind.Chair",
     "open hearth": fixture("OpenHearth"),
     "hearth brickwork": fixture("HearthBrickwork"),
-    "kitchen hearth": fixture("KitchenHearth"),
     "store": fixture("Store"),
 }
 

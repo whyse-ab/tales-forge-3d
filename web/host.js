@@ -12,7 +12,7 @@ const assets = new Map([
   ["stone", reviewView(2)],
   ["wood", reviewView(3)],
   ["brenna", reviewView(4)],
-  ["kitchen", reviewView(5)],
+  ["south-wall", reviewView(5)],
   ["bar", reviewView(6)],
   ...[0, 1, 2, 3].map((quarter) => ["camera-" + quarter * 90, reviewView(7 + quarter)]),
   ["stress", reviewView(11)],

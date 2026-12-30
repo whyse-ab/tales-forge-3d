@@ -69,7 +69,7 @@ test "collision shapes follow the drawn shapes including seeded offsets" {
     let g1 = rules.place_gen.generate(rules.valley_inn_data.description(), 1, true)
     let g2 = rules.place_gen.generate(rules.valley_inn_data.description(), 9, true)
 
-    assert g1.colliders.len() == g1.walls.len() + g1.fixtures.len() + g1.chairs.len() + 2
+    assert g1.colliders.len() == g1.walls.len() + g1.fixtures.len() + g1.chairs.len() + 1
     let chair_offset = g1.walls.len() + g1.fixtures.len()
     for i in 0..g1.chairs.len() {
         assert same_box(g1.colliders[chair_offset + i], rules.place_gen.chair_box(g1.chairs[i]))
@@ -198,7 +198,7 @@ test "every chair faces the table it belongs to" {
     }
 }
 
-test "valley inn has all doors, stairs and low near walls" {
+test "valley inn is one common space with a low south wall" {
     let g = rules.place_gen.generate(rules.valley_inn_data.description(), 1, true)
     let main_doors: u64 = 0
     let back_doors: u64 = 0
@@ -215,10 +215,33 @@ test "valley inn has all doors, stairs and low near walls" {
         }
     }
     assert main_doors == 1
-    assert back_doors == 1
-    assert inner_doors == 3
+    assert back_doors == 0
+    assert inner_doors == 0
     assert stairs_up == 1
-    assert stairs_down == 1
+    assert stairs_down == 0
+
+    let d = rules.valley_inn_data.description()
+    assert d.rows == 10
+    assert near(g.depth, 10.0 * d.cell_m)
+    let tables: u64 = 0
+    for f in g.fixtures {
+        assert f.kind is .Bar | .Barrel | .Table | .OpenHearth | .HearthBrickwork
+        if f.kind == .Table { tables += 1 }
+    }
+    assert tables == 4
+
+    // The south wall runs from the west side to the east side at the low wall height.
+    let south: u64 = 0
+    let covered: f32 = 0.0
+    for w in g.walls {
+        if w.horizontal && w.z0 < 0.01 {
+            south += 1
+            covered += w.x1 - w.x0
+            assert w.low && near(w.height, rules.place_gen.WALL_H_LOW)
+        }
+    }
+    assert south == 1
+    assert near(covered, g.width)
 }
 
 priv fn legend_place(wall: u8, door: u8, table: u8, grid: Vec<str>) -> rules.place_gen.GeneratedPlace {
