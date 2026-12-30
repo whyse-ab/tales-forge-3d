@@ -7,21 +7,17 @@ const reviewView = (view) => (exports, game, seed, light) =>
   exports.inn_review(game, seed, light === "neutral" ? 1 : 0, view);
 const assets = new Map([
   ["inn", reviewView(0)],
-  ["inn-generated", reviewView(5)],
   ["fire", reviewView(1)],
   ["stone", reviewView(2)],
   ["wood", reviewView(3)],
   ["brenna", reviewView(4)],
 ]);
 const assetName = params.get("asset");
-const layout = params.get("layout");
-const assetKey = assetName === "inn" && layout === "generated" ? "inn-generated" : assetName;
-const rawSeedText = params.get("seed") ?? "";
-const seedText = rawSeedText === "" && assetKey === "inn-generated" ? "1" : rawSeedText;
+const seedText = params.get("seed") ?? "";
 const seed = Number(seedText);
 const light = params.get("light") ?? "dusk";
 const knownLight = light === "dusk" || light === "neutral";
-const review = knownLight && /^\d+$/.test(seedText) && seed <= 4294967295 ? assets.get(assetKey) : null;
+const review = knownLight && /^\d+$/.test(seedText) && seed <= 4294967295 ? assets.get(assetName) : null;
 
 if (review) {
   for (const id of ["scroll", "chat", "access", "hint", "fps"]) {

@@ -22,21 +22,48 @@ fn cross(a: inn.mesh.V3, b: inn.mesh.V3) -> inn.mesh.V3 {
 
 fn dot(a: inn.mesh.V3, b: inn.mesh.V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
 
-pub fn new() -> Cam {
-    let target = inn.mesh.v3(rules.place.WIDTH / 2.0, 0.6, rules.place.DEPTH / 2.0)
-    looking(target, inn.mesh.v3(target.x + 7.0, 11.0, target.z - 9.0), 4.6, 6.8)
+pub fn new(place: rules.place_gen.GeneratedPlace) -> Cam {
+    let center = inn.mesh.v3(place.width / 2.0, 0.6, place.depth / 2.0)
+    // The same angle as the hand-built inn, framed to show the whole place.
+    let probe = looking(center, inn.mesh.v3(center.x + 14.0, 21.4, center.z - 18.0), 1.0, 1.0)
+    let half_w: f32 = 0.0
+    let low: f32 = 0.0
+    let high: f32 = 0.0
+    for i in 0..8 {
+        let x = if i % 2 == 0 { 0.0f32 } else { place.width }
+        let z = if (i / 2) % 2 == 0 { 0.0f32 } else { place.depth }
+        let tall = x == 0.0 || z == place.depth
+        let y = if i >= 4 && tall { rules.place_gen.WALL_H } else { rules.place_gen.WALL_H_LOW }
+        let v = inn.mesh.v3(x - center.x, y - center.y, z - center.z)
+        let px = std.f32.abs(dot(v, probe.right))
+        let py = dot(v, probe.up)
+        if px > half_w { half_w = px }
+        if py < low { low = py }
+        if py > high { high = py }
+    }
+    let mid = (low + high) / 2.0
+    let target = inn.mesh.v3(center.x + probe.up.x * mid, center.y + probe.up.y * mid, center.z + probe.up.z * mid)
+    let landscape = half_w / 1.3333334
+    let vertical = (high - low) / 2.0
+    let h = (if landscape > vertical { landscape } else { vertical }) + 0.15
+    looking(target, inn.mesh.v3(target.x + 14.0, target.y + 20.8, target.z - 18.0), h, half_w + 0.3)
 }
 
-pub fn fire() -> Cam {
-    let h = inn.space.hearth()
-    let target = inn.mesh.v3(h.x + 1.2, h.y + 1.05, h.z)
-    looking(target, inn.mesh.v3(target.x + 12.0, target.y + 4.0, target.z - 1.0), 1.85, 1.85)
+// A review shot in front of the hearth opening, in the hearth's own frame.
+// The camera stands close to the hearth, in front of the wall on the other side of the space.
+fn hearth_shot(h: rules.place_gen.Fixture, height: f32, forward: f32, side: f32, rise: f32, size: f32) -> Cam {
+    let t = rules.place_gen.fixture_point(h, 0.0, 1.2 - h.half_z)
+    let e = rules.place_gen.fixture_point(h, side, 1.2 - h.half_z + forward)
+    let target = inn.mesh.v3(t.x, height, t.z)
+    looking(target, inn.mesh.v3(e.x, height + rise, e.z), size, size)
 }
 
-pub fn stone() -> Cam {
-    let h = inn.space.hearth()
-    let target = inn.mesh.v3(h.x + 1.2, h.y + 1.35, h.z)
-    looking(target, inn.mesh.v3(target.x + 8.0, target.y + 3.0, target.z - 3.0), 1.75, 1.75)
+pub fn fire(h: rules.place_gen.Fixture) -> Cam {
+    hearth_shot(h, 1.4, 4.2, 0.35, 2.4, 2.05)
+}
+
+pub fn stone(h: rules.place_gen.Fixture) -> Cam {
+    hearth_shot(h, 1.4, 4.0, 1.5, 2.2, 2.05)
 }
 
 pub fn wood() -> Cam {
@@ -44,13 +71,7 @@ pub fn wood() -> Cam {
     looking(target, inn.mesh.v3(target.x + 0.6, target.y + 4.0, target.z - 8.0), 1.4, 1.85)
 }
 
-pub fn generated() -> Cam {
-    let target = inn.mesh.v3(10.0, 0.6, 10.0)
-    looking(target, inn.mesh.v3(target.x + 13.0, 20.0, target.z - 16.0), 10.6, 13.6)
-}
-
-pub fn brenna() -> Cam {
-    let b = rules.place.brenna()
+pub fn brenna(b: rules.place.Spot) -> Cam {
     let target = inn.mesh.v3(b.x, 1.32, b.z)
     looking(target, inn.mesh.v3(target.x + 1.2, target.y + 0.8, target.z - 4.0), 0.43, 0.43)
 }

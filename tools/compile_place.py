@@ -123,7 +123,7 @@ def main() -> None:
         "    rules.place_gen.PlaceDesc {",
         f'        cols: {col_count}u64,',
         f'        rows: {row_count}u64,',
-        f'        cell_m: {cell_m:.1f}f32,',
+        f'        cell_m: {cell_m}f32,',
         f'        default_seed: {seed}u32,',
         "        materials: rules.place_gen.Materials {",
         f'            floor: {mat(mats["floor"])},',

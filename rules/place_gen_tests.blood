@@ -69,7 +69,11 @@ test "collision shapes follow the drawn shapes including seeded offsets" {
     let g1 = rules.place_gen.generate(rules.valley_inn_data.description(), 1, true)
     let g2 = rules.place_gen.generate(rules.valley_inn_data.description(), 9, true)
 
-    assert g1.colliders.len() == g1.walls.len() + g1.fixtures.len()
+    assert g1.colliders.len() == g1.walls.len() + g1.fixtures.len() + g1.chairs.len() + 2
+    let chair_offset = g1.walls.len() + g1.fixtures.len()
+    for i in 0..g1.chairs.len() {
+        assert same_box(g1.colliders[chair_offset + i], rules.place_gen.chair_box(g1.chairs[i]))
+    }
     let offset = g1.walls.len()
     for i in 0..g1.fixtures.len() {
         assert same_box(g1.colliders[offset + i], rules.place_gen.fixture_box(g1.fixtures[i]))
@@ -89,17 +93,18 @@ test "collision shapes follow the drawn shapes including seeded offsets" {
 
 test "fixture pushed toward an opening or wall stays clear of the opening and inside walls" {
     let g = rules.place_gen.generate(rules.valley_inn_data.description(), 2, true)
-    // Main door D is at x=9.5, z=19.82. Try pushing a table straight into the door and beyond the north wall.
-    let (fx, fz) = rules.place_gen.keep_clear(9.5, 20.5, 0.6, 0.5, g.width, g.depth, g.walls, g.openings)
+    let door = g.openings[0]
+    // Try pushing a table straight into the main door and beyond the north wall.
+    let (fx, fz) = rules.place_gen.keep_clear(door.x, g.depth + 0.5, 0.6, 0.5, g.width, g.depth, g.walls, g.openings)
     // Must stay inside the outer north wall.
     assert fz + 0.5 <= g.depth - rules.place_gen.WALL_T
-    // Must stay clear of the main door opening at (9.5, 19.82).
-    let clear_of_door = std.f32.abs(fx - 9.5) >= 0.5 + 0.72 + 0.6 - 0.05
-        || std.f32.abs(fz - 19.82) >= 0.5 + 0.72 + 0.5 - 0.05
+    // Must stay clear of the main door opening.
+    let clear_of_door = std.f32.abs(fx - door.x) >= door.width * 0.5 + 0.72 + 0.6 - 0.05
+        || std.f32.abs(fz - door.z) >= door.width * 0.5 + 0.72 + 0.5 - 0.05
     assert clear_of_door
 
     // Also try pushing a barrel through the outer west wall.
-    let (bx, bz) = rules.place_gen.keep_clear(-0.5, 15.0, 0.4, 0.4, g.width, g.depth, g.walls, g.openings)
+    let (bx, bz) = rules.place_gen.keep_clear(-0.5, g.depth * 0.75, 0.4, 0.4, g.width, g.depth, g.walls, g.openings)
     assert bx - 0.4 >= rules.place_gen.WALL_T
     assert bz > 0.0 && bz < g.depth
 }
@@ -160,16 +165,16 @@ test "fixtures disabled leaves bar, table and barrel spots open to walk" {
     let checked_barrel = false
     for f in with_fix.fixtures {
         if f.kind == .Bar {
-            assert rules.place_gen.blocked_in(with_fix, f.cx, f.cz)
-            assert !rules.place_gen.blocked_in(no_fix, f.cx, f.cz)
+            assert rules.collision.blocked(with_fix, f.cx, f.cz)
+            assert !rules.collision.blocked(no_fix, f.cx, f.cz)
             checked_bar = true
         } else if f.kind == .Table {
-            assert rules.place_gen.blocked_in(with_fix, f.cx, f.cz)
-            assert !rules.place_gen.blocked_in(no_fix, f.cx, f.cz)
+            assert rules.collision.blocked(with_fix, f.cx, f.cz)
+            assert !rules.collision.blocked(no_fix, f.cx, f.cz)
             checked_table = true
         } else if f.kind == .Barrel {
-            assert rules.place_gen.blocked_in(with_fix, f.cx, f.cz)
-            assert !rules.place_gen.blocked_in(no_fix, f.cx, f.cz)
+            assert rules.collision.blocked(with_fix, f.cx, f.cz)
+            assert !rules.collision.blocked(no_fix, f.cx, f.cz)
             checked_barrel = true
         }
     }
@@ -269,4 +274,105 @@ test "the legend decides which symbols make walls, doors and tables" {
     assert b.fixtures[0].kind == .Table && a.fixtures[0].kind == b.fixtures[0].kind
     assert near(a.fixtures[0].cx, b.fixtures[0].cx) && near(a.fixtures[0].cz, b.fixtures[0].cz)
     assert near(a.fixtures[0].yaw, b.fixtures[0].yaw)
+}
+
+test "the hearth stands against a full wall and opens into the common space" {
+    let g = rules.place.default_inn()
+    let hearths: u64 = 0
+    for w in g.walls {
+        if w.low {
+            assert near(w.height, 0.35)
+        } else {
+            assert near(w.height, 3.6)
+            assert w.material == g.materials.wall
+        }
+    }
+    for f in g.fixtures {
+        assert f.kind != .HearthBrickwork
+        if f.kind == .OpenHearth {
+            hearths += 1
+            let back = rules.place_gen.fixture_point(f, 0.0, -f.half_z - 0.02)
+            let front = rules.place_gen.fixture_point(f, 0.0, f.half_z + 0.5)
+            assert rules.collision.blocked(g, back.x, back.z)
+            assert !rules.collision.blocked(g, front.x, front.z)
+            let touches_wall = false
+            for w in g.walls {
+                if back.x >= w.x0 && back.x <= w.x1 && back.z >= w.z0 && back.z <= w.z1 {
+                    touches_wall = true
+                }
+            }
+            assert touches_wall
+            assert front.z > back.z
+        }
+    }
+    assert hearths == 1
+}
+
+test "the hearth opens away from its brickwork for every direction" {
+    let down: Vec<str> = [
+        "##########",
+        "#........#",
+        "#........#",
+        "####HH####",
+        "####WW####",
+        "#........#",
+        "#........#",
+        "##########",
+    ]
+    let up: Vec<str> = [
+        "##########",
+        "#........#",
+        "#........#",
+        "####WW####",
+        "####HH####",
+        "#........#",
+        "#........#",
+        "##########",
+    ]
+    let right: Vec<str> = [
+        "##########",
+        "#........#",
+        "#...WH...#",
+        "#...WH...#",
+        "#...WH...#",
+        "#........#",
+        "#........#",
+        "##########",
+    ]
+    let left: Vec<str> = [
+        "##########",
+        "#........#",
+        "#...HW...#",
+        "#...HW...#",
+        "#...HW...#",
+        "#........#",
+        "#........#",
+        "##########",
+    ]
+    let layouts: Vec<Vec<str>> = [move down, move up, move right, move left]
+    let expected: Vec<rules.place.Spot> = [
+        rules.place.Spot { x: 0.0, z: 1.0 },
+        rules.place.Spot { x: 0.0, z: -1.0 },
+        rules.place.Spot { x: 1.0, z: 0.0 },
+        rules.place.Spot { x: -1.0, z: 0.0 },
+    ]
+    for i in 0..layouts.len() {
+        let base = rules.valley_inn_data.description()
+        let desc = rules.place_gen.PlaceDesc {
+            cols: 10u64,
+            rows: 8u64,
+            cell_m: 1.0,
+            default_seed: 1u32,
+            materials: base.materials,
+            grid: layouts[i].clone(),
+            legend: base.legend.clone(),
+        }
+        let g = rules.place_gen.generate(desc, 1, true)
+        assert g.fixtures.len() == 1
+        let h = g.fixtures[0]
+        assert std.f32.abs(std.f32.sin(h.yaw) - expected[i].x) < 0.001
+        assert std.f32.abs(std.f32.cos(h.yaw) - expected[i].z) < 0.001
+        let back = rules.place_gen.fixture_point(h, 0.0, -h.half_z - 0.02)
+        assert rules.collision.blocked(g, back.x, back.z)
+    }
 }

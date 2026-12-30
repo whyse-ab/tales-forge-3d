@@ -9,7 +9,6 @@ const VS: str = """
 uniform mat4 u_view_proj;
 uniform vec4 u_right;
 uniform vec4 u_up;
-uniform vec4 u_forward;
 uniform vec4 u_flame;
 out vec2 v_uv;
 flat out int v_layer;
@@ -27,12 +26,7 @@ void main() {
         + u_right.xyz * (c.x * width + side)
         + u_up.xyz * c.y * height;
     gl_Position = u_view_proj * vec4(p, 1.0);
-    // Keep the same screen image while placing the depth in front of the hearth wall.
-    vec3 depth_p = p;
-    if (depth_p.x < u_flame.w) {
-        depth_p -= u_forward.xyz * ((u_flame.w - depth_p.x) / max(-u_forward.x, 0.01));
-    }
-    gl_Position.z = (u_view_proj * vec4(depth_p, 1.0)).z;
+    gl_Position.z = (u_view_proj * vec4(p, 1.0)).z;
 }
 """
 
@@ -91,20 +85,14 @@ pub fn create() -> Fire needs { inn.host.Gl } {
     }
 }
 
-pub fn draw(f: Fire, c: inn.camera.Cam, vp: [f32], time: f32, seed: u32) needs { inn.host.Gl } {
-    let h = inn.space.hearth()
-    draw_at(f, c, vp, time, seed, inn.mesh.v3(h.x + 1.40, h.y + 0.20, h.z), h.x + 1.48)
-}
-
-pub fn draw_at(f: Fire, c: inn.camera.Cam, vp: [f32], time: f32, seed: u32, pos: inn.mesh.V3, depth_x: f32) needs { inn.host.Gl } {
+pub fn draw(f: Fire, c: inn.camera.Cam, vp: [f32], time: f32, seed: u32, pos: inn.mesh.V3) needs { inn.host.Gl } {
     let p = f.program
     inn.host.Gl.use_program(p)
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
-    // xyz is the base of the flame. w is the x coordinate of the plane that limits its depth.
-    inn.host.Gl.set(p, std.bytes.of_str("u_flame"), pos.x, pos.y, pos.z, depth_x)
+    // xyz is the base of the flame.
+    inn.host.Gl.set(p, std.bytes.of_str("u_flame"), pos.x, pos.y, pos.z, 0.0)
     inn.host.Gl.set(p, std.bytes.of_str("u_right"), c.right.x, c.right.y, c.right.z, 0.0)
     inn.host.Gl.set(p, std.bytes.of_str("u_up"), c.up.x, c.up.y, c.up.z, 0.0)
-    inn.host.Gl.set(p, std.bytes.of_str("u_forward"), c.fwd.x, c.fwd.y, c.fwd.z, 0.0)
     inn.host.Gl.set(p, std.bytes.of_str("u_fire"), time, 0.0, (seed % 65536).to_f32(), (seed / 65536).to_f32())
     let ember = inn.mesh.rgb(inn.mesh.EMBER)
     let amber = inn.mesh.rgb(inn.mesh.HEARTH)

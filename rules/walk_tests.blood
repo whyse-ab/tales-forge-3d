@@ -1,0 +1,315 @@
+// Walking, click-to-go walks and the talk spot in the generated Valley Inn.
+namespace rules.walk_tests
+
+fn at(x: f32, z: f32) -> rules.place.Spot { rules.place.Spot { x: x, z: z } }
+
+// The centre of a grid cell in the Valley Inn description.
+fn cell(c: u64, r: u64) -> rules.place.Spot {
+    let d = rules.valley_inn_data.description()
+    at((c.to_f32() + 0.5) * d.cell_m, (d.rows.to_f32() - r.to_f32() - 0.5) * d.cell_m)
+}
+
+fn same(a: rules.place.Spot, b: rules.place.Spot) -> bool {
+    std.f32.abs(a.x - b.x) < 0.001 && std.f32.abs(a.z - b.z) < 0.001
+}
+
+fn fixture(inn: rules.place_gen.GeneratedPlace, kind: rules.place_gen.FixtureKind) -> rules.place.Box2 {
+    for f in inn.fixtures {
+        if f.kind == kind { return rules.place_gen.fixture_box(f) }
+    }
+    rules.place.Box2 { x0: 0.0, z0: 0.0, x1: 0.0, z1: 0.0 }
+}
+
+// Moves the player in small steps in one direction.
+fn push(inn: rules.place_gen.GeneratedPlace, from: rules.place.Spot, dx: f32, dz: f32) -> rules.place.Spot {
+    let p = from
+    for _ in 0..100 {
+        p = rules.collision.walk(inn, p, dx, dz)
+    }
+    p
+}
+
+// Follows a click-to-go walk in small steps. Stops when a step would hit a wall or a fixture.
+fn follow(inn: rules.place_gen.GeneratedPlace, from: rules.place.Spot, to: rules.place.Spot) -> rules.place.Spot {
+    let s = rules.walk.steps(inn, from, to)
+    if !s.found { return from }
+    let p = from
+    for q in s.points {
+        let dx = q.x - p.x
+        let dz = q.z - p.z
+        let dist = std.f32.sqrt(dx * dx + dz * dz)
+        let n = (dist / 0.02).to_u64() + 1
+        let begin = p
+        for i in 1..=n {
+            let t = i.to_f32() / n.to_f32()
+            let next = at(begin.x + dx * t, begin.z + dz * t)
+            if rules.collision.blocked(inn, next.x, next.z) { return p }
+            p = next
+        }
+    }
+    p
+}
+
+test "the player starts inside the main door and walks over open floor" {
+    let inn = rules.place.default_inn()
+    let p = rules.place.player_start(inn)
+    assert !rules.collision.blocked(inn, p.x, p.z)
+    let door = cell(9, 0)
+    assert std.f32.abs(p.x - door.x) < 0.001 && p.z < inn.depth - rules.place_gen.WALL_T && p.z > fixture(inn, .OpenHearth).z1
+    assert same(rules.collision.walk(inn, p, 0.0, -0.3), at(p.x, p.z - 0.3))
+    assert !rules.place.near_brenna(inn, p)
+}
+
+test "a step into a wall or furniture stops the player" {
+    let inn = rules.place.default_inn()
+    let wall = at(6.0, 0.70)
+    assert same(rules.collision.walk(inn, wall, 0.0, -0.1), wall)
+    let b = rules.place.bar(inn)
+    let bar = at(b.x1 - 0.5, b.z0 - 0.35)
+    assert !rules.collision.blocked(inn, bar.x, bar.z)
+    assert same(rules.collision.walk(inn, bar, 0.0, 0.1), bar)
+}
+
+test "a step that slides along a wall moves only along the wall" {
+    let inn = rules.place.default_inn()
+    let p = rules.collision.walk(inn, at(6.0, 0.70), 0.3, -0.3)
+    assert same(p, at(6.3, 0.70))
+
+    let east = push(inn, cell(17, 14), 0.05, 0.0)
+    assert same(east, at(east.x, cell(17, 14).z))
+    assert east.x < (inn.width - rules.place_gen.WALL_T) - rules.place.RADIUS + 0.001
+    assert east.x > (inn.width - rules.place_gen.WALL_T) - rules.place.RADIUS - 0.06
+    let slide = rules.collision.walk(inn, east, 0.05, 0.3)
+    assert same(slide, at(east.x, east.z + 0.3))
+}
+
+test "every wall and fixture stops the player" {
+    let inn = rules.place.default_inn()
+    for f in inn.fixtures {
+        let b = rules.place_gen.fixture_box(f)
+        assert rules.collision.blocked(inn, f.cx, f.cz)
+        let tap = rules.walk.steps(inn, rules.place.player_start(inn), at((b.x0 + b.x1) * 0.5, (b.z0 + b.z1) * 0.5))
+        assert !tap.found && tap.points.is_empty()
+    }
+    for ch in inn.chairs {
+        assert rules.collision.blocked(inn, ch.cx, ch.cz)
+    }
+    for w in inn.walls {
+        assert rules.collision.blocked(inn, (w.x0 + w.x1) * 0.5, (w.z0 + w.z1) * 0.5)
+    }
+}
+
+test "the player stops at tables and barrels that the seed moved" {
+    for seed in [1u32, 2u32, 9u32] {
+        let inn = rules.place.create(seed)
+        let checked: u64 = 0
+        for f in inn.fixtures {
+            let b = rules.place_gen.fixture_box(f)
+            // The kitchen table stands alone, away from the chairs.
+            if f.kind == .Table && f.cz < fixture(inn, .OpenHearth).z0 {
+                let end = push(inn, at(f.cx, b.z1 + 0.5), 0.0, -0.02)
+                assert end.z >= b.z1 + rules.place.RADIUS - 0.001
+                assert end.z < b.z1 + rules.place.RADIUS + 0.03
+                checked += 1
+            }
+            // The lowest barrel stands south of the bar.
+            if f.kind == .Barrel && f.cz < cell(1, 4).z + 0.3 {
+                let end = push(inn, at(b.x1 + 0.4, f.cz), -0.02, 0.0)
+                assert end.x >= b.x1 + rules.place.RADIUS - 0.001
+                assert end.x < b.x1 + rules.place.RADIUS + 0.03
+                checked += 1
+            }
+        }
+        assert checked == 2
+    }
+}
+
+test "the player cannot leave through a door to the outside or pass through the hearth" {
+    let inn = rules.place.default_inn()
+    let door = cell(9, 0)
+    let main = push(inn, rules.place.player_start(inn), 0.0, 0.05)
+    let north = inn.depth - rules.place_gen.WALL_T
+    assert main.z <= north + 0.001 - rules.place.RADIUS
+    assert main.z > north - rules.place.RADIUS - 0.06
+    let back = push(inn, cell(9, 18), 0.0, -0.05)
+    assert back.z >= rules.place_gen.WALL_T + rules.place.RADIUS - 0.001
+    assert back.z < 1.0
+
+    let start = rules.place.player_start(inn)
+    let h = fixture(inn, .OpenHearth)
+    for to in [cell(9, 0), cell(9, 19), at(door.x, inn.depth + 0.5), at(door.x, -0.5), cell(2, 9), cell(9, 9), cell(8, 8)] {
+        let s = rules.walk.steps(inn, start, to)
+        assert !s.found && s.points.is_empty()
+    }
+    let hx = (h.x0 + h.x1) * 0.5
+    let hearth = push(inn, at(hx, h.z1 + 0.8), 0.0, -0.05)
+    assert hearth.z >= h.z1 + rules.place.RADIUS - 0.001
+    assert hearth.z < h.z1 + rules.place.RADIUS + 0.06
+}
+
+test "the player walks through each inner door between the common space, the kitchen and the store" {
+    let inn = rules.place.default_inn()
+    let count: u64 = 0
+    for op in inn.openings {
+        if op.kind == .InnerDoor {
+            count += 1
+            let dx: f32 = if op.side == .West { 1.0 } else { 0.0 }
+            let dz: f32 = if op.side == .West { 0.0 } else { 1.0 }
+            let a = at(op.x + dx * 0.8, op.z + dz * 0.8)
+            let b = at(op.x - dx * 0.8, op.z - dz * 0.8)
+            assert !rules.collision.blocked(inn, a.x, a.z)
+            assert !rules.collision.blocked(inn, b.x, b.z)
+            let p = a
+            for _ in 0..80 {
+                p = rules.collision.walk(inn, p, -dx * 0.02, -dz * 0.02)
+                assert !rules.collision.blocked(inn, p.x, p.z)
+            }
+            assert std.f32.abs(p.x - b.x) < 0.01 && std.f32.abs(p.z - b.z) < 0.01
+            assert same(follow(inn, a, b), b)
+            assert same(follow(inn, b, a), a)
+        }
+    }
+    assert count == 3
+    let start = rules.place.player_start(inn)
+    assert same(follow(inn, start, cell(15, 14)), cell(15, 14))
+    for op in inn.openings {
+        if op.kind == .InnerDoor && op.side == .West {
+            let inside = at(op.x - 0.8, op.z)
+            assert same(follow(inn, start, inside), inside)
+        }
+    }
+}
+
+test "a tap on open floor gives a walk that reaches it around furniture" {
+    let inn = rules.place.default_inn()
+    let h = fixture(inn, .OpenHearth)
+    let hx = (h.x0 + h.x1) * 0.5
+    let from = at(hx, h.z1 + 0.8)
+    let k = fixture(inn, .KitchenHearth)
+    let to = at(hx, k.z0 - 0.8)
+    let s = rules.walk.steps(inn, from, to)
+    assert s.found
+    assert !s.points.is_empty()
+    let around = false
+    for q in s.points {
+        assert !rules.collision.blocked(inn, q.x, q.z)
+        if q.x < h.x0 || q.x > h.x1 { around = true }
+    }
+    assert around
+    assert same(follow(inn, from, to), to)
+}
+
+test "a tap on the spot where the player already stands gives an empty walk" {
+    let inn = rules.place.default_inn()
+    let from = rules.place.player_start(inn)
+    let s = rules.walk.steps(inn, from, at(from.x + 0.05, from.z + 0.05))
+    assert s.found && s.points.is_empty()
+}
+
+test "a chair stops walking, and a tap behind the chair goes around it" {
+    for seed in [1u32, 2u32, 9u32] {
+        let inn = rules.place.create(seed)
+        // The chair east of the south-east table in the common space.
+        let ch = inn.chairs[5]
+        let b = rules.place_gen.chair_box(ch)
+        let from = at(b.x1 + 0.8, ch.cz)
+        assert !rules.collision.blocked(inn, from.x, from.z)
+        let end = push(inn, from, -0.02, 0.0)
+        assert end.x >= b.x1 + rules.place.RADIUS - 0.001
+        assert end.x < b.x1 + rules.place.RADIUS + 0.03
+
+        let on_chair = rules.walk.steps(inn, from, at(ch.cx, ch.cz))
+        assert !on_chair.found && on_chair.points.is_empty()
+
+        // Walk from behind this chair to the north side, where a straight line crosses the chair.
+        let below = at(ch.cx, b.z0 - 0.5)
+        let above = at(ch.cx, b.z1 + 0.5)
+        assert !rules.collision.blocked(inn, below.x, below.z)
+        assert !rules.collision.blocked(inn, above.x, above.z)
+        let s = rules.walk.steps(inn, below, above)
+        assert s.found
+        let around = false
+        for q in s.points {
+            assert !rules.collision.blocked(inn, q.x, q.z)
+            if q.x < b.x0 || q.x > b.x1 { around = true }
+        }
+        assert around
+        assert same(follow(inn, below, above), above)
+    }
+}
+
+test "walking up to the customer side of the bar starts Brenna's talk" {
+    let inn = rules.place.default_inn()
+    let b = rules.place.bar(inn)
+    let br = rules.place.brenna(inn)
+    assert br.z > b.z1 && br.z < inn.depth - rules.place_gen.WALL_T
+    assert br.x > b.x0 && br.x < b.x1
+    assert !rules.collision.blocked(inn, br.x, br.z)
+    assert !rules.place.near_brenna(inn, br)
+
+    let bx = b.x1 - 0.5
+    let talk = at(bx, b.z0 - 0.6)
+    let start = rules.place.player_start(inn)
+    let arrived = follow(inn, start, talk)
+    assert same(arrived, talk)
+    assert rules.place.near_brenna(inn, arrived)
+
+    let t = rules.talk.step(rules.talk.new(false), rules.place.near_brenna(inn, start), 0.0, 2.0)
+    assert t.phase is .Idle
+    t = rules.talk.step(t, rules.place.near_brenna(inn, arrived), 0.0, 2.0)
+    assert t.phase is .Waiting
+    assert rules.talk.frozen(t)
+
+    assert !rules.place.near_brenna(inn, at(b.x1 + 0.5, b.z0 - 0.6))
+    assert !rules.place.near_brenna(inn, at(bx, b.z0 - 1.7))
+    let away = rules.talk.step(t, rules.place.near_brenna(inn, start), 0.1, 2.0)
+    assert away.phase is .Idle
+}
+
+test "the guest sits on a generated chair and faces its table" {
+    let inn = rules.place.default_inn()
+    let g = rules.place.guest(inn)
+    let ch = inn.chairs[0]
+    assert same(g, at(ch.cx, ch.cz))
+    assert std.f32.abs(rules.place.guest_yaw(inn) - ch.yaw) < 0.0001
+}
+
+test "the player reaches the talk spot in front of the bar at different cell sizes" {
+    for size in [0.75f32, 1.0f32, 1.5f32] {
+        let d = rules.valley_inn_data.description()
+        d.cell_m = size
+        let inn = rules.place_gen.generate(d, 1, true)
+        let b = rules.place.bar(inn)
+        assert std.f32.abs((b.z1 - b.z0) - 0.90) < 0.001
+        let talk = at(b.x1 - 0.5, b.z0 - 0.6)
+        let arrived = follow(inn, rules.place.player_start(inn), talk)
+        assert same(arrived, talk)
+        assert rules.place.near_brenna(inn, arrived)
+
+        for op in inn.openings {
+            if op.kind is .MainDoor | .BackDoor | .InnerDoor {
+                assert std.f32.abs(op.width - std.f32.max(size, 1.0f32)) < 0.001
+            }
+        }
+        for f in inn.fixtures {
+            if f.kind == .Table {
+                let t = rules.place_gen.fixture_box(f)
+                if t.x1 > b.x0 && t.x0 < b.x1 {
+                    assert t.z1 <= b.z0 - 0.85 + 0.001
+                }
+            }
+        }
+        // The chairs alternate by row: two chairs to the east, then two chairs to the south.
+        assert inn.chairs.len() == 8
+        for i in 0..inn.chairs.len() {
+            let ch = inn.chairs[i]
+            if i % 4 < 2 {
+                assert ch.cx > ch.table_x
+                assert std.f32.abs(ch.cz - ch.table_z) < 0.01
+            } else {
+                assert ch.cz < ch.table_z
+                assert std.f32.abs(ch.cx - ch.table_x) < 0.01
+            }
+        }
+    }
+}

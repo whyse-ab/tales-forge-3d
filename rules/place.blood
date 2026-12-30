@@ -1,9 +1,7 @@
-// The common space of the Valley Inn: its size, its solid furniture and where characters stand.
+// The Valley Inn: its generated size and where characters stand.
 // x runs west to east, z runs south (the near side, open to the camera) to north (the back wall).
 namespace rules.place
 
-pub const WIDTH: f32 = 12.0
-pub const DEPTH: f32 = 9.0
 pub const RADIUS: f32 = 0.32
 
 @derive(Copy)
@@ -12,31 +10,68 @@ pub struct Box2 { x0: f32, z0: f32, x1: f32, z1: f32 }
 @derive(Copy)
 pub struct Spot { x: f32, z: f32 }
 
-// Solid furniture. The player cannot walk through these.
-pub fn solids() -> Vec<Box2> {
-    [
-        Box2 { x0: 3.6, z0: 6.6, x1: 8.6, z1: 7.5 },   // bar counter
-        Box2 { x0: 3.6, z0: 7.5, x1: 4.3, z1: 8.9 },   // bar return, west end
-        Box2 { x0: 0.0, z0: 3.2, x1: 1.1, z1: 6.0 },   // hearth
-        Box2 { x0: 4.3, z0: 3.1, x1: 7.1, z1: 4.5 },   // long table
-        Box2 { x0: 4.6, z0: 2.4, x1: 6.8, z1: 3.0 },   // bench, south side of the table
-        Box2 { x0: 4.6, z0: 4.6, x1: 6.8, z1: 5.2 },   // bench, north side of the table
-        Box2 { x0: 9.6, z0: 1.4, x1: 11.3, z1: 2.9 },  // small table, east
-        Box2 { x0: 1.8, z0: 0.9, x1: 3.0, z1: 2.0 },   // small table, south west
-        Box2 { x0: 9.9, z0: 6.2, x1: 10.7, z1: 7.0 },  // barrel
-        Box2 { x0: 10.8, z0: 6.6, x1: 11.5, z1: 7.3 }, // barrel
-    ]
+pub fn create(seed: u32) -> rules.place_gen.GeneratedPlace {
+    rules.place_gen.generate(rules.valley_inn_data.description(), seed, true)
 }
 
-pub fn player_start() -> Spot { Spot { x: 6.0, z: 1.2 } }
+pub fn default_inn() -> rules.place_gen.GeneratedPlace {
+    let desc = rules.valley_inn_data.description()
+    let seed = desc.default_seed
+    rules.place_gen.generate(desc, seed, true)
+}
 
-// Brenna stands behind the bar.
-pub fn brenna() -> Spot { Spot { x: 6.1, z: 8.15 } }
+// The player starts inside the main door.
+pub fn player_start(inn: rules.place_gen.GeneratedPlace) -> Spot {
+    for op in inn.openings {
+        if op.kind == .MainDoor {
+            return match op.side {
+                .North => Spot { x: op.x, z: op.z - 1.82 }
+                .South => Spot { x: op.x, z: op.z + 1.82 }
+                .West => Spot { x: op.x + 1.82, z: op.z }
+                .East => Spot { x: op.x - 1.82, z: op.z }
+                .Floor => Spot { x: op.x, z: op.z }
+            }
+        }
+    }
+    Spot { x: inn.width * 0.5, z: inn.depth * 0.5 }
+}
 
-// The seated guest sits on the north bench of the long table.
-pub fn guest() -> Spot { Spot { x: 5.7, z: 4.9 } }
+pub fn bar(inn: rules.place_gen.GeneratedPlace) -> Box2 {
+    for f in inn.fixtures {
+        if f.kind == .Bar { return rules.place_gen.fixture_box(f) }
+    }
+    Box2 { x0: 0.0, z0: 0.0, x1: 0.0, z1: 0.0 }
+}
 
-// The player talks to Brenna from the customer side of the bar, along the counter.
-pub fn near_brenna(p: Spot) -> bool {
-    p.z < 6.6 && p.z > 5.0 && p.x > 3.8 && p.x < 8.6
+// Brenna stands between the north side of the bar and the north wall.
+pub fn brenna(inn: rules.place_gen.GeneratedPlace) -> Spot {
+    let b = bar(inn)
+    let x = (b.x0 + b.x1) * 0.5
+    let wall = inn.depth
+    for w in inn.walls {
+        if w.horizontal && w.z0 >= b.z1 && w.x0 <= x && w.x1 >= x && w.z0 < wall {
+            wall = w.z0
+        }
+    }
+    Spot { x: x, z: (b.z1 + wall) * 0.5 }
+}
+
+// The seated guest sits on the first chair and faces its table.
+pub fn guest(inn: rules.place_gen.GeneratedPlace) -> Spot {
+    if !inn.chairs.is_empty() {
+        let ch = inn.chairs[0]
+        return Spot { x: ch.cx, z: ch.cz }
+    }
+    Spot { x: inn.width * 0.5, z: inn.depth * 0.5 }
+}
+
+pub fn guest_yaw(inn: rules.place_gen.GeneratedPlace) -> f32 {
+    if !inn.chairs.is_empty() { return inn.chairs[0].yaw }
+    0.0
+}
+
+// The player talks to Brenna from the customer side, south of the bar.
+pub fn near_brenna(inn: rules.place_gen.GeneratedPlace, p: Spot) -> bool {
+    let b = bar(inn)
+    p.z < b.z0 && p.z > b.z0 - 1.6 && p.x > b.x0 && p.x < b.x1
 }
