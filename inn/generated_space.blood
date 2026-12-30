@@ -1,0 +1,428 @@
+// Draws a generated place from rules.place_gen.GeneratedPlace using the #8 texture and #9 shapes.
+namespace inn.generated_space
+
+priv fn shade(hex: u32, k: f32) -> inn.mesh.V3 {
+    let c = inn.mesh.rgb(hex)
+    inn.mesh.v3(c.x * k, c.y * k, c.z * k)
+}
+
+priv fn surface_id(m: rules.place_gen.Material) -> f32 {
+    match m {
+        .Wood => inn.mesh.WOOD_X
+        .Stone => inn.mesh.STONE
+        .Plaster => inn.mesh.PLASTER
+    }
+}
+
+priv fn surface_colour(m: rules.place_gen.Material, default_hex: u32) -> u32 {
+    match m {
+        .Wood => inn.mesh.OAK
+        .Stone => inn.mesh.SMOKE
+        .Plaster => default_hex
+    }
+}
+
+priv fn build_floor(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) {
+    let tiles_x: u64 = 16
+    let tiles_z: u64 = 16
+    let base_hex = match place.materials.floor {
+        .Wood => inn.mesh.OAK
+        .Stone => 0x6b6660
+        .Plaster => 0x8e8478
+    }
+    let mat = surface_id(place.materials.floor)
+    let start = out.len()
+    for i in 0..tiles_x {
+        for j in 0..tiles_z {
+            let x0 = place.width * i.to_f32() / tiles_x.to_f32()
+            let x1 = place.width * (i + 1).to_f32() / tiles_x.to_f32()
+            let z0 = place.depth * j.to_f32() / tiles_z.to_f32()
+            let z1 = place.depth * (j + 1).to_f32() / tiles_z.to_f32()
+            let h = rules.surface_noise.hash(i.to_u32(), j.to_u32(), place.seed ^ 0x7001)
+            let k = 0.80 + h * 0.18
+            let c = shade(base_hex, k)
+            inn.mesh.quad(mut out,
+                inn.mesh.v3(x0, 0.0, z0), inn.mesh.v3(x0, 0.0, z1),
+                inn.mesh.v3(x1, 0.0, z1), inn.mesh.v3(x1, 0.0, z0), c)
+        }
+    }
+    inn.mesh.set_material(mut out, start, mat)
+}
+
+// Draws a continuous wall run with subtle uneven plaster bays, stone plinth, timber posts and sagging beams.
+priv fn build_wall(mut out: Vec<f32>, w: rules.place_gen.WallSeg, seed: u32, beam_mat: rules.place_gen.Material) {
+    let wall_mat = surface_id(w.material)
+    let beam_id = surface_id(beam_mat)
+    let plinth_h: f32 = if w.low { 0.18 } else { 0.28 }
+    inn.mesh.block(mut out, w.x0, w.z0, w.x1, w.z1, 0.0, plinth_h, 0x6b645c, inn.mesh.STONE)
+
+    let base_hex = if w.low { 0x7d746a } else if w.horizontal { 0x9a8f80 } else { 0x8e8478 }
+    let hex = surface_colour(w.material, base_hex)
+
+    if w.low {
+        inn.mesh.block(mut out, w.x0, w.z0, w.x1, w.z1, plinth_h, w.height - 0.06, hex, wall_mat)
+        inn.mesh.block(mut out, w.x0, w.z0, w.x1, w.z1, w.height - 0.06, w.height, inn.mesh.TIMBER, beam_id)
+        return
+    }
+
+    // Continuous wall run with gentle seeded unevenness and sagging timber beam along the span.
+    let span = if w.horizontal { w.x1 - w.x0 } else { w.z1 - w.z0 }
+    let segs: u64 = if span > 6.0 { 4 } else if span > 3.0 { 3 } else { 2 }
+    for s in 0..segs {
+        let t0 = s.to_f32() / segs.to_f32()
+        let t1 = (s + 1).to_f32() / segs.to_f32()
+        let mid = (t0 + t1) * 0.5
+        let tone = 0.96 + rules.surface_noise.hash(s.to_u32(), (span * 10.0).to_u32(), seed ^ 0x8101) * 0.08
+        let bulge = (rules.surface_noise.hash(s.to_u32(), 17u32, seed ^ 0x8102) - 0.5) * 0.025
+        let start = out.len()
+        if w.horizontal {
+            let sx0 = w.x0 + span * t0
+            let sx1 = w.x0 + span * t1
+            inn.mesh.cube(mut out,
+                inn.mesh.v3((sx0 + sx1) * 0.5, (plinth_h + w.height) * 0.5, (w.z0 + w.z1) * 0.5),
+                inn.mesh.v3(sx1 - sx0, w.height - plinth_h, (w.z1 - w.z0) + bulge),
+                0.0, 0.0, shade(hex, tone))
+            // Sagging horizontal beam near top of wall.
+            let sag = 0.045 * 4.0 * mid * (1.0 - mid)
+            let by = w.height - 0.28 - sag
+            inn.mesh.wood_block(mut out, sx0, w.z0 - 0.03, sx1, w.z1 + 0.03, by, by + 0.16, inn.mesh.TIMBER)
+        } else {
+            let sz0 = w.z0 + span * t0
+            let sz1 = w.z0 + span * t1
+            inn.mesh.cube(mut out,
+                inn.mesh.v3((w.x0 + w.x1) * 0.5, (plinth_h + w.height) * 0.5, (sz0 + sz1) * 0.5),
+                inn.mesh.v3((w.x1 - w.x0) + bulge, w.height - plinth_h, sz1 - sz0),
+                0.0, 0.0, shade(hex, tone))
+            let sag = 0.045 * 4.0 * mid * (1.0 - mid)
+            let by = w.height - 0.28 - sag
+            inn.mesh.wood_block(mut out, w.x0 - 0.03, sz0, w.x1 + 0.03, sz1, by, by + 0.16, inn.mesh.TIMBER)
+        }
+        inn.mesh.set_material(mut out, start, wall_mat)
+    }
+
+    // Timber posts along the wall run.
+    let posts = (span / 3.2).to_u64() + 1
+    for i in 0..=posts {
+        let f = if posts == 0 { 0.5 } else { i.to_f32() / posts.to_f32() }
+        if w.horizontal {
+            let px = w.x0 + span * f
+            inn.mesh.wood_block(mut out, px - 0.09, w.z0 - 0.04, px + 0.09, w.z1 + 0.04, 0.0, w.height, inn.mesh.TIMBER)
+        } else {
+            let pz = w.z0 + span * f
+            inn.mesh.wood_block(mut out, w.x0 - 0.04, pz - 0.09, w.x1 + 0.04, pz + 0.09, 0.0, w.height, inn.mesh.TIMBER)
+        }
+    }
+}
+
+priv fn build_door(mut out: Vec<f32>, op: rules.place_gen.Opening, wall_mat: rules.place_gen.Material) {
+    let hw = op.width * 0.5
+    let ht = rules.place_gen.WALL_T * 0.5 + 0.04
+    let horiz = op.side == .North || op.side == .South
+    let door_h = if op.low { rules.place_gen.WALL_H_LOW + 0.25 } else { op.height }
+    let wall_top = match op.kind {
+        .InnerDoor => rules.place_gen.WALL_H_INNER
+        _ => if op.low { rules.place_gen.WALL_H_LOW } else { rules.place_gen.WALL_H_OUTER }
+    }
+    let door_colour = surface_colour(op.material, inn.mesh.OAK)
+
+    if horiz {
+        // Threshold and jamb posts.
+        inn.mesh.block(mut out, op.x - hw, op.z - ht, op.x + hw, op.z + ht, 0.0, 0.06, 0x6b645c, inn.mesh.STONE)
+        inn.mesh.wood_block(mut out, op.x - hw, op.z - ht, op.x - hw + 0.10, op.z + ht, 0.0, door_h, inn.mesh.TIMBER)
+        inn.mesh.wood_block(mut out, op.x + hw - 0.10, op.z - ht, op.x + hw, op.z + ht, 0.0, door_h, inn.mesh.TIMBER)
+        if !op.low {
+            inn.mesh.wood_block(mut out, op.x - hw, op.z - ht, op.x + hw, op.z + ht, door_h - 0.12, door_h + 0.04, inn.mesh.TIMBER)
+            if wall_top > door_h + 0.04 {
+                inn.mesh.block(mut out, op.x - hw, op.z - rules.place_gen.WALL_T * 0.5, op.x + hw, op.z + rules.place_gen.WALL_T * 0.5,
+                    door_h + 0.04, wall_top, surface_colour(wall_mat, 0x9a8f80), surface_id(wall_mat))
+            }
+        }
+        // Wooden door leaf, slightly ajar on inner doors and closed/recessed on outer doors.
+        let leaf_yaw: f32 = if op.kind == .InnerDoor { 0.45 } else if op.low { 0.35 } else { 0.0 }
+        let leaf_h = if op.low { door_h - 0.08 } else { door_h - 0.16 }
+        let pivot_x = op.x - hw + 0.12
+        let lx = pivot_x + (op.width - 0.24) * 0.5 * std.f32.cos(leaf_yaw)
+        let lz = op.z - (op.width - 0.24) * 0.5 * std.f32.sin(leaf_yaw)
+        inn.mesh.wood_cube(mut out, inn.mesh.v3(lx, 0.06 + leaf_h * 0.5, lz),
+            inn.mesh.v3(op.width - 0.24, leaf_h, 0.08), leaf_yaw, 0.0, inn.mesh.rgb(door_colour))
+    } else {
+        inn.mesh.block(mut out, op.x - ht, op.z - hw, op.x + ht, op.z + hw, 0.0, 0.06, 0x6b645c, inn.mesh.STONE)
+        inn.mesh.wood_block(mut out, op.x - ht, op.z - hw, op.x + ht, op.z - hw + 0.10, 0.0, door_h, inn.mesh.TIMBER)
+        inn.mesh.wood_block(mut out, op.x - ht, op.z + hw - 0.10, op.x + ht, op.z + hw, 0.0, door_h, inn.mesh.TIMBER)
+        if !op.low {
+            inn.mesh.wood_block(mut out, op.x - ht, op.z - hw, op.x + ht, op.z + hw, door_h - 0.12, door_h + 0.04, inn.mesh.TIMBER)
+            if wall_top > door_h + 0.04 {
+                inn.mesh.block(mut out, op.x - rules.place_gen.WALL_T * 0.5, op.z - hw, op.x + rules.place_gen.WALL_T * 0.5, op.z + hw,
+                    door_h + 0.04, wall_top, surface_colour(wall_mat, 0x8e8478), surface_id(wall_mat))
+            }
+        }
+        let leaf_yaw: f32 = if op.kind == .InnerDoor { 0.45 } else { 0.0 }
+        let leaf_h = if op.low { door_h - 0.08 } else { door_h - 0.16 }
+        inn.mesh.wood_cube(mut out, inn.mesh.v3(op.x + 0.08 * std.f32.sin(leaf_yaw), 0.06 + leaf_h * 0.5, op.z),
+            inn.mesh.v3(0.08, leaf_h, op.width - 0.24), leaf_yaw, 0.0, inn.mesh.rgb(door_colour))
+    }
+}
+
+priv fn build_stairs(mut out: Vec<f32>, op: rules.place_gen.Opening) {
+    let steps: u64 = 7
+    let w = op.width
+    if op.kind == .StairsUp {
+        // Ascending flight climbing east along the north wall.
+        let run: f32 = 2.4
+        let step_d = run / steps.to_f32()
+        let step_h = op.height / steps.to_f32()
+        let x0 = op.x - 0.4
+        for i in 0..steps {
+            let sx0 = x0 + i.to_f32() * step_d
+            let sx1 = sx0 + step_d + 0.04
+            let sy = (i + 1).to_f32() * step_h
+            inn.mesh.wood_block(mut out, sx0, op.z - w * 0.5, sx1, op.z + w * 0.5, sy - 0.10, sy, inn.mesh.OAK)
+            inn.mesh.wood_block(mut out, sx0, op.z - w * 0.5, sx0 + 0.06, op.z + w * 0.5, 0.0, sy - 0.10, inn.mesh.TIMBER)
+        }
+        // Timber side posts.
+        inn.mesh.wood_block(mut out, x0, op.z - w * 0.5 - 0.06, x0 + 0.10, op.z - w * 0.5 + 0.04, 0.0, 1.0, inn.mesh.TIMBER)
+        inn.mesh.wood_block(mut out, x0 + run - 0.10, op.z - w * 0.5 - 0.06, x0 + run, op.z - w * 0.5 + 0.04, 0.0, op.height + 0.6, inn.mesh.TIMBER)
+    } else {
+        // Stairs down: timber stairwell surround with recessed dark cellar drop and descending treads.
+        let x0 = op.x - 0.6
+        let x1 = op.x + 1.4
+        let z0 = op.z - w * 0.5
+        let z1 = op.z + w * 0.5
+        inn.mesh.block(mut out, x0, z0, x1, z1, 0.01, 0.04, inn.mesh.NIGHT, inn.mesh.PLAIN)
+        // Low railing curb on three sides.
+        inn.mesh.wood_block(mut out, x0 - 0.08, z0 - 0.08, x1 + 0.08, z0, 0.0, 0.72, inn.mesh.TIMBER)
+        inn.mesh.wood_block(mut out, x0 - 0.08, z1, x1 + 0.08, z1 + 0.08, 0.0, 0.72, inn.mesh.TIMBER)
+        inn.mesh.wood_block(mut out, x1, z0 - 0.08, x1 + 0.08, z1 + 0.08, 0.0, 0.72, inn.mesh.TIMBER)
+        // Descending treads stepping darker into the cellar.
+        for i in 0..5 {
+            let sx0 = x0 + i.to_f32() * 0.36
+            let sx1 = sx0 + 0.32
+            let k = 0.85 - i.to_f32() * 0.15
+            let top = 0.14 - i.to_f32() * 0.025
+            inn.mesh.wood_cube(mut out, inn.mesh.v3((sx0 + sx1) * 0.5, top * 0.5, op.z),
+                inn.mesh.v3(0.32, top, w - 0.08), 0.0, 0.0, shade(inn.mesh.OAK, k))
+        }
+    }
+}
+
+priv fn barrel_radius(y: f32) -> f32 {
+    0.76 + 0.22 * std.f32.sin(y * 2.0 * std.f32.HALF_PI)
+}
+
+priv fn build_barrel(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
+    let outline: Vec<f32> = [0.0f32, 0.0]
+    for i in 0..=6 {
+        let y = i.to_f32() / 6.0
+        outline.push(barrel_radius(y))
+        outline.push(y)
+    }
+    outline.push(0.0)
+    outline.push(1.0)
+    let base = inn.mesh.v3(f.cx, 0.0, f.cz)
+    let size = inn.mesh.v3(f.half_x, f.height, f.half_z)
+    let start = out.len()
+    let mat = if f.material == .Wood { inn.mesh.WOOD_Y } else { surface_id(f.material) }
+    let hex = surface_colour(f.material, inn.mesh.OAK)
+    inn.mesh.shaped(mut out, rules.shapes.turned(outline, 14), base, size, inn.mesh.rgb(hex))
+    inn.mesh.set_material(mut out, start, mat)
+    for y in [0.16f32, 0.78] {
+        let top = y + 0.07
+        let band = [
+            barrel_radius(y) - 0.015, y,
+            barrel_radius(y) + 0.015, y,
+            barrel_radius(top) + 0.015, top,
+            barrel_radius(top) - 0.015, top,
+        ]
+        inn.mesh.shaped(mut out, rules.shapes.turned(band, 14), base, size, inn.mesh.rgb(inn.mesh.INK))
+    }
+}
+
+priv fn build_mug(mut out: Vec<f32>, x: f32, y: f32, z: f32) {
+    let colour = shade(inn.mesh.SMOKE, 0.8)
+    let outline = [0.0f32, 0.0, 0.060, 0.0, 0.078, 0.16, 0.062, 0.16, 0.050, 0.03, 0.0, 0.03]
+    inn.mesh.shaped(mut out, rules.shapes.turned(outline, 10), inn.mesh.v3(x, y, z), inn.mesh.v3(1.0, 1.0, 1.0), colour)
+}
+
+priv fn build_candle(mut out: Vec<f32>, x: f32, y: f32, z: f32) {
+    inn.mesh.tube(mut out, inn.mesh.v3(x, y, z), 0.05, 0.045, 0.22, 6, inn.mesh.rgb(inn.mesh.PARCHMENT))
+    inn.mesh.tube(mut out, inn.mesh.v3(x, y + 0.22, z), 0.035, 0.0, 0.1, 6, inn.mesh.rgb(inn.mesh.HEARTH))
+}
+
+priv fn build_rock_row(mut out: Vec<f32>, x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, count: u64, seed: u32) {
+    let start = out.len()
+    let n = count.to_f32()
+    for i in 0..count {
+        let f = (i.to_f32() + 0.5) / n
+        let centre = inn.mesh.v3(x0 + (x1 - x0) * f, (y0 + y1) * 0.5, (z0 + z1) * 0.5)
+        let size = inn.mesh.v3((x1 - x0) / n, y1 - y0, z1 - z0)
+        let rseed = seed ^ ((i + 1).to_u32() * 7919u32)
+        let k = 0.88 + 0.05 * (i % 4).to_f32()
+        inn.mesh.shaped(mut out, rules.shapes.rock(rseed), centre, size, shade(inn.mesh.SMOKE, k))
+    }
+    inn.mesh.set_material(mut out, start, inn.mesh.STONE)
+}
+
+priv fn build_bar(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
+    let x0 = f.cx - f.half_x
+    let x1 = f.cx + f.half_x
+    let z0 = f.cz - f.half_z
+    let z1 = f.cz + f.half_z
+    let body_hex = surface_colour(f.material, inn.mesh.OAK)
+    let mat = surface_id(f.material)
+
+    inn.mesh.block(mut out, x0, z0 + 0.06, x1, z1, 0.0, f.height - 0.10, body_hex, mat)
+    // Upright planks along the customer-facing south front of the bar.
+    let planks = rules.shapes.planks(f.height - 0.10, x1 - x0, 12, f.seed)
+    for p in planks {
+        let start = out.len()
+        inn.mesh.cube(mut out,
+            inn.mesh.v3(f.cx + p.z, (f.height - 0.10) * 0.5 + p.x, z0 + 0.03),
+            inn.mesh.v3(p.width, p.length, 0.06), 0.0, 0.0, inn.mesh.rgb(if f.material == .Wood { p.tone } else { body_hex }))
+        inn.mesh.set_material(mut out, start, if f.material == .Wood { inn.mesh.WOOD_Y } else { mat })
+    }
+    // Overhanging counter top.
+    inn.mesh.block(mut out, x0 - 0.08, z0 - 0.08, x1 + 0.08, z1 + 0.06, f.height - 0.10, f.height, inn.mesh.TIMBER, mat)
+    // Mugs and candles on the bar.
+    build_mug(mut out, x0 + 0.9, f.height, f.cz)
+    build_mug(mut out, x1 - 1.1, f.height, f.cz - 0.05)
+    build_candle(mut out, x0 + 0.35, f.height, f.cz)
+    build_candle(mut out, x1 - 0.35, f.height, f.cz)
+}
+
+priv fn build_table(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
+    let body_hex = surface_colour(f.material, inn.mesh.OAK)
+    let mat = surface_id(f.material)
+    let top_y = f.height - 0.09
+    // Plank tabletop rotated by seeded yaw.
+    for p in rules.shapes.planks(f.half_x * 2.0, f.half_z * 2.0, 4, f.seed) {
+        let spot = inn.mesh.place(inn.mesh.v3(p.x, top_y + 0.045, p.z), inn.mesh.v3(f.cx, 0.0, f.cz), f.yaw, 0.0)
+        let tone = if f.material == .Wood { p.tone } else { body_hex }
+        let start = out.len()
+        inn.mesh.cube(mut out, spot, inn.mesh.v3(p.length, 0.09, p.width), f.yaw, 0.0, inn.mesh.rgb(tone))
+        inn.mesh.set_material(mut out, start, if f.material == .Wood { inn.mesh.WOOD_X } else { mat })
+    }
+    // Two trestle legs.
+    for sx in [-f.half_x * 0.65, f.half_x * 0.65] {
+        let lp = inn.mesh.place(inn.mesh.v3(sx, top_y * 0.5, 0.0), inn.mesh.v3(f.cx, 0.0, f.cz), f.yaw, 0.0)
+        inn.mesh.wood_cube(mut out, lp, inn.mesh.v3(0.12, top_y, f.half_z * 1.45), f.yaw, 0.0, inn.mesh.rgb(inn.mesh.TIMBER))
+    }
+    let stretcher = inn.mesh.place(inn.mesh.v3(0.0, 0.22, 0.0), inn.mesh.v3(f.cx, 0.0, f.cz), f.yaw, 0.0)
+    inn.mesh.wood_cube(mut out, stretcher, inn.mesh.v3(f.half_x * 1.3, 0.10, 0.10), f.yaw, 0.0, inn.mesh.rgb(inn.mesh.TIMBER))
+    build_candle(mut out, f.cx, f.height, f.cz)
+    let mp = inn.mesh.place(inn.mesh.v3(0.32, f.height, 0.12), inn.mesh.v3(f.cx, 0.0, f.cz), f.yaw, 0.0)
+    build_mug(mut out, mp.x, mp.y, mp.z)
+}
+
+priv fn build_chair(mut out: Vec<f32>, ch: rules.place_gen.Chair) {
+    let hex = surface_colour(ch.material, inn.mesh.OAK)
+    let mat = surface_id(ch.material)
+    let seat_start = out.len()
+    inn.mesh.cube(mut out, inn.mesh.v3(ch.cx, 0.45, ch.cz), inn.mesh.v3(0.48, 0.07, 0.48), ch.yaw, 0.0, inn.mesh.rgb(hex))
+    inn.mesh.set_material(mut out, seat_start, mat)
+    for sx in [-0.19f32, 0.19] {
+        for sz in [-0.19f32, 0.19] {
+            let p = inn.mesh.place(inn.mesh.v3(sx, 0.22, sz), inn.mesh.v3(ch.cx, 0.0, ch.cz), ch.yaw, 0.0)
+            inn.mesh.wood_cube(mut out, p, inn.mesh.v3(0.065, 0.44, 0.065), ch.yaw, 0.0, inn.mesh.rgb(inn.mesh.TIMBER))
+        }
+    }
+    // Backrest at local -z so local +z (seat front) faces the table.
+    let back = inn.mesh.place(inn.mesh.v3(0.0, 0.78, -0.21), inn.mesh.v3(ch.cx, 0.0, ch.cz), ch.yaw, 0.0)
+    let back_start = out.len()
+    inn.mesh.cube(mut out, back, inn.mesh.v3(0.48, 0.62, 0.065), ch.yaw, 0.0, inn.mesh.rgb(hex))
+    inn.mesh.set_material(mut out, back_start, mat)
+}
+
+priv fn build_hearth_brickwork(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
+    let x0 = f.cx - f.half_x
+    let x1 = f.cx + f.half_x
+    let z0 = f.cz - f.half_z
+    let z1 = f.cz + f.half_z
+    inn.mesh.block(mut out, x0, z0, x1, z1, 0.0, f.height, inn.mesh.SMOKE, surface_id(f.material))
+    // Tapered chimney cap.
+    inn.mesh.block(mut out, x0 + 0.35, z0 + 0.08, x1 - 0.35, z1 - 0.08, f.height, f.height + 0.55, inn.mesh.SMOKE, surface_id(f.material))
+    build_rock_row(mut out, x0, x1, 0.0, 0.45, z1 - 0.05, z1 + 0.14, 6, f.seed ^ 0x101)
+    build_rock_row(mut out, x0, x1, 1.85, 2.25, z1 - 0.05, z1 + 0.14, 6, f.seed ^ 0x102)
+}
+
+priv fn build_open_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
+    let x0 = f.cx - f.half_x
+    let x1 = f.cx + f.half_x
+    let z0 = f.cz - f.half_z
+    let z1 = f.cz + f.half_z
+    let mat = surface_id(f.material)
+    // Raised stone hearth apron.
+    inn.mesh.block(mut out, x0, z0, x1, z1, 0.0, 0.22, 0x6b645c, mat)
+    build_rock_row(mut out, x0, x1, 0.0, 0.24, z1 - 0.24, z1 + 0.08, 6, f.seed ^ 0x201)
+    // Stone cheek walls on west and east sides of the firebox.
+    inn.mesh.block(mut out, x0, z0, x0 + 0.55, z0 + 1.35, 0.22, 1.75, inn.mesh.SMOKE, mat)
+    inn.mesh.block(mut out, x1 - 0.55, z0, x1, z0 + 1.35, 0.22, 1.75, inn.mesh.SMOKE, mat)
+    // Dark firebox recess, charred logs, glowing embers, and timber mantel.
+    inn.mesh.block(mut out, x0 + 0.55, z0, x1 - 0.55, z0 + 0.95, 0.22, 1.65, inn.mesh.NIGHT, inn.mesh.PLAIN)
+    inn.mesh.wood_block(mut out, x0 - 0.08, z0 - 0.06, x1 + 0.08, z0 + 1.45, 1.75, 1.98, inn.mesh.TIMBER)
+    inn.mesh.cube(mut out, inn.mesh.v3(f.cx, 0.30, z0 + 0.55), inn.mesh.v3(1.3, 0.16, 0.22), 0.15, 0.0, inn.mesh.rgb(inn.mesh.TIMBER))
+    inn.mesh.cube(mut out, inn.mesh.v3(f.cx, 0.27, z0 + 0.62), inn.mesh.v3(1.0, 0.10, 0.35), -0.1, 0.0, inn.mesh.rgb(inn.mesh.EMBER))
+}
+
+priv fn build_kitchen_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
+    let x0 = f.cx - f.half_x
+    let x1 = f.cx + f.half_x
+    let z0 = f.cz - f.half_z
+    let z1 = f.cz + f.half_z
+    let mat = surface_id(f.material)
+    inn.mesh.block(mut out, x0, z0, x1, z1, 0.0, f.height, inn.mesh.SMOKE, mat)
+    build_rock_row(mut out, x0, x1, 0.0, 0.38, z0 - 0.10, z0 + 0.12, 5, f.seed ^ 0x301)
+    // Dark stove recess + iron grate + stew pot.
+    inn.mesh.block(mut out, x0 + 0.45, z0 - 0.02, x1 - 0.45, z0 + 0.35, 0.22, 0.85, inn.mesh.EMBER, inn.mesh.PLAIN)
+    let pot_outline = [0.0f32, 0.0, 0.24, 0.0, 0.30, 0.18, 0.26, 0.36, 0.22, 0.36, 0.20, 0.06, 0.0, 0.06]
+    inn.mesh.shaped(mut out, rules.shapes.turned(pot_outline, 12), inn.mesh.v3(f.cx, f.height, f.cz), inn.mesh.v3(1.0, 1.0, 1.0), inn.mesh.rgb(inn.mesh.INK))
+}
+
+priv fn build_store(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
+    let hex = surface_colour(f.material, inn.mesh.OAK)
+    let mat = surface_id(f.material)
+    // Stacked supply crates and a small cask.
+    inn.mesh.block(mut out, f.cx - 0.55, f.cz - 0.45, f.cx + 0.10, f.cz + 0.20, 0.0, 0.62, hex, mat)
+    inn.mesh.block(mut out, f.cx - 0.45, f.cz - 0.35, f.cx + 0.02, f.cz + 0.12, 0.62, 1.05, inn.mesh.TIMBER, mat)
+    inn.mesh.block(mut out, f.cx + 0.14, f.cz - 0.38, f.cx + 0.62, f.cz + 0.30, 0.0, 0.52, hex, mat)
+}
+
+// Finds the fire centre of the generated open hearth (for lighting and live flame).
+pub fn hearth_fire_pos(place: rules.place_gen.GeneratedPlace) -> inn.mesh.V3 {
+    for f in place.fixtures {
+        if f.kind == .OpenHearth {
+            return inn.mesh.v3(f.cx, 0.42, f.cz - f.half_z + 0.85)
+        }
+    }
+    inn.mesh.v3(place.width * 0.5, 0.28, place.depth * 0.5)
+}
+
+// Builds the full static mesh for a generated place.
+pub fn build(place: rules.place_gen.GeneratedPlace) -> Vec<f32> {
+    let out: Vec<f32> = []
+    build_floor(mut out, place)
+    for w in place.walls {
+        build_wall(mut out, w, place.seed, place.materials.beam)
+    }
+    for op in place.openings {
+        match op.kind {
+            .StairsUp => build_stairs(mut out, op)
+            .StairsDown => build_stairs(mut out, op)
+            _ => build_door(mut out, op, place.materials.wall)
+        }
+    }
+    for f in place.fixtures {
+        match f.kind {
+            .Bar => build_bar(mut out, f)
+            .Barrel => build_barrel(mut out, f)
+            .Table => build_table(mut out, f)
+            .OpenHearth => build_open_hearth(mut out, f)
+            .HearthBrickwork => build_hearth_brickwork(mut out, f)
+            .KitchenHearth => build_kitchen_hearth(mut out, f)
+            .Store => build_store(mut out, f)
+        }
+    }
+    for ch in place.chairs {
+        build_chair(mut out, ch)
+    }
+    move out
+}

@@ -1,0 +1,43 @@
+// Generated from places/valley_inn.json by tools/compile_place.py. Do not edit by hand.
+namespace rules.valley_inn_data
+
+pub fn description() -> rules.place_gen.PlaceDesc {
+    let rows: Vec<str> = [
+        "#########D##########",
+        "#B=====.......S....#",
+        "#B.................#",
+        "#B..T.C......T.C...#",
+        "#B..C........C.....#",
+        "#..................#",
+        "#..T.C..HHHH..T.C..#",
+        "#..C....HHHH..C....#",
+        "#.......HHHH.......#",
+        "#######+WWWW+#######",
+        "#...#...KKKK.......#",
+        "#.X.+...KKKK.......#",
+        "#...#..............#",
+        "#####..............#",
+        "#..s...............#",
+        "#..................#",
+        "#.........T........#",
+        "#..................#",
+        "#..................#",
+        "#########d##########",
+    ]
+    rules.place_gen.PlaceDesc {
+        cols: 20u64,
+        rows: 20u64,
+        cell_m: 1.0f32,
+        default_seed: 1u32,
+        materials: rules.place_gen.Materials {
+            floor: rules.place_gen.Material.Stone,
+            wall: rules.place_gen.Material.Plaster,
+            beam: rules.place_gen.Material.Wood,
+            fixture: rules.place_gen.Material.Wood,
+            hearth: rules.place_gen.Material.Stone,
+            door: rules.place_gen.Material.Wood,
+            stair: rules.place_gen.Material.Wood,
+        },
+        grid: move rows,
+    }
+}

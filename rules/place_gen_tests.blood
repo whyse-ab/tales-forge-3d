@@ -1,0 +1,216 @@
+// Unit tests for the pure place generator: seeds, materials, collisions, safety and chair facing.
+namespace rules.place_gen_tests
+
+priv fn near(a: f32, b: f32) -> bool {
+    std.f32.abs(a - b) < 0.0001
+}
+
+priv fn same_box(a: rules.place.Box2, b: rules.place.Box2) -> bool {
+    near(a.x0, b.x0) && near(a.z0, b.z0) && near(a.x1, b.x1) && near(a.z1, b.z1)
+}
+
+test "same seed gives the same generated inn, new seed varies offsets while keeping layout" {
+    let a = rules.place_gen.generate(rules.valley_inn_data.description(), 7, true)
+    let b = rules.place_gen.generate(rules.valley_inn_data.description(), 7, true)
+    let c = rules.place_gen.generate(rules.valley_inn_data.description(), 42, true)
+
+    assert a.walls.len() == b.walls.len()
+    assert a.openings.len() == b.openings.len()
+    assert a.fixtures.len() == b.fixtures.len()
+    assert a.chairs.len() == b.chairs.len()
+    assert a.colliders.len() == b.colliders.len()
+
+    for i in 0..a.colliders.len() {
+        assert same_box(a.colliders[i], b.colliders[i])
+    }
+    for i in 0..a.fixtures.len() {
+        assert near(a.fixtures[i].cx, b.fixtures[i].cx)
+        assert near(a.fixtures[i].cz, b.fixtures[i].cz)
+        assert near(a.fixtures[i].yaw, b.fixtures[i].yaw)
+    }
+
+    // A new seed keeps the same counts and walls, while shifting movable fixtures.
+    assert a.walls.len() == c.walls.len()
+    assert a.openings.len() == c.openings.len()
+    assert a.fixtures.len() == c.fixtures.len()
+    let moved = false
+    for i in 0..a.fixtures.len() {
+        if !near(a.fixtures[i].cx, c.fixtures[i].cx) || !near(a.fixtures[i].cz, c.fixtures[i].cz) {
+            moved = true
+        }
+    }
+    assert moved
+}
+
+test "changing a material from wood to stone keeps positions and collision shapes" {
+    let d_wood = rules.valley_inn_data.description()
+    let d_stone = rules.valley_inn_data.description()
+    d_stone.materials.fixture = .Stone
+    d_stone.materials.wall = .Stone
+
+    let g_wood = rules.place_gen.generate(d_wood, 3, true)
+    let g_stone = rules.place_gen.generate(d_stone, 3, true)
+
+    assert g_wood.colliders.len() == g_stone.colliders.len()
+    for i in 0..g_wood.colliders.len() {
+        assert same_box(g_wood.colliders[i], g_stone.colliders[i])
+    }
+    assert g_wood.fixtures.len() == g_stone.fixtures.len()
+    for i in 0..g_wood.fixtures.len() {
+        assert near(g_wood.fixtures[i].cx, g_stone.fixtures[i].cx)
+        assert near(g_wood.fixtures[i].cz, g_stone.fixtures[i].cz)
+        assert near(g_wood.fixtures[i].yaw, g_stone.fixtures[i].yaw)
+    }
+    assert g_wood.materials.fixture == .Wood
+    assert g_stone.materials.fixture == .Stone
+}
+
+test "collision shapes follow the drawn shapes including seeded offsets" {
+    let g1 = rules.place_gen.generate(rules.valley_inn_data.description(), 1, true)
+    let g2 = rules.place_gen.generate(rules.valley_inn_data.description(), 9, true)
+
+    assert g1.colliders.len() == g1.walls.len() + g1.fixtures.len()
+    let offset = g1.walls.len()
+    for i in 0..g1.fixtures.len() {
+        assert same_box(g1.colliders[offset + i], rules.place_gen.fixture_box(g1.fixtures[i]))
+    }
+
+    // Check that a table's collider moves with its seeded offset.
+    let collider_shifted = false
+    for i in 0..g1.fixtures.len() {
+        if g1.fixtures[i].kind == .Table {
+            let b1 = g1.colliders[offset + i]
+            let b2 = g2.colliders[offset + i]
+            if !same_box(b1, b2) { collider_shifted = true }
+        }
+    }
+    assert collider_shifted
+}
+
+test "fixture pushed toward an opening or wall stays clear of the opening and inside walls" {
+    let g = rules.place_gen.generate(rules.valley_inn_data.description(), 2, true)
+    // Main door D is at x=9.5, z=19.82. Try pushing a table straight into the door and beyond the north wall.
+    let (fx, fz) = rules.place_gen.keep_clear(9.5, 20.5, 0.6, 0.5, g.width, g.depth, g.walls, g.openings)
+    // Must stay inside the outer north wall.
+    assert fz + 0.5 <= g.depth - rules.place_gen.WALL_T
+    // Must stay clear of the main door opening at (9.5, 19.82).
+    let clear_of_door = std.f32.abs(fx - 9.5) >= 0.5 + 0.72 + 0.6 - 0.05
+        || std.f32.abs(fz - 19.82) >= 0.5 + 0.72 + 0.5 - 0.05
+    assert clear_of_door
+
+    // Also try pushing a barrel through the outer west wall.
+    let (bx, bz) = rules.place_gen.keep_clear(-0.5, 15.0, 0.4, 0.4, g.width, g.depth, g.walls, g.openings)
+    assert bx - 0.4 >= rules.place_gen.WALL_T
+    assert bz > 0.0 && bz < g.depth
+}
+
+test "edge case: opening in a wall with a fixture against it keeps both with no wall gap" {
+    let rows: Vec<str> = [
+        "########",
+        "#B.....#",
+        "D......#",
+        "#B.....#",
+        "#......#",
+        "########",
+    ]
+    let desc = rules.place_gen.PlaceDesc {
+        cols: 8u64,
+        rows: 6u64,
+        cell_m: 1.0f32,
+        default_seed: 1u32,
+        materials: rules.valley_inn_data.description().materials,
+        grid: move rows,
+    }
+    let g = rules.place_gen.generate(desc, 5, true)
+    assert g.openings.len() == 1
+    assert g.openings[0].side == .West
+    assert g.fixtures.len() == 2
+
+    // West wall must have two segments meeting the opening at z=3.0 and z=4.0 with no gap.
+    let meets_south = false
+    let meets_north = false
+    for w in g.walls {
+        if !w.horizontal && w.x0 < 0.01 {
+            if near(w.z1, 3.0) { meets_south = true }
+            if near(w.z0, 4.0) { meets_north = true }
+        }
+    }
+    assert meets_south && meets_north
+
+    // Both barrels stay inside the walls and clear of the opening at (0.18, 3.5).
+    for f in g.fixtures {
+        assert f.cx - f.half_x >= rules.place_gen.WALL_T
+        let dx = std.f32.abs(f.cx - g.openings[0].x)
+        let dz = std.f32.abs(f.cz - g.openings[0].z)
+        assert dx >= f.half_x + 0.5 || dz >= f.half_z + 0.5
+    }
+}
+
+test "fixtures disabled leaves bar, table and barrel spots open to walk" {
+    let with_fix = rules.place_gen.generate(rules.valley_inn_data.description(), 1, true)
+    let no_fix = rules.place_gen.generate(rules.valley_inn_data.description(), 1, false)
+
+    assert no_fix.fixtures.is_empty()
+    assert no_fix.chairs.is_empty()
+
+    // Check a bar spot, a table spot, and a barrel spot from the enabled run.
+    let checked_bar = false
+    let checked_table = false
+    let checked_barrel = false
+    for f in with_fix.fixtures {
+        if f.kind == .Bar {
+            assert rules.place_gen.blocked_in(with_fix, f.cx, f.cz)
+            assert !rules.place_gen.blocked_in(no_fix, f.cx, f.cz)
+            checked_bar = true
+        } else if f.kind == .Table {
+            assert rules.place_gen.blocked_in(with_fix, f.cx, f.cz)
+            assert !rules.place_gen.blocked_in(no_fix, f.cx, f.cz)
+            checked_table = true
+        } else if f.kind == .Barrel {
+            assert rules.place_gen.blocked_in(with_fix, f.cx, f.cz)
+            assert !rules.place_gen.blocked_in(no_fix, f.cx, f.cz)
+            checked_barrel = true
+        }
+    }
+    assert checked_bar && checked_table && checked_barrel
+}
+
+test "every chair faces the table it belongs to" {
+    for seed in 1u32..5u32 {
+        let g = rules.place_gen.generate(rules.valley_inn_data.description(), seed, true)
+        assert g.chairs.len() == 8
+        for ch in g.chairs {
+            let fx = std.f32.sin(ch.yaw)
+            let fz = std.f32.cos(ch.yaw)
+            let dx = ch.table_x - ch.cx
+            let dz = ch.table_z - ch.cz
+            let len = std.f32.sqrt(dx * dx + dz * dz)
+            assert len > 0.1
+            let dot = (fx * dx + fz * dz) / len
+            assert dot > 0.95
+        }
+    }
+}
+
+test "valley inn has all doors, stairs and low near walls" {
+    let g = rules.place_gen.generate(rules.valley_inn_data.description(), 1, true)
+    let main_doors: u64 = 0
+    let back_doors: u64 = 0
+    let inner_doors: u64 = 0
+    let stairs_up: u64 = 0
+    let stairs_down: u64 = 0
+    for op in g.openings {
+        match op.kind {
+            .MainDoor => { main_doors += 1; assert op.side == .North && !op.low }
+            .BackDoor => { back_doors += 1; assert op.side == .South && op.low }
+            .InnerDoor => { inner_doors += 1 }
+            .StairsUp => { stairs_up += 1; assert op.side == .Floor }
+            .StairsDown => { stairs_down += 1; assert op.side == .Floor }
+        }
+    }
+    assert main_doors == 1
+    assert back_doors == 1
+    assert inner_doors == 3
+    assert stairs_up == 1
+    assert stairs_down == 1
+}

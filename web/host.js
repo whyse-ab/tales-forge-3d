@@ -7,15 +7,20 @@ const reviewView = (view) => (exports, game, seed, light) =>
   exports.inn_review(game, seed, light === "day" ? 1 : 0, view);
 const assets = new Map([
   ["inn", reviewView(0)],
+  ["inn-generated", reviewView(5)],
   ["fire", reviewView(1)],
   ["stone", reviewView(2)],
   ["wood", reviewView(3)],
   ["brenna", reviewView(4)],
 ]);
-const seedText = params.get("seed") ?? "";
+const assetName = params.get("asset");
+const layout = params.get("layout");
+const assetKey = assetName === "inn" && layout === "generated" ? "inn-generated" : assetName;
+const rawSeedText = params.get("seed") ?? "";
+const seedText = rawSeedText === "" && assetKey === "inn-generated" ? "1" : rawSeedText;
 const seed = Number(seedText);
 const light = params.get("light") === "day" ? "day" : "dusk";
-const review = /^\d+$/.test(seedText) && seed <= 4294967295 ? assets.get(params.get("asset")) : null;
+const review = /^\d+$/.test(seedText) && seed <= 4294967295 ? assets.get(assetKey) : null;
 
 if (review) {
   for (const id of ["scroll", "chat", "access", "hint", "fps"]) {
@@ -304,8 +309,9 @@ listen(canvas, "pointerdown", (ev) => {
 
 let last = performance.now();
 let frames = 0;
+let frameTimeSum = 0;
 let fpsStart = last;
-window.innStats = { fps: 0, frames: 0 };
+window.innStats = { fps: 0, frames: 0, frameMs: 0 };
 
 
 // Live talk with Brenna over Phoenix Channels.
@@ -508,6 +514,7 @@ function frame(now) {
     drawReview();
     return;
   }
+  const frameStart = performance.now();
   resize();
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
@@ -517,12 +524,16 @@ function frame(now) {
   e.inn_frame(game, dt);
   scroll.style.display = e.inn_scroll(game) ? "block" : "none";
   renderChat();
+  frameTimeSum += performance.now() - frameStart;
   frames++;
   window.innStats.frames++;
   if (now - fpsStart >= 1000) {
+    const avgMs = frameTimeSum / frames;
     window.innStats.fps = Math.round((frames * 1000) / (now - fpsStart));
-    fpsBox.textContent = window.innStats.fps + " fps";
+    window.innStats.frameMs = avgMs;
+    fpsBox.textContent = window.innStats.fps + " fps · " + avgMs.toFixed(1) + " ms";
     frames = 0;
+    frameTimeSum = 0;
     fpsStart = now;
   }
   requestAnimationFrame(frame);
@@ -533,4 +544,10 @@ window.innDebug = {
   x: () => e.inn_x(game),
   z: () => e.inn_z(game),
   phase: () => e.inn_phase(game),
+  drawReview: () => {
+    if (!review) return 0;
+    const t0 = performance.now();
+    review(e, game, seed, light);
+    return performance.now() - t0;
+  },
 };

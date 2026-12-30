@@ -1,0 +1,179 @@
+{
+  "id": "valley_inn",
+  "name": "Valley Inn",
+  "enclosing_place": "tin_valley_village",
+  "keeper": "innkeep",
+  "fixtures": [
+    {
+      "id": "hearth",
+      "kind": "open_hearth"
+    },
+    {
+      "id": "bar_counter",
+      "kind": "bar_desk"
+    }
+  ],
+  "containers": [
+    {
+      "id": "bar_counter",
+      "kind": "bar_desk",
+      "drawn": true,
+      "keeper": "innkeep",
+      "stock_in": "bar_counter"
+    },
+    {
+      "id": "hidden_chest",
+      "kind": "chest",
+      "state": "closed",
+      "hidden": true,
+      "drawn": false,
+      "items": [
+        "torch"
+      ]
+    },
+    {
+      "id": "hidden_lockbox",
+      "kind": "lockbox",
+      "state": "locked",
+      "hidden": true,
+      "drawn": false,
+      "items": [
+        "quills_letter"
+      ]
+    }
+  ],
+  "exits": [
+    {
+      "id": "main_door",
+      "symbol": "D",
+      "to": "tin_valley_village",
+      "kind": "main_door",
+      "passable": true
+    },
+    {
+      "id": "kitchen_back_door",
+      "symbol": "d",
+      "to": "inn_yard",
+      "kind": "kitchen_back_door",
+      "passable": true
+    },
+    {
+      "id": "stairs_up",
+      "symbol": "S",
+      "to": "valley_inn_upstairs",
+      "kind": "stairs_up",
+      "dz": 1,
+      "passable": true
+    },
+    {
+      "id": "stairs_down",
+      "symbol": "s",
+      "to": "valley_inn_cellar",
+      "kind": "stairs_down",
+      "dz": -1,
+      "passable": true
+    }
+  ],
+  "materials": {
+    "floor": "stone",
+    "wall": "plaster",
+    "beam": "wood",
+    "fixture": "wood",
+    "hearth": "stone",
+    "door": "wood",
+    "stair": "wood"
+  },
+  "seed": 1,
+  "grid": {
+    "cell_m": 1,
+    "north_row": 0,
+    "legend": {
+      "#": {
+        "item": "wall",
+        "blocks": true,
+        "opaque": true
+      },
+      "D": {
+        "item": "main door",
+        "opaque": true
+      },
+      "d": {
+        "item": "kitchen back door",
+        "opaque": true
+      },
+      "+": {
+        "item": "inner door",
+        "opaque": true
+      },
+      "=": {
+        "item": "bar desk",
+        "blocks": true
+      },
+      "B": {
+        "item": "barrels",
+        "blocks": true
+      },
+      "T": {
+        "item": "table",
+        "blocks": true
+      },
+      "C": {
+        "item": "chair"
+      },
+      "H": {
+        "item": "open hearth",
+        "blocks": true
+      },
+      "W": {
+        "item": "hearth brickwork",
+        "blocks": true,
+        "opaque": true
+      },
+      "K": {
+        "item": "kitchen hearth",
+        "blocks": true
+      },
+      "S": {
+        "item": "stairs up",
+        "link": {
+          "dz": 1
+        }
+      },
+      "s": {
+        "item": "stairs down",
+        "link": {
+          "dz": -1
+        }
+      },
+      "X": {
+        "item": "store",
+        "blocks": true
+      },
+      ".": {
+        "item": "floor"
+      }
+    },
+    "rows": [
+      "#########D##########",
+      "#B=====.......S....#",
+      "#B.................#",
+      "#B..T.C......T.C...#",
+      "#B..C........C.....#",
+      "#..................#",
+      "#..T.C..HHHH..T.C..#",
+      "#..C....HHHH..C....#",
+      "#.......HHHH.......#",
+      "#######+WWWW+#######",
+      "#...#...KKKK.......#",
+      "#.X.+...KKKK.......#",
+      "#...#..............#",
+      "#####..............#",
+      "#..s...............#",
+      "#..................#",
+      "#.........T........#",
+      "#..................#",
+      "#..................#",
+      "#########d##########"
+    ]
+  }
+}

@@ -1,0 +1,549 @@
+// Pure place generator: turns a place description into continuous walls, openings, fixtures and colliders.
+// One description feeds both drawing and collision shapes.
+namespace rules.place_gen
+
+pub const WALL_T: f32 = 0.36
+pub const WALL_H_OUTER: f32 = 3.4
+pub const WALL_H_INNER: f32 = 2.1
+pub const WALL_H_LOW: f32 = 0.55
+
+@derive(Copy, Eq)
+pub enum Material { Wood, Stone, Plaster }
+
+@derive(Copy, Eq)
+pub struct Materials {
+    pub floor: Material
+    pub wall: Material
+    pub beam: Material
+    pub fixture: Material
+    pub hearth: Material
+    pub door: Material
+    pub stair: Material
+}
+
+pub struct PlaceDesc {
+    pub cols: u64
+    pub rows: u64
+    pub cell_m: f32
+    pub default_seed: u32
+    pub materials: Materials
+    pub grid: Vec<str>
+}
+
+@derive(Copy, Eq)
+pub enum WallSide { North, East, South, West, Floor }
+
+@derive(Copy, Eq)
+pub enum OpeningKind { MainDoor, BackDoor, InnerDoor, StairsUp, StairsDown }
+
+@derive(Copy, Eq)
+pub enum FixtureKind { Bar, Barrel, Table, OpenHearth, HearthBrickwork, KitchenHearth, Store }
+
+@derive(Copy)
+pub struct WallSeg {
+    pub x0: f32
+    pub z0: f32
+    pub x1: f32
+    pub z1: f32
+    pub height: f32
+    pub low: bool
+    pub horizontal: bool
+    pub material: Material
+}
+
+@derive(Copy)
+pub struct Opening {
+    pub x: f32
+    pub z: f32
+    pub width: f32
+    pub height: f32
+    pub side: WallSide
+    pub kind: OpeningKind
+    pub low: bool
+    pub material: Material
+}
+
+@derive(Copy)
+pub struct Fixture {
+    pub kind: FixtureKind
+    pub cx: f32
+    pub cz: f32
+    pub half_x: f32
+    pub half_z: f32
+    pub height: f32
+    pub yaw: f32
+    pub seed: u32
+    pub material: Material
+}
+
+@derive(Copy)
+pub struct Chair {
+    pub cx: f32
+    pub cz: f32
+    pub yaw: f32
+    pub table_x: f32
+    pub table_z: f32
+    pub material: Material
+}
+
+pub struct GeneratedPlace {
+    pub width: f32
+    pub depth: f32
+    pub seed: u32
+    pub materials: Materials
+    pub walls: Vec<WallSeg>
+    pub openings: Vec<Opening>
+    pub fixtures: Vec<Fixture>
+    pub chairs: Vec<Chair>
+    pub colliders: Vec<rules.place.Box2>
+}
+
+priv fn cell_at(grid: [str], cols: u64, rows: u64, c: i64, r: i64) -> u8 {
+    if c < 0 || r < 0 || c.to_u64() >= cols || r.to_u64() >= rows { return 46u8 } // '.'
+    std.bytes.of_str(grid[r.to_u64()])[c.to_u64()]
+}
+
+priv fn is_wall_line(ch: u8) -> bool {
+    // '#' (35), 'D' (68), 'd' (100), '+' (43), 'W' (87)
+    ch == 35u8 || ch == 68u8 || ch == 100u8 || ch == 43u8 || ch == 87u8
+}
+
+priv fn signed_noise(a: u32, b: u32, seed: u32) -> f32 {
+    rules.surface_noise.hash(a, b, seed) * 2.0 - 1.0
+}
+
+pub fn fixture_box(f: Fixture) -> rules.place.Box2 {
+    let ca = std.f32.abs(std.f32.cos(f.yaw))
+    let sa = std.f32.abs(std.f32.sin(f.yaw))
+    let ex = f.half_x * ca + f.half_z * sa
+    let ez = f.half_x * sa + f.half_z * ca
+    rules.place.Box2 { x0: f.cx - ex, z0: f.cz - ez, x1: f.cx + ex, z1: f.cz + ez }
+}
+
+priv fn opening_clearance(op: Opening) -> rules.place.Box2 {
+    let pad = match op.kind {
+        .StairsUp => 0.55
+        .StairsDown => 0.55
+        _ => 0.72
+    }
+    let rx = op.width * 0.5 + pad
+    let rz = op.width * 0.5 + pad
+    rules.place.Box2 { x0: op.x - rx, z0: op.z - rz, x1: op.x + rx, z1: op.z + rz }
+}
+
+priv fn push_out_of_box(cx: f32, cz: f32, ex: f32, ez: f32, b: rules.place.Box2) -> (f32, f32) {
+    let min_x = b.x0 - ex
+    let max_x = b.x1 + ex
+    let min_z = b.z0 - ez
+    let max_z = b.z1 + ez
+    if cx <= min_x || cx >= max_x || cz <= min_z || cz >= max_z {
+        return (cx, cz)
+    }
+    let dl = cx - min_x
+    let dr = max_x - cx
+    let db = cz - min_z
+    let dt = max_z - cz
+    let best = dl
+    let nx = min_x - 0.02
+    let nz = cz
+    if dr < best { best = dr; nx = max_x + 0.02; nz = cz }
+    if db < best { best = db; nx = cx; nz = min_z - 0.02 }
+    if dt < best { nx = cx; nz = max_z + 0.02 }
+    (nx, nz)
+}
+
+// Keeps a placed shape inside the outer walls, clear of internal walls and clear of all openings.
+pub fn keep_clear(
+    cx_in: f32,
+    cz_in: f32,
+    ex: f32,
+    ez: f32,
+    width: f32,
+    depth: f32,
+    walls: [WallSeg],
+    openings: [Opening],
+) -> (f32, f32) {
+    let margin = WALL_T + 0.04
+    let lo_x = margin + ex
+    let hi_x = width - margin - ex
+    let lo_z = margin + ez
+    let hi_z = depth - margin - ez
+    let cx = if lo_x <= hi_x { std.f32.clamp(cx_in, lo_x, hi_x) } else { width * 0.5 }
+    let cz = if lo_z <= hi_z { std.f32.clamp(cz_in, lo_z, hi_z) } else { depth * 0.5 }
+    for _pass in 0..3 {
+        for op in openings {
+            let (nx, nz) = push_out_of_box(cx, cz, ex, ez, opening_clearance(op))
+            cx = nx
+            cz = nz
+        }
+        for w in walls {
+            let is_outer = w.x0 <= 0.01 || w.x1 >= width - 0.01 || w.z0 <= 0.01 || w.z1 >= depth - 0.01
+            if !is_outer {
+                let wb = rules.place.Box2 { x0: w.x0 - 0.03, z0: w.z0 - 0.03, x1: w.x1 + 0.03, z1: w.z1 + 0.03 }
+                let (nx, nz) = push_out_of_box(cx, cz, ex, ez, wb)
+                cx = nx
+                cz = nz
+            }
+        }
+        if lo_x <= hi_x { cx = std.f32.clamp(cx, lo_x, hi_x) }
+        if lo_z <= hi_z { cz = std.f32.clamp(cz, lo_z, hi_z) }
+    }
+    (cx, cz)
+}
+
+priv fn extract_walls(grid: [str], cols: u64, rows: u64, cell_m: f32, mat: Material) -> Vec<WallSeg> {
+    let walls: Vec<WallSeg> = []
+    let width = cols.to_f32() * cell_m
+    let depth = rows.to_f32() * cell_m
+
+    // Horizontal wall runs.
+    for r in 0..rows {
+        let ri = r.to_i64()
+        let c: u64 = 0
+        while c < cols {
+            let ci = c.to_i64()
+            let ch = cell_at(grid, cols, rows, ci, ri)
+            let has_h = is_wall_line(cell_at(grid, cols, rows, ci - 1, ri))
+                || is_wall_line(cell_at(grid, cols, rows, ci + 1, ri))
+            if ch == 35u8 && has_h {
+                let c0 = c
+                while c + 1 < cols && cell_at(grid, cols, rows, (c + 1).to_i64(), ri) == 35u8 {
+                    c += 1
+                }
+                let c1 = c
+                let x0 = if c0 == 0 {
+                    0.0
+                } else {
+                    let c0i = c0.to_i64()
+                    let has_v = is_wall_line(cell_at(grid, cols, rows, c0i, ri - 1))
+                        || is_wall_line(cell_at(grid, cols, rows, c0i, ri + 1))
+                    let left_line = is_wall_line(cell_at(grid, cols, rows, c0i - 1, ri))
+                    if has_v && !left_line { (c0.to_f32() + 0.5) * cell_m - WALL_T * 0.5 } else { c0.to_f32() * cell_m }
+                }
+                let x1 = if c1 == cols - 1 {
+                    width
+                } else {
+                    let c1i = c1.to_i64()
+                    let has_v = is_wall_line(cell_at(grid, cols, rows, c1i, ri - 1))
+                        || is_wall_line(cell_at(grid, cols, rows, c1i, ri + 1))
+                    let right_line = is_wall_line(cell_at(grid, cols, rows, c1i + 1, ri))
+                    if has_v && !right_line { (c1.to_f32() + 0.5) * cell_m + WALL_T * 0.5 } else { (c1 + 1).to_f32() * cell_m }
+                }
+                let (z0, z1, height, low) = if r == 0 {
+                    (depth - WALL_T, depth, WALL_H_OUTER, false)
+                } else if r == rows - 1 {
+                    (0.0f32, WALL_T, WALL_H_LOW, true)
+                } else {
+                    let cz = (rows.to_f32() - 0.5 - r.to_f32()) * cell_m
+                    (cz - WALL_T * 0.5, cz + WALL_T * 0.5, WALL_H_INNER, false)
+                }
+                walls.push(WallSeg { x0: x0, z0: z0, x1: x1, z1: z1, height: height, low: low, horizontal: true, material: mat })
+            }
+            c += 1
+        }
+    }
+
+    // Vertical wall runs.
+    for c in 0..cols {
+        let ci = c.to_i64()
+        let r: u64 = 0
+        while r < rows {
+            let ri = r.to_i64()
+            let ch = cell_at(grid, cols, rows, ci, ri)
+            let has_v = is_wall_line(cell_at(grid, cols, rows, ci, ri - 1))
+                || is_wall_line(cell_at(grid, cols, rows, ci, ri + 1))
+            if ch == 35u8 && has_v {
+                let r0 = r
+                while r + 1 < rows && cell_at(grid, cols, rows, ci, (r + 1).to_i64()) == 35u8 {
+                    r += 1
+                }
+                let r1 = r
+                let z1 = if r0 == 0 {
+                    depth
+                } else {
+                    let r0i = r0.to_i64()
+                    let has_h = is_wall_line(cell_at(grid, cols, rows, ci - 1, r0i))
+                        || is_wall_line(cell_at(grid, cols, rows, ci + 1, r0i))
+                    let up_line = is_wall_line(cell_at(grid, cols, rows, ci, r0i - 1))
+                    if has_h && !up_line {
+                        (rows.to_f32() - 0.5 - r0.to_f32()) * cell_m + WALL_T * 0.5
+                    } else {
+                        (rows - r0).to_f32() * cell_m
+                    }
+                }
+                let z0 = if r1 == rows - 1 {
+                    0.0
+                } else {
+                    let r1i = r1.to_i64()
+                    let has_h = is_wall_line(cell_at(grid, cols, rows, ci - 1, r1i))
+                        || is_wall_line(cell_at(grid, cols, rows, ci + 1, r1i))
+                    let down_line = is_wall_line(cell_at(grid, cols, rows, ci, r1i + 1))
+                    if has_h && !down_line {
+                        (rows.to_f32() - 0.5 - r1.to_f32()) * cell_m - WALL_T * 0.5
+                    } else {
+                        (rows - 1 - r1).to_f32() * cell_m
+                    }
+                }
+                let (x0, x1, height, low) = if c == 0 {
+                    (0.0f32, WALL_T, WALL_H_OUTER, false)
+                } else if c == cols - 1 {
+                    (width - WALL_T, width, WALL_H_LOW, true)
+                } else {
+                    let cx = (c.to_f32() + 0.5) * cell_m
+                    (cx - WALL_T * 0.5, cx + WALL_T * 0.5, WALL_H_INNER, false)
+                }
+                walls.push(WallSeg { x0: x0, z0: z0, x1: x1, z1: z1, height: height, low: low, horizontal: false, material: mat })
+            }
+            r += 1
+        }
+    }
+
+    move walls
+}
+
+priv fn extract_openings(grid: [str], cols: u64, rows: u64, cell_m: f32, mats: Materials) -> Vec<Opening> {
+    let openings: Vec<Opening> = []
+    let width = cols.to_f32() * cell_m
+    let depth = rows.to_f32() * cell_m
+    for r in 0..rows {
+        for c in 0..cols {
+            let ci = c.to_i64()
+            let ri = r.to_i64()
+            let ch = cell_at(grid, cols, rows, ci, ri)
+            let cx = (c.to_f32() + 0.5) * cell_m
+            let cz = (rows.to_f32() - 0.5 - r.to_f32()) * cell_m
+            if ch == 68u8 || ch == 100u8 || ch == 43u8 { // 'D', 'd', '+'
+                let kind = if ch == 68u8 {
+                    OpeningKind.MainDoor
+                } else if ch == 100u8 {
+                    OpeningKind.BackDoor
+                } else {
+                    OpeningKind.InnerDoor
+                }
+                let (side, ox, oz, low, h) = if r == 0 {
+                    (WallSide.North, cx, depth - WALL_T * 0.5, false, 2.25f32)
+                } else if r == rows - 1 {
+                    (WallSide.South, cx, WALL_T * 0.5, true, 2.25f32)
+                } else if c == 0 {
+                    (WallSide.West, WALL_T * 0.5, cz, false, 2.25f32)
+                } else if c == cols - 1 {
+                    (WallSide.East, width - WALL_T * 0.5, cz, true, 2.25f32)
+                } else {
+                    let horiz = is_wall_line(cell_at(grid, cols, rows, ci - 1, ri))
+                        || is_wall_line(cell_at(grid, cols, rows, ci + 1, ri))
+                    if horiz {
+                        (WallSide.North, cx, cz, false, 1.95f32)
+                    } else {
+                        (WallSide.West, cx, cz, false, 1.95f32)
+                    }
+                }
+                openings.push(Opening {
+                    x: ox, z: oz, width: cell_m, height: h,
+                    side: side, kind: kind, low: low, material: mats.door,
+                })
+            } else if ch == 83u8 || ch == 115u8 { // 'S', 's'
+                let kind = if ch == 83u8 { OpeningKind.StairsUp } else { OpeningKind.StairsDown }
+                let h = if ch == 83u8 { 2.5 } else { 1.4 }
+                openings.push(Opening {
+                    x: cx, z: cz, width: 1.15, height: h,
+                    side: WallSide.Floor, kind: kind, low: false, material: mats.stair,
+                })
+            }
+        }
+    }
+    move openings
+}
+
+priv fn add_rect_group(
+    mut out: Vec<Fixture>,
+    grid: [str],
+    cols: u64,
+    rows: u64,
+    cell_m: f32,
+    sym: u8,
+    kind: FixtureKind,
+    height: f32,
+    inset_x: f32,
+    inset_z: f32,
+    seed: u32,
+    mat: Material,
+) {
+    let found = false
+    let min_c = cols
+    let max_c: u64 = 0
+    let min_r = rows
+    let max_r: u64 = 0
+    for r in 0..rows {
+        for c in 0..cols {
+            if cell_at(grid, cols, rows, c.to_i64(), r.to_i64()) == sym {
+                if !found {
+                    found = true
+                    min_c = c; max_c = c; min_r = r; max_r = r
+                } else {
+                    if c < min_c { min_c = c }
+                    if c > max_c { max_c = c }
+                    if r < min_r { min_r = r }
+                    if r > max_r { max_r = r }
+                }
+            }
+        }
+    }
+    if !found { return }
+    let x0 = min_c.to_f32() * cell_m + inset_x
+    let x1 = (max_c + 1).to_f32() * cell_m - inset_x
+    let z0 = (rows - 1 - max_r).to_f32() * cell_m + inset_z
+    let z1 = (rows - min_r).to_f32() * cell_m - inset_z
+    out.push(Fixture {
+        kind: kind,
+        cx: (x0 + x1) * 0.5,
+        cz: (z0 + z1) * 0.5,
+        half_x: (x1 - x0) * 0.5,
+        half_z: (z1 - z0) * 0.5,
+        height: height,
+        yaw: 0.0,
+        seed: seed,
+        material: mat,
+    })
+}
+
+pub fn generate(desc: PlaceDesc, seed: u32, include_fixtures: bool) -> GeneratedPlace {
+    let cols = desc.cols
+    let rows = desc.rows
+    let cell_m = desc.cell_m
+    let width = cols.to_f32() * cell_m
+    let depth = rows.to_f32() * cell_m
+    let mats = desc.materials
+
+    let walls = extract_walls(desc.grid, cols, rows, cell_m, mats.wall)
+    let openings = extract_openings(desc.grid, cols, rows, cell_m, mats)
+    let fixtures: Vec<Fixture> = []
+    let chairs: Vec<Chair> = []
+
+    if include_fixtures {
+        // Grouped structural/hearth fixtures.
+        add_rect_group(mut fixtures, desc.grid, cols, rows, cell_m, 87u8, FixtureKind.HearthBrickwork, 2.55, 0.0, 0.04, seed ^ 0x1101, mats.hearth)
+        add_rect_group(mut fixtures, desc.grid, cols, rows, cell_m, 72u8, FixtureKind.OpenHearth, 2.5, 0.08, 0.12, seed ^ 0x1102, mats.hearth)
+        add_rect_group(mut fixtures, desc.grid, cols, rows, cell_m, 75u8, FixtureKind.KitchenHearth, 1.15, 0.10, 0.08, seed ^ 0x1103, mats.hearth)
+
+        // Bar counter ('='): grouped run, shifted slightly south to leave walking space behind the bar.
+        let bar_tmp: Vec<Fixture> = []
+        add_rect_group(mut bar_tmp, desc.grid, cols, rows, cell_m, 61u8, FixtureKind.Bar, 1.08, 0.05, 0.08, seed ^ 0x2201, mats.fixture)
+        for b in bar_tmp {
+            let (bx, bz) = keep_clear(b.cx, b.cz - 0.18, b.half_x, b.half_z, width, depth, walls, openings)
+            fixtures.push(Fixture {
+                kind: b.kind, cx: bx, cz: bz, half_x: b.half_x, half_z: b.half_z,
+                height: b.height, yaw: 0.0, seed: b.seed, material: b.material,
+            })
+        }
+
+        // Individual cell fixtures: barrels ('B'), tables ('T'), store ('X').
+        let table_spots: Vec<rules.place.Spot> = []
+        for r in 0..rows {
+            for c in 0..cols {
+                let ch = cell_at(desc.grid, cols, rows, c.to_i64(), r.to_i64())
+                let base_x = (c.to_f32() + 0.5) * cell_m
+                let base_z = (rows.to_f32() - 0.5 - r.to_f32()) * cell_m
+                let fseed = seed ^ ((c * 31 + r * 97 + 1).to_u32() * 7919u32)
+                if ch == 66u8 { // 'B' barrel
+                    let rad = 0.35 + rules.surface_noise.hash(c.to_u32(), r.to_u32(), seed ^ 0x3001) * 0.06
+                    let ox = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x3002) * 0.09
+                    let oz = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x3003) * 0.09
+                    let (fx, fz) = keep_clear(base_x + ox, base_z + oz, rad, rad, width, depth, walls, openings)
+                    fixtures.push(Fixture {
+                        kind: FixtureKind.Barrel, cx: fx, cz: fz, half_x: rad, half_z: rad,
+                        height: 0.96, yaw: 0.0, seed: fseed, material: mats.fixture,
+                    })
+                } else if ch == 84u8 { // 'T' table
+                    let ox = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x4001) * 0.14
+                    let oz = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x4002) * 0.14
+                    let yaw = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x4003) * 0.11
+                    let hx: f32 = 0.78
+                    let hz: f32 = 0.52
+                    let ca = std.f32.abs(std.f32.cos(yaw))
+                    let sa = std.f32.abs(std.f32.sin(yaw))
+                    let ex = hx * ca + hz * sa
+                    let ez = hx * sa + hz * ca
+                    let (fx, fz) = keep_clear(base_x + ox, base_z + oz, ex, ez, width, depth, walls, openings)
+                    fixtures.push(Fixture {
+                        kind: FixtureKind.Table, cx: fx, cz: fz, half_x: hx, half_z: hz,
+                        height: 0.78, yaw: yaw, seed: fseed, material: mats.fixture,
+                    })
+                    table_spots.push(rules.place.Spot { x: fx, z: fz })
+                } else if ch == 88u8 { // 'X' store crates/shelves
+                    let ox = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x5001) * 0.10
+                    let oz = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x5002) * 0.10
+                    let hx: f32 = 0.65
+                    let hz: f32 = 0.55
+                    let (fx, fz) = keep_clear(base_x + ox, base_z + oz, hx, hz, width, depth, walls, openings)
+                    fixtures.push(Fixture {
+                        kind: FixtureKind.Store, cx: fx, cz: fz, half_x: hx, half_z: hz,
+                        height: 1.05, yaw: 0.0, seed: fseed, material: mats.fixture,
+                    })
+                }
+            }
+        }
+
+        // Chairs ('C'): each chair faces the nearest table, with a small seeded offset and yaw jitter.
+        for r in 0..rows {
+            for c in 0..cols {
+                if cell_at(desc.grid, cols, rows, c.to_i64(), r.to_i64()) == 67u8 {
+                    let base_x = (c.to_f32() + 0.5) * cell_m
+                    let base_z = (rows.to_f32() - 0.5 - r.to_f32()) * cell_m
+                    let ox = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x6001) * 0.09
+                    let oz = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x6002) * 0.09
+                    let (cx, cz) = keep_clear(base_x + ox, base_z + oz, 0.28, 0.28, width, depth, walls, openings)
+                    let tx = cx
+                    let tz = cz + 1.0
+                    let best_d: f32 = 100000.0
+                    for t in table_spots {
+                        let dx = t.x - cx
+                        let dz = t.z - cz
+                        let d2 = dx * dx + dz * dz
+                        if d2 < best_d {
+                            best_d = d2
+                            tx = t.x
+                            tz = t.z
+                        }
+                    }
+                    let jitter = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x6003) * 0.10
+                    let yaw = std.f32.atan2(tx - cx, tz - cz) + jitter
+                    chairs.push(Chair { cx: cx, cz: cz, yaw: yaw, table_x: tx, table_z: tz, material: mats.fixture })
+                }
+            }
+        }
+    }
+
+    // Colliders follow the exact generated walls and solid fixtures.
+    let colliders: Vec<rules.place.Box2> = []
+    for w in walls {
+        colliders.push(rules.place.Box2 { x0: w.x0, z0: w.z0, x1: w.x1, z1: w.z1 })
+    }
+    for f in fixtures {
+        colliders.push(fixture_box(f))
+    }
+
+    GeneratedPlace {
+        width: width,
+        depth: depth,
+        seed: seed,
+        materials: mats,
+        walls: move walls,
+        openings: move openings,
+        fixtures: move fixtures,
+        chairs: move chairs,
+        colliders: move colliders,
+    }
+}
+
+pub fn blocked_in(place: GeneratedPlace, x: f32, z: f32) -> bool {
+    let r = rules.place.RADIUS
+    if x < r || z < r || x > place.width - r || z > place.depth - r { return true }
+    for b in place.colliders {
+        let cx = std.f32.clamp(x, b.x0, b.x1)
+        let cz = std.f32.clamp(z, b.z0, b.z1)
+        let dx = x - cx
+        let dz = z - cz
+        if dx * dx + dz * dz < r * r { return true }
+    }
+    false
+}
