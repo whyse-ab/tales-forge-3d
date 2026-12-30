@@ -1,5 +1,5 @@
 import { Socket } from "./phoenix.js";
-import { gpuTimer } from "./gpu_timer.js";
+import { gpuTimer, passes } from "./gpu_timer.js";
 
 // Connects the Blood WebAssembly build to the browser: WebGL2, keys, taps and the scroll.
 const params = new URLSearchParams(location.search);
@@ -15,10 +15,27 @@ const assets = new Map([
   ["kitchen", reviewView(5)],
   ["bar", reviewView(6)],
   ...[0, 1, 2, 3].map((quarter) => ["camera-" + quarter * 90, reviewView(7 + quarter)]),
+  ["stress", reviewView(11)],
+  ["stress-under", reviewView(12)],
 ]);
+const stressReview = ["stress", "stress-under"].includes(params.get("asset"));
+const stress = params.get("scene") === "stress" || stressReview;
+
+function numberParam(name, fallback, pattern, min, max) {
+  const raw = params.get(name);
+  if (raw === null || !pattern.test(raw)) return fallback;
+  return Math.min(max, Math.max(min, Number(raw)));
+}
+const treeCount = numberParam("trees", 30, /^\d+$/, 0, 120);
+const leafDensity = numberParam("leaves", 1, /^(\d+(\.\d*)?|\.\d+)$/, 0, 8);
+const shadowsOn = params.get("shadows") !== "0";
 const assetName = params.get("asset");
 const seedText = params.get("seed") ?? "";
 const seed = Number(seedText);
+// The stress seed from the URL, or 1 when the URL has no valid u32 seed.
+function validStressSeed() {
+  return /^\d+$/.test(seedText) && seed <= 4294967295 ? seed : 1;
+}
 const light = params.get("light") ?? "dusk";
 const knownLight = light === "dusk" || light === "neutral";
 const review = knownLight && /^\d+$/.test(seedText) && seed <= 4294967295 ? assets.get(assetName) : null;
@@ -72,6 +89,17 @@ function unbindTextures() {
 }
 
 let multisample = null;
+let shadowMap = null;
+
+// Counts the draw calls and triangles of every pass in the frame.
+let drawCalls = 0;
+let triangles = 0;
+let gpu = null;
+
+function countDraw(count) {
+  drawCalls++;
+  triangles += count / 3;
+}
 
 function releaseMultisample() {
   if (!multisample) return;
@@ -185,8 +213,57 @@ const env = {
     gl.enable(gl.DEPTH_TEST);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   },
-  gl_draw: (count) => gl.drawArrays(gl.TRIANGLES, 0, count),
-  gl_draw_range: (first, count) => gl.drawArrays(gl.TRIANGLES, first, count),
+  gl_draw(count) {
+    if (count === 0) return;
+    countDraw(count);
+    gl.drawArrays(gl.TRIANGLES, 0, count);
+  },
+  gl_draw_range(first, count) {
+    if (count === 0) return;
+    countDraw(count);
+    gl.drawArrays(gl.TRIANGLES, first, count);
+  },
+  gl_pass: (id) => gpu.pass(id),
+  gl_shadow_begin(size) {
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    if (!shadowMap) {
+      shadowMap = { framebuffer: gl.createFramebuffer(), texture: gl.createTexture() };
+      gl.bindTexture(gl.TEXTURE_2D, shadowMap.texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, shadowMap.framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowMap.texture, 0);
+      gl.drawBuffers([gl.NONE]);
+      gl.readBuffer(gl.NONE);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        fail("The browser could not create the shadow map.");
+      }
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, shadowMap.framebuffer);
+    gl.viewport(0, 0, size, size);
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    gl.enable(gl.DEPTH_TEST);
+    gl.clearDepth(1);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1.5, 2.0);
+  },
+  gl_shadow_end() {
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, shadowMap.texture);
+    gl.activeTexture(gl.TEXTURE0);
+  },
+  gl_shadow_texture(p, np, nn) {
+    gl.uniform1i(gl.getUniformLocation(programs[p - 1], text(np, nn)), 3);
+  },
   gl_begin(w, h) {
     unbindTextures();
     w = Math.max(1, w);
@@ -271,6 +348,14 @@ const { instance } = await WebAssembly.instantiateStreaming(fetch("inn.wasm"), {
 e = instance.exports;
 if (e.__wasm_call_ctors) e.__wasm_call_ctors();
 const game = e.inn_new(keepMoving);
+gpu = gpuTimer(gl);
+if (stress) {
+  e.inn_stress(game, validStressSeed(), treeCount, leafDensity, shadowsOn ? 1 : 0);
+  document.title = "Tales Forge — Stress scene";
+  document.body.classList.add("stress");
+  document.getElementById("scroll").hidden = true;
+  document.getElementById("hint").textContent = "Q/E turn · scroll zoom · R centre";
+}
 
 function listen(target, type, handler, options) {
   if (!review) target.addEventListener(type, handler, options);
@@ -405,7 +490,6 @@ let frames = 0;
 let frameTimeSum = 0;
 let fpsStart = last;
 window.innStats = { fps: 0, frames: 0, frameMs: 0, gpuMs: null };
-const gpu = gpuTimer(gl);
 const hint = document.getElementById("hint");
 const startX = e.inn_x(game);
 const startZ = e.inn_z(game);
@@ -616,7 +700,7 @@ function connect(params) {
 }
 
 async function startConnection() {
-  if (review) return;
+  if (review || stress) return;
   try {
     const response = await fetch("/3d/token");
     if (!response.ok) return;
@@ -686,6 +770,26 @@ function renderChat() {
 
 startConnection();
 
+// Keeps the last reading of each shadow mode, so the page with shadows off can show the difference.
+const shadowKey = (on) => "stress-shadows-" + [validStressSeed(), treeCount, leafDensity, on ? 1 : 0].join("-");
+
+function shadowComparison(gpuPasses, cpu) {
+  try {
+    const current = { cpu, gpu: gpuPasses === null ? null : gpuPasses.scene + gpuPasses.shadow + gpuPasses.glow,
+      shadow: gpuPasses === null ? null : gpuPasses.shadow };
+    sessionStorage.setItem(shadowKey(shadowsOn), JSON.stringify(current));
+    if (shadowsOn) return "";
+    const previous = JSON.parse(sessionStorage.getItem(shadowKey(true)) || "null");
+    if (!previous) return " · shadows off";
+    const cpuSaved = (previous.cpu - current.cpu).toFixed(1);
+    const gpuSaved = previous.gpu !== null && current.gpu !== null
+      ? " · GPU shadow cost " + (previous.gpu - current.gpu).toFixed(1) + " ms" : "";
+    return " · shadows off · difference from shadows on: CPU " + cpuSaved + " ms" + gpuSaved;
+  } catch {
+    return shadowsOn ? "" : " · shadows off";
+  }
+}
+
 function frame(now) {
   if (review) {
     drawReview();
@@ -698,6 +802,8 @@ function frame(now) {
   let mask = 0;
   for (const b of keys) mask |= b;
   e.inn_keys(game, mask);
+  drawCalls = 0;
+  triangles = 0;
   gpu.draw(() => e.inn_frame(game, dt));
   if (!hint.classList.contains("faded") && (e.inn_x(game) !== startX || e.inn_z(game) !== startZ)) {
     hint.classList.add("faded");
@@ -719,10 +825,19 @@ function frame(now) {
     const avgMs = frameTimeSum / frames;
     window.innStats.fps = Math.round((frames * 1000) / (now - fpsStart));
     window.innStats.frameMs = avgMs;
-    const gpuMs = gpu.take();
+    const gpuPasses = gpu.take();
+    const gpuMs = gpuPasses === null ? null : passes.reduce((sum, name) => sum + gpuPasses[name], 0);
     window.innStats.gpuMs = gpuMs;
-    const gpuText = gpuMs === null ? "GPU n/a" : "GPU " + gpuMs.toFixed(1) + " ms";
-    fpsBox.textContent = window.innStats.fps + " fps · CPU " + avgMs.toFixed(1) + " ms · " + gpuText;
+    window.innStats.gpuPasses = gpuPasses;
+    window.innStats.triangles = triangles;
+    window.innStats.drawCalls = drawCalls;
+    const shadows = stress && !shadowsOn;
+    const gpuText = gpuMs === null ? "GPU n/a" : "GPU " + passes.map((name) =>
+      name + " " + (name === "shadow" && shadows ? "0.0" : gpuPasses[name].toFixed(1))).join(" · ") + " ms";
+    let counter = window.innStats.fps + " fps · CPU " + avgMs.toFixed(1) + " ms · " + gpuText +
+      " · " + triangles + " triangles · " + drawCalls + " draw calls";
+    if (stress) counter += shadowComparison(gpuPasses, avgMs);
+    fpsBox.textContent = counter;
     frames = 0;
     frameTimeSum = 0;
     fpsStart = now;

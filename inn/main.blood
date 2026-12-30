@@ -21,6 +21,8 @@ pub struct Game {
     height: u32
     program: u32
     character_program: u32
+    shadow_program: u32
+    shadow_static_count: u32
     static_buf: u32
     static_vao: u32
     static_count: u32
@@ -32,6 +34,7 @@ pub struct Game {
     // Review view: 0 = the inn, 1 = fire, 2 = stone, 3 = wood, 4 = Brenna,
     // 5 = the character behind the kitchen wall, 6 = the character behind the bar.
     // 7 to 10 = the play view at the middle zoom, from each of the four angles.
+    // 11 = the stress scene from the normal camera, 12 = under the trees.
     view: u32
     review: bool
     fire: inn.fire.Fire
@@ -50,7 +53,12 @@ flat out int v_floor;
 out vec3 v_n;
 out vec3 v_c;
 out vec3 v_w;
+out vec2 v_uv;
 void main() {
+    // Leaf cards come first in a clearing's mesh. Each card has six vertices.
+    vec2 corners[6] = vec2[6](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0),
+                              vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
+    v_uv = corners[gl_VertexID % 6];
     v_n = a_normal;
     v_c = a_colour;
     v_w = a_pos;
@@ -80,7 +88,10 @@ uniform vec4 u_player;
 uniform sampler2D u_surface;
 flat in int v_material;
 flat in int v_floor;
+in vec2 v_uv;
 out vec4 o;
+${inn.forest.LEAF_MASK}
+${inn.sun_shadow.RECEIVE}
 
 // The same tube as rules.sight_cut: from the character's chest to the camera.
 bool sight_cut(vec3 p) {
@@ -141,6 +152,7 @@ float surface_detail(vec3 p, vec3 n) {
 void main() {
     vec3 n = normalize(v_n);
     float pixel = max(length(dFdx(v_w)), length(dFdy(v_w)));
+    if (v_material == 13 && outside_leaves(v_uv)) discard;
     if (sight_cut(v_w)) discard;
     vec3 to_h = u_hearth.xyz - v_w;
     float d = length(to_h);
@@ -212,6 +224,19 @@ void main() {
             light = max(light, vec3(0.48, 0.50, 0.58) * (0.85 + 0.15 * sky));
         }
     }
+    if (u_sun_shadow.x > 0.5) {
+        // Sunlight for the clearing. Leaves receive light on both sides.
+        float facing = dot(n, u_sun.xyz);
+        if (v_material == 13) facing = abs(facing);
+        float direct = max(facing, 0.0) * sunlight(v_w, n);
+        vec3 ambient = vec3(0.25, 0.29, 0.34) * (0.85 + 0.15 * sky);
+        vec3 sun = vec3(0.88, 0.82, 0.68) * direct;
+        if (u_neutral.x > 0.5) {
+            ambient = vec3(0.38);
+            sun = vec3(0.62 * direct);
+        }
+        light = ambient + sun;
+    }
     vec3 base = surface_colour(v_c, v_w, n, pixel, v_material);
     if (v_material == 2) {
         // Plaster in shadow takes a warmer ochre tone.
@@ -274,12 +299,16 @@ fn prepare(mut g: Game) needs { inn.host.Gl } {
     if g.ready { return }
     g.program = inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FS))
     g.character_program = inn.characters.create_program(VS, FS)
-    let mesh = if g.view == 3 {
-        inn.props.wood_review(g.seed)
+    let mesh: Vec<f32> = []
+    if g.view == 3 {
+        inn.props.wood_review(mut mesh, g.seed)
     } else {
-        inn.generated_space.build(g.place)
+        g.shadow_static_count = inn.generated_space.build(mut mesh, g.place)
     }
     g.static_count = (mesh.len() / inn.mesh.STRIDE).to_u32()
+    if g.place.clearing.active {
+        g.shadow_program = inn.sun_shadow.create(VS)
+    }
     g.static_buf = inn.host.Gl.buffer()
     inn.host.Gl.upload(g.static_buf, mesh)
     g.static_vao = setup_layout(g.static_buf)
@@ -346,6 +375,20 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<inn.characters.Character>) {
     let out: Vec<f32> = []
     let characters: Vec<inn.characters.Character> = []
     let t = g.time
+    if g.place.clearing.active {
+        for i in 0..g.place.clearing.walkers.len() {
+            let w = g.place.clearing.walkers[i]
+            let p = rules.stress.spot(w, t)
+            let stride = std.f32.sin(t * 8.0 * w.speed + w.phase) * 0.55
+            // A looping arm swing. Each character starts at their own point in the loop.
+            let swing = t * 4.2 + w.phase
+            let right = 1.1 + std.f32.sin(swing) * 1.0
+            let left = -1.1 + std.f32.sin(swing) * 1.0 - stride
+            let look = inn.characters.seeded_look(w.seed, i)
+            inn.characters.standing(mut out, p.x, p.z, rules.stress.yaw(w, t), stride, right, 0.0, look, mut characters, left)
+        }
+        return (move out, move characters)
+    }
     let stride = if g.walking { std.f32.sin(g.walk_phase) * 0.55 } else { 0.0 }
     let bob = std.f32.sin(t * 1.6) * 0.02
     if g.view != 4 {
@@ -394,6 +437,32 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<inn.characters.Character>) {
 
 fn draw(mut g: Game) needs { inn.host.Gl } {
     prepare(mut g)
+    let outdoor = g.place.clearing.active
+    let sun_cam = rules.camera.sun(g.place.width, g.place.depth)
+    let sun_vp = rules.camera.view_proj(sun_cam, 1.0)
+    // Characters are built and uploaded once, then drawn by the shadow pass and the scene pass.
+    let dyn: Vec<f32> = []
+    let characters: Vec<inn.characters.Character> = []
+    if g.view != 3 {
+        let (built, built_characters) = build_characters(g)
+        dyn = move built
+        characters = move built_characters
+        inn.host.Gl.bind_layout(g.dyn_vao)
+        inn.host.Gl.upload(g.dyn_buf, dyn)
+    }
+    if outdoor && g.place.clearing.shadows {
+        inn.host.Gl.pass(1)
+        inn.host.Gl.shadow_begin(inn.sun_shadow.SIZE)
+        let sp = g.shadow_program
+        inn.host.Gl.use_program(sp)
+        inn.host.Gl.set_mat(sp, std.bytes.of_str("u_view_proj"), sun_vp)
+        inn.host.Gl.bind_layout(g.static_vao)
+        inn.host.Gl.draw(g.shadow_static_count)
+        inn.host.Gl.bind_layout(g.dyn_vao)
+        inn.host.Gl.draw((dyn.len() / inn.mesh.STRIDE).to_u32())
+        inn.host.Gl.shadow_end()
+    }
+    inn.host.Gl.pass(0)
     let hdr = inn.host.Gl.begin(g.width, g.height) != 0
     inn.host.Gl.viewport(g.width, g.height)
     if g.neutral {
@@ -413,6 +482,8 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
         rules.camera.wood()
     } else if g.view == 4 {
         rules.camera.brenna(rules.place.brenna(g.place))
+    } else if g.view == 12 {
+        rules.camera.under_tree(g.place.clearing)
     } else {
         current_camera(g)
     }
@@ -420,24 +491,25 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     let fire_time = if g.talk.keep_moving { g.time } else { 1.0 }
     let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)
     set_lighting(p, g, vp, h, flicker)
-    let cut = !g.review || g.view == 5 || g.view == 6
+    if outdoor { inn.sun_shadow.set(p, g.place, sun_vp) }
+    let cut = !g.review || g.view == 5 || g.view == 6 || g.view == 11
     set_cut(p, g, cam, cut)
     inn.host.Gl.bind_layout(g.static_vao)
     inn.host.Gl.draw(g.static_count)
     if g.view != 3 {
-        let (dyn, characters) = build_characters(g)
         inn.host.Gl.bind_layout(g.dyn_vao)
-        inn.host.Gl.upload(g.dyn_buf, dyn)
         let cp = g.character_program
         inn.characters.begin(cp, cam)
         set_lighting(cp, g, vp, h, flicker)
+        if outdoor { inn.sun_shadow.set(cp, g.place, sun_vp) }
         for i in 0..characters.len() {
             let character = characters[i]
             // Characters are in the order player, Brenna, guest. The Brenna review draws only Brenna.
             let id = if g.view == 4 { 1u32 } else { i.to_u32() }
-            let opened = if g.talk.keep_moving { rules.blink.openness(g.time, g.seed, id) } else { 1.0 }
+            let blink_seed = if outdoor { g.place.clearing.walkers[i].seed } else { g.seed }
+            let opened = if g.talk.keep_moving { rules.blink.openness(g.time, blink_seed, id) } else { 1.0 }
             // The player and Brenna are never cut. The guest can stand between the player and the camera.
-            set_cut(cp, g, cam, cut && id == 2)
+            set_cut(cp, g, cam, cut && ((outdoor && id != 0) || (!outdoor && id == 2)))
             if id == 0 {
                 inn.host.Gl.set(cp, std.bytes.of_str("u_player"), 1.0, 0.0, 0.0, 0.0)
             }
@@ -446,9 +518,12 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
                 inn.host.Gl.set(cp, std.bytes.of_str("u_player"), 0.0, 0.0, 0.0, 0.0)
             }
         }
-        inn.fire.draw(g.fire, cam, vp, fire_time, g.seed, h)
+        if !outdoor { inn.fire.draw(g.fire, cam, vp, fire_time, g.seed, h) }
     }
-    if hdr { inn.glow.finish(g.glow, g.width, g.height, flicker) }
+    if hdr {
+        inn.host.Gl.pass(2)
+        inn.glow.finish(g.glow, g.width, g.height, flicker)
+    }
 }
 
 @export("inn_new")
@@ -477,6 +552,8 @@ pub fn inn_new(keep_moving: u32) -> u64 {
         height: 1,
         program: 0,
         character_program: 0,
+        shadow_program: 0,
+        shadow_static_count: 0,
         static_buf: 0,
         static_vao: 0,
         static_count: 0,
@@ -492,6 +569,21 @@ pub fn inn_new(keep_moving: u32) -> u64 {
     std.hot.box_new(move g)
 }
 
+fn set_clearing(mut g: Game, seed: u32, trees: u32, leaves: f32, shadows: bool) {
+    g.place = rules.stress.place(seed, trees, leaves, shadows)
+    g.seed = seed
+    g.player = rules.walk.new(rules.stress.spot(g.place.clearing.walkers[0], g.time), rules.stress.yaw(g.place.clearing.walkers[0], g.time))
+    centre_camera(mut g)
+}
+
+// Starts the stress scene before the first frame.
+@export("inn_stress")
+pub fn inn_stress(h: u64, seed: u32, trees: u32, leaves: f32, shadows: u32) {
+    let g = std.hot.box_take<Game>(h)
+    set_clearing(mut g, seed, trees, leaves, shadows != 0)
+    std.hot.box_put<Game>(h, move g)
+}
+
 // Draws a review view at a fixed time. The seed changes the flame, the surface texture and the prop shapes.
 @export("inn_review")
 pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
@@ -499,7 +591,17 @@ pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
     let previous_view = g.view
     g.view = view
     g.review = true
-    if g.seed != seed {
+    if g.place.clearing.active {
+        if g.seed != seed {
+            let trees = g.place.clearing.trees.len().to_u32()
+            let leaves = g.place.clearing.leaves
+            let shadows = g.place.clearing.shadows
+            set_clearing(mut g, seed, trees, leaves, shadows)
+        }
+        g.player.spot = rules.stress.spot(g.place.clearing.walkers[0], 1.0)
+        g.player.yaw = rules.stress.yaw(g.place.clearing.walkers[0], 1.0)
+        centre_camera(mut g)
+    } else if g.seed != seed {
         g.place = rules.place.create(seed)
     }
     let changed = g.seed != seed || previous_view != view
@@ -600,6 +702,10 @@ fn tapped_fixture(g: Game, ndc_x: f32, ndc_y: f32) -> rules.walk.Target {
 @export("inn_tap")
 pub fn inn_tap(h: u64, ndc_x: f32, ndc_y: f32) {
     let g = std.hot.box_take<Game>(h)
+    if g.place.clearing.active {
+        std.hot.box_put<Game>(h, move g)
+        return
+    }
     let to = rules.camera.floor_point(current_camera(g), ndc_x, ndc_y, g.aspect)
     let fixture: rules.walk.Target = if g.talk.live { tapped_fixture(g, ndc_x, ndc_y) } else { .None }
     let r = if fixture != .None {
@@ -630,8 +736,14 @@ pub fn inn_frame(h: u64, dt_in: f32) {
     let angle_after = pose(g)
     let before = g.player.spot
     g.walking = false
-    step_move(mut g, dt)
-    rules.walk.step(mut g.keeper, g.place, SPEED * dt)
+    if g.place.clearing.active {
+        let w = g.place.clearing.walkers[0]
+        g.player.spot = rules.stress.spot(w, g.time)
+        g.player.yaw = rules.stress.yaw(w, g.time)
+    } else {
+        step_move(mut g, dt)
+        rules.walk.step(mut g.keeper, g.place, SPEED * dt)
+    }
     if g.walking { g.walk_phase += dt * 9.0 }
     let moved = std.f32.abs(g.player.spot.x - before.x) + std.f32.abs(g.player.spot.z - before.z)
     if moved < 0.0001 { g.walking = false }
@@ -687,6 +799,7 @@ pub fn inn_z(h: u64) -> f32 {
 
 // The player talks to Brenna at the bar, or beside her after she leaves the bar.
 fn near_keeper(g: Game) -> bool {
+    if g.place.clearing.active { return false }
     if rules.place.near_brenna(g.place, g.player.spot) { return true }
     g.talk.live && g.keeper.phase != .Standing && rules.fixture_walk.distance(g.player.spot, g.keeper.spot) <= 2.0
 }

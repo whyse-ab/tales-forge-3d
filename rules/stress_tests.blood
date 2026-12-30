@@ -1,0 +1,68 @@
+// Placement tests for the stress scene.
+namespace rules.stress_tests
+
+test "the stress scene places exactly 10 characters and the requested number of trees" {
+    for count in [1u32, 30u32, 60u32, 120u32] {
+        let scene = rules.stress.generate(1, count, 1.0, true)
+        assert scene.walkers.len() == 10
+        assert scene.trees.len() == count.to_u64()
+        for w in scene.walkers {
+            let reach = w.radius + rules.stress.BODY
+            assert w.x - reach >= 0.0 && w.x + reach <= rules.stress.SIZE
+            assert w.z - reach >= 0.0 && w.z + reach <= rules.stress.SIZE
+        }
+    }
+}
+
+test "every character has its own seed" {
+    for seed in [0u32, 1u32, 4294967295u32] {
+        let scene = rules.stress.generate(seed, 30, 1.0, true)
+        for i in 0..scene.walkers.len() {
+            for j in (i + 1)..scene.walkers.len() {
+                assert scene.walkers[i].seed != scene.walkers[j].seed
+            }
+        }
+    }
+}
+
+test "no tree trunk overlaps a character's walking circle" {
+    for seed in [0u32, 1u32, 2u32, 162u32, 4294967295u32] {
+        let scene = rules.stress.generate(seed, 60, 1.0, true)
+        for t in scene.trees {
+            assert t.x - t.radius >= 0.0 && t.x + t.radius <= rules.stress.SIZE
+            assert t.z - t.radius >= 0.0 && t.z + t.radius <= rules.stress.SIZE
+            for w in scene.walkers {
+                for k in 0..16 {
+                    let time = k.to_f32() * std.f32.TAU / (16.0 * w.speed)
+                    let p = rules.stress.spot(w, time)
+                    let dx = p.x - t.x
+                    let dz = p.z - t.z
+                    let d = std.f32.sqrt(dx * dx + dz * dz)
+                    assert d >= t.radius + rules.stress.BODY
+                }
+            }
+        }
+    }
+}
+
+test "the same seed gives the same stress scene" {
+    let a = rules.stress.generate(7, 30, 1.0, true)
+    let b = rules.stress.generate(7, 30, 1.0, true)
+    let c = rules.stress.generate(8, 30, 1.0, true)
+    assert a == b
+    assert a != c
+}
+
+test "trees=0 gives a clearing with characters only" {
+    let place = rules.stress.place(1, 0, 4.0, true)
+    assert place.width == 20.0 && place.depth == 20.0
+    assert place.clearing.trees.is_empty()
+    assert place.clearing.walkers.len() == 10
+    assert place.walls.is_empty() && place.fixtures.is_empty() && place.openings.is_empty()
+}
+
+test "leaf density multiplies the number of cards" {
+    assert rules.stress.cards(0.0) == 0
+    assert rules.stress.cards(2.0) == rules.stress.cards(1.0) * 2
+    assert rules.stress.cards(4.0) == rules.stress.cards(1.0) * 4
+}

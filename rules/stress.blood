@@ -1,0 +1,175 @@
+// A clearing for measuring 10 characters among trees. The same seed gives the same clearing.
+namespace rules.stress
+
+pub const SIZE: f32 = 20.0
+pub const CHARACTERS: u64 = 10
+pub const DEFAULT_TREES: u32 = 30
+pub const MAX_TREES: u32 = 120
+pub const CARDS: u32 = 48
+pub const BODY: f32 = 0.45
+
+@derive(Copy, Eq)
+pub struct Walker {
+    pub x: f32
+    pub z: f32
+    pub radius: f32
+    pub phase: f32
+    pub speed: f32
+    pub seed: u32
+}
+
+@derive(Copy, Eq)
+pub struct Tree {
+    pub x: f32
+    pub z: f32
+    pub radius: f32
+    pub height: f32
+    pub crown: f32
+    pub seed: u32
+}
+
+@derive(Eq)
+pub struct Clearing {
+    pub active: bool
+    pub shadows: bool
+    pub leaves: f32
+    pub walkers: Vec<Walker>
+    pub trees: Vec<Tree>
+}
+
+pub fn empty() -> Clearing {
+    Clearing { active: false, shadows: false, leaves: 1.0, walkers: [], trees: [] }
+}
+
+priv fn random(i: u64, channel: u32, seed: u32) -> f32 {
+    rules.surface_noise.hash(i.to_u32(), channel, seed)
+}
+
+// An odd multiplier gives each index its own seed.
+@overflow(wrap)
+priv fn own_seed(seed: u32, index: u32, salt: u32) -> u32 {
+    seed ^ (index * 0x9e3779b9u32) ^ salt
+}
+
+// The whole disc that a character and their body cover while walking.
+pub fn overlaps(tree: Tree, walker: Walker) -> bool {
+    let dx = tree.x - walker.x
+    let dz = tree.z - walker.z
+    let reach = walker.radius + BODY + tree.radius
+    dx * dx + dz * dz < reach * reach
+}
+
+priv fn clear_of_walkers(tree: Tree, walkers: [Walker]) -> bool {
+    for w in walkers {
+        if overlaps(tree, w) { return false }
+    }
+    true
+}
+
+priv fn spaced(tree: Tree, trees: [Tree], gap: f32) -> bool {
+    for t in trees {
+        let dx = tree.x - t.x
+        let dz = tree.z - t.z
+        if dx * dx + dz * dz < gap * gap { return false }
+    }
+    true
+}
+
+// Direction towards the sun.
+pub fn sun() -> rules.shapes.Point {
+    let x: f32 = 0.40
+    let y: f32 = 0.85
+    let z: f32 = -0.40
+    let l = std.f32.sqrt(x * x + y * y + z * z)
+    rules.shapes.point(x / l, y / l, z / l)
+}
+
+pub fn generate(seed: u32, tree_count: u32, leaves: f32, shadows: bool) -> Clearing {
+    let walkers: Vec<Walker> = []
+    let xs = [10.0f32, 3.0, 10.0, 17.0, 3.0, 17.0, 3.0, 7.7, 12.3, 17.0]
+    let zs = [10.0f32, 3.0, 3.0, 3.0, 10.0, 10.0, 17.0, 17.0, 17.0, 17.0]
+    for i in 0..CHARACTERS {
+        walkers.push(Walker {
+            x: xs[i] + (random(i, 1, seed) - 0.5) * 0.4,
+            z: zs[i] + (random(i, 2, seed) - 0.5) * 0.4,
+            radius: 0.65 + random(i, 3, seed) * 0.25,
+            phase: random(i, 4, seed) * std.f32.TAU,
+            speed: 0.7 + random(i, 5, seed) * 0.5,
+            seed: own_seed(seed, i.to_u32() + 1, 0),
+        })
+    }
+    let trees: Vec<Tree> = []
+    let count = if tree_count > MAX_TREES { MAX_TREES } else { tree_count }
+    for n in 0..count.to_u64() {
+        let first = n == 0
+        let tree = Tree {
+            x: 0.4,
+            z: 0.4,
+            radius: 0.20 + random(n, 10, seed) * 0.10,
+            height: if first { 4.8f32 } else { 4.6 + random(n, 11, seed) * 1.4 },
+            crown: if first { 2.5f32 } else { 1.7 + random(n, 12, seed) * 0.7 },
+            seed: own_seed(seed, n.to_u32() + 1, 0x51ed270b),
+        }
+        let placed = false
+        if first {
+            // The first tree stands between the camera target and the camera, and throws shade on the target.
+            tree.x = walkers[0].x + 1.45
+            tree.z = walkers[0].z - 1.45
+            placed = clear_of_walkers(tree, walkers)
+        }
+        for attempt in 0..200 {
+            if placed { break }
+            let channel = 20u32 + (attempt * 2u64).to_u32()
+            tree.x = 0.8 + random(n, channel, seed) * (SIZE - 1.6)
+            tree.z = 0.8 + random(n, channel + 1, seed) * (SIZE - 1.6)
+            if clear_of_walkers(tree, walkers) {
+                let gap = if attempt < 80 { 2.2f32 } else if attempt < 140 { 1.2f32 } else { 0.0f32 }
+                if spaced(tree, trees, gap) { placed = true }
+            }
+        }
+        if !placed {
+            // The corner at (0.4, 0.4) is outside every walking circle.
+            tree.x = 0.4
+            tree.z = 0.4
+        }
+        trees.push(tree)
+    }
+    Clearing { active: true, shadows: shadows, leaves: std.f32.clamp(leaves, 0.0, 8.0), walkers: move walkers, trees: move trees }
+}
+
+pub fn angle(w: Walker, time: f32) -> f32 { w.phase + time * w.speed }
+
+pub fn spot(w: Walker, time: f32) -> rules.place.Spot {
+    let a = angle(w, time)
+    rules.place.Spot { x: w.x + w.radius * std.f32.cos(a), z: w.z + w.radius * std.f32.sin(a) }
+}
+
+pub fn yaw(w: Walker, time: f32) -> f32 {
+    let a = angle(w, time)
+    std.f32.atan2(-std.f32.sin(a), std.f32.cos(a))
+}
+
+// Number of leaf cards on one tree. The density is a multiplier: 2 gives twice the default.
+pub fn cards(leaves: f32) -> u64 {
+    (CARDS.to_f32() * std.f32.clamp(leaves, 0.0, 8.0) + 0.5).to_u64()
+}
+
+// Builds the clearing with the same place generator as the inn.
+pub fn place(seed: u32, tree_count: u32, leaves: f32, shadows: bool) -> rules.place_gen.GeneratedPlace {
+    let grid: Vec<str> = []
+    for _ in 0..20 {
+        grid.push("....................")
+    }
+    let desc = rules.place_gen.PlaceDesc {
+        cols: 20u64,
+        rows: 20u64,
+        cell_m: 1.0,
+        default_seed: seed,
+        materials: rules.valley_inn_data.description().materials,
+        grid: move grid,
+        legend: [],
+    }
+    let out = rules.place_gen.generate(desc, seed, false)
+    out.clearing = generate(seed, tree_count, leaves, shadows)
+    move out
+}

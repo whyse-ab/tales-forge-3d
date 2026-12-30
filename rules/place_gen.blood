@@ -105,6 +105,7 @@ pub struct GeneratedPlace {
     pub fixtures: Vec<Fixture>
     pub chairs: Vec<Chair>
     pub colliders: Vec<rules.place.Box2>
+    pub clearing: rules.stress.Clearing = rules.stress.empty()
 }
 
 priv fn decode(desc: PlaceDesc) -> Vec<CellKind> {
