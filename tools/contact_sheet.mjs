@@ -1,4 +1,4 @@
-// Builds a contact sheet of the assets for four seeds, at dusk and in daylight.
+// Builds a contact sheet of the assets for four seeds, at dusk and in neutral white light.
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -13,9 +13,22 @@ const web = join(root, "web");
 const output = join(root, "contact-sheet.png");
 const assets = process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
 const seeds = [1, 2, 3, 4];
-// Brenna's seeds include a closed blink (6) and a half-closed blink (17).
-const seedsFor = (asset) => asset === "brenna" ? [1, 2, 6, 17] : seeds;
-const lights = ["dusk", "day"];
+// Each asset uses an existing seed at the edge of its range for shapes, texture, offsets or blinking.
+const extremeSeeds = new Map([
+  ["inn", 162],
+  ["fire", 720],
+  ["stone", 233],
+  ["wood", 2711],
+  ["brenna", 31],
+]);
+const extremeFor = (asset) => extremeSeeds.get(asset);
+// Brenna keeps a fully open view and a half-closed blink (17). Her extreme seed closes her eyes.
+const seedsFor = (asset) => {
+  const extreme = extremeFor(asset);
+  if (extreme === undefined) return seeds;
+  return asset === "brenna" ? [1, 2, 17, extreme] : [...seeds.slice(0, 3), extreme];
+};
+const lights = ["dusk", "neutral"];
 const width = 640;
 const height = 480;
 const types = {
@@ -206,7 +219,8 @@ try {
           return state.ready;
         }, url);
         const shot = await send("Page.captureScreenshot", { format: "png", fromSurface: true });
-        tiles.push({ image: "data:image/png;base64," + shot.data, label: asset + " / seed " + seed + " / " + light });
+        const extreme = seed === extremeFor(asset) ? " (extreme)" : "";
+        tiles.push({ image: "data:image/png;base64," + shot.data, label: asset + " / seed " + seed + extreme + " / " + light });
       }
     }
   }
@@ -320,24 +334,81 @@ try {
     await send("Log.disable");
   }
 
+  const moodboard = "data:image/png;base64," + (await readFile(join(root, "docs", "art", "moodboard.png"))).toString("base64");
+  const vision = await readFile(join(root, "docs", "vision.md"), "utf8");
+  const paletteSection = vision.split(/^### Palette\s*$/m)[1]?.split(/^#{1,3} /m)[0] ?? "";
+  const palette = [...paletteSection.matchAll(/^\|\s*([^|]+?)\s*\|\s*`(#[0-9a-fA-F]{6})`\s*\|\s*$/gm)]
+    .map((match) => ({ name: match[1], colour: match[2] }));
+  if (palette.length === 0) throw new Error("The palette table in docs/vision.md is missing or empty.");
   await send("Page.navigate", { url: base + "/__contact_sheet" });
   await until(() => evaluate(`location.pathname === "/__contact_sheet" && document.readyState === "complete"`), "the contact sheet page");
 
   await evaluate(`(async () => {
     const tiles = ${JSON.stringify(tiles)};
     const labelHeight = 36;
+    const referenceHeight = 460;
     const canvas = document.createElement("canvas");
     canvas.width = ${width * seeds.length};
-    canvas.height = ${(height + 36) * lights.length * assets.length};
+    canvas.height = referenceHeight + ${(height + 36) * lights.length * assets.length};
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#111318";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // The reference occupies its own strip above the asset tiles.
+    const mood = new Image();
+    mood.src = ${JSON.stringify(moodboard)};
+    await mood.decode();
+    const sx = mood.width / 1600;
+    const sy = mood.height / 1000;
+    const drawMood = (x, y, w, h, dx, dy, dw, dh) =>
+      ctx.drawImage(mood, x * sx, y * sy, w * sx, h * sy, dx, dy, dw, dh);
+    ctx.fillStyle = "#16120f";
+    ctx.fillRect(0, 0, canvas.width, referenceHeight);
+    ctx.fillStyle = "#efe4c9";
+    ctx.font = "bold 24px sans-serif";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Mood board", 16, 26);
+
+    const panels = [
+      [35, 130, 695, 375],
+      [748, 130, 815, 375],
+      [35, 540, 368, 285],
+      [418, 540, 368, 285],
+      [805, 540, 368, 285],
+      [1191, 540, 372, 285],
+    ];
+    const gap = 12;
+    const totalAspect = panels.reduce((sum, panel) => sum + panel[2] / panel[3], 0);
+    const scale = (canvas.width - 32 - gap * (panels.length - 1)) / totalAspect;
+    let left = 16;
+    for (const [x, y, w, h] of panels) {
+      const dw = scale * w / h;
+      drawMood(x, y, w, h, left, 46, dw, scale);
+      left += dw + gap;
+    }
+
+    const paletteTop = 46 + scale + 16;
+    const palette = ${JSON.stringify(palette)};
+    const paletteWidth = (canvas.width - 32) / palette.length;
+    for (let i = 0; i < palette.length; i++) {
+      const { name, colour } = palette[i];
+      const x = 16 + i * paletteWidth;
+      ctx.fillStyle = colour;
+      ctx.fillRect(x, paletteTop, paletteWidth - 10, 48);
+      ctx.strokeStyle = "#8c8178";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x, paletteTop, paletteWidth - 10, 48);
+      ctx.fillStyle = "#efe4c9";
+      ctx.font = "20px sans-serif";
+      ctx.fillText(name, x, paletteTop + 66);
+      ctx.fillText(colour, x, paletteTop + 90);
+    }
     for (let i = 0; i < tiles.length; i++) {
       const image = new Image();
       image.src = tiles[i].image;
       await image.decode();
       const x = (i % ${seeds.length}) * ${width};
-      const y = Math.floor(i / ${seeds.length}) * (${height} + labelHeight);
+      const y = referenceHeight + Math.floor(i / ${seeds.length}) * (${height} + labelHeight);
       ctx.drawImage(image, x, y);
       ctx.fillStyle = "#ffffff";
       ctx.font = "20px sans-serif";
