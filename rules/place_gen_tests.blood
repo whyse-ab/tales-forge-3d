@@ -300,35 +300,46 @@ test "the legend decides which symbols make walls, doors and tables" {
 }
 
 test "the hearth stands against a full wall and opens into the common space" {
-    let g = rules.place.default_inn()
-    let hearths: u64 = 0
-    for w in g.walls {
-        if w.low {
-            assert near(w.height, 0.35)
-        } else {
-            assert near(w.height, 3.6)
-            assert w.material == g.materials.wall
+    for seed in [1u32, 2u32, 3u32, 162u32] {
+        let g = rules.place.create(seed)
+        let hearths: u64 = 0
+        for w in g.walls {
+            if w.low {
+                assert near(w.height, 0.35)
+            } else {
+                assert near(w.height, 3.6)
+                assert w.material == g.materials.wall
+            }
         }
-    }
-    for f in g.fixtures {
-        assert f.kind != .HearthBrickwork
-        if f.kind == .OpenHearth {
-            hearths += 1
-            let back = rules.place_gen.fixture_point(f, 0.0, -f.half_z - 0.02)
-            let front = rules.place_gen.fixture_point(f, 0.0, f.half_z + 0.5)
-            assert rules.collision.blocked(g, back.x, back.z)
-            assert !rules.collision.blocked(g, front.x, front.z)
-            let touches_wall = false
-            for w in g.walls {
-                if back.x >= w.x0 && back.x <= w.x1 && back.z >= w.z0 && back.z <= w.z1 {
-                    touches_wall = true
+        for f in g.fixtures {
+            assert f.kind != .HearthBrickwork
+            if f.kind == .OpenHearth {
+                hearths += 1
+                let back = rules.place_gen.fixture_point(f, 0.0, -f.half_z - 0.02)
+                let front = rules.place_gen.fixture_point(f, 0.0, f.half_z + 0.5)
+                assert rules.collision.blocked(g, back.x, back.z)
+                assert !rules.collision.blocked(g, front.x, front.z)
+                let touches_wall = false
+                for w in g.walls {
+                    if back.x >= w.x0 && back.x <= w.x1 && back.z >= w.z0 && back.z <= w.z1 {
+                        assert !w.low && near(w.height, rules.place_gen.WALL_H)
+                        touches_wall = true
+                    }
+                }
+                assert touches_wall
+                assert front.x > 0.0 && front.x < g.width && front.z > 0.0 && front.z < g.depth
+                let eye = rules.camera.eye_offset()
+                let facing = std.f32.sin(f.yaw) * eye.x + std.f32.cos(f.yaw) * eye.z
+                assert facing > 0.0
+                for cam in [rules.camera.fire(f), rules.camera.stone(f)] {
+                    let dx = cam.eye.x - f.cx
+                    let dz = cam.eye.z - f.cz
+                    assert dx * std.f32.sin(f.yaw) + dz * std.f32.cos(f.yaw) > f.half_z
                 }
             }
-            assert touches_wall
-            assert front.z > back.z
         }
+        assert hearths == 1
     }
-    assert hearths == 1
 }
 
 test "the hearth opens away from its brickwork for every direction" {

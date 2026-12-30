@@ -55,7 +55,7 @@ test "the player starts inside the main door and walks over open floor" {
     let p = rules.place.player_start(inn)
     assert !rules.collision.blocked(inn, p.x, p.z)
     let door = cell(9, 0)
-    assert std.f32.abs(p.x - door.x) < 0.001 && p.z < inn.depth - rules.place_gen.WALL_T && p.z > fixture(inn, .OpenHearth).z1
+    assert std.f32.abs(p.x - door.x) < 0.001 && p.z < inn.depth - rules.place_gen.WALL_T && p.z > inn.depth - 3.0
     assert same(rules.collision.walk(inn, p, 0.0, -0.3), at(p.x, p.z - 0.3))
     assert !rules.place.near_brenna(inn, p)
 }
@@ -137,14 +137,14 @@ test "the player cannot leave through a door to the outside or pass through the 
 
     let start = rules.place.player_start(inn)
     let h = fixture(inn, .OpenHearth)
-    for to in [cell(9, 0), cell(7, 9), cell(12, 9), at(door.x, inn.depth + 0.5), at(door.x, -0.5), cell(2, 9), cell(9, 9), cell(8, 8)] {
+    for to in [cell(9, 0), cell(7, 9), cell(12, 9), at(door.x, inn.depth + 0.5), at(door.x, -0.5), cell(2, 9), cell(9, 9), at((h.x0 + h.x1) * 0.5, (h.z0 + h.z1) * 0.5)] {
         let s = rules.walk.steps(inn, start, to)
         assert !s.found && s.points.is_empty()
     }
     let hx = (h.x0 + h.x1) * 0.5
-    let hearth = push(inn, at(hx, h.z1 + 0.8), 0.0, -0.05)
-    assert hearth.z >= h.z1 + rules.place.RADIUS - 0.001
-    assert hearth.z < h.z1 + rules.place.RADIUS + 0.06
+    let hearth = push(inn, at(hx, h.z0 - 0.8), 0.0, 0.05)
+    assert hearth.z <= h.z0 - rules.place.RADIUS + 0.001
+    assert hearth.z > h.z0 - rules.place.RADIUS - 0.06
 }
 
 test "the low south wall keeps the player inside the common space" {
@@ -198,16 +198,16 @@ test "the player walks from the main door to the bar, the hearth and every table
 test "a tap on open floor gives a walk that reaches it around furniture" {
     let inn = rules.place.default_inn()
     let h = fixture(inn, .OpenHearth)
-    let hx = (h.x0 + h.x1) * 0.5
-    let from = at(hx, h.z1 + 0.8)
-    let to = cell(17, 8)
+    let hz = (h.z0 + h.z1) * 0.5
+    let from = at(h.x0 - 0.5, hz)
+    let to = at(h.x1 + 0.5, hz)
     let s = rules.walk.steps(inn, from, to)
     assert s.found
     assert !s.points.is_empty()
     let around = false
     for q in s.points {
         assert !rules.collision.blocked(inn, q.x, q.z)
-        if q.x < h.x0 || q.x > h.x1 { around = true }
+        if q.z < h.z0 { around = true }
     }
     assert around
     assert same(follow(inn, from, to), to)

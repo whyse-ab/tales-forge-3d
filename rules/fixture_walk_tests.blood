@@ -85,10 +85,10 @@ test "furniture between the keeper and the hearth makes her walk around it" {
     let inn = rules.place.default_inn()
     let h = hearth(inn)
     let x = (h.x0 + h.x1) * 0.5
-    let table = rules.place.Box2 { x0: x - 0.6, z0: h.z1 + 1.2, x1: x + 0.6, z1: h.z1 + 1.8 }
+    let table = rules.place.Box2 { x0: x - 0.6, z0: h.z0 - 1.8, x1: x + 0.6, z1: h.z0 - 1.2 }
     inn.colliders.push(table)
     let w = rules.fixture_walk.keeper(inn)
-    w.spot = rules.place.Spot { x: x, z: h.z1 + 2.8 }
+    w.spot = rules.place.Spot { x: x, z: h.z0 - 2.8 }
     assert !rules.collision.blocked(inn, w.spot.x, w.spot.z)
     assert rules.fixture_walk.receive(mut w, inn, "innkeep", "/go hearth")
     let around = false
@@ -141,4 +141,42 @@ test "the player walks to the hearth and gives the arrival once" {
     assert rules.fixture_walk.beside(inn, w.spot) == .Hearth
     assert arrivals == 1
     assert rules.walk.take_arrival(mut w) == .None
+}
+
+fn open_hearth(inn: rules.place_gen.GeneratedPlace) -> rules.place_gen.Fixture {
+    for f in inn.fixtures {
+        if f.kind == .OpenHearth { return f }
+    }
+    inn.fixtures[0]
+}
+
+test "the keeper and the player arrive in front of the hearth for different seeds" {
+    for seed in [1u32, 2u32, 3u32, 162u32] {
+        let inn = rules.place.create(seed)
+        let f = open_hearth(inn)
+        assert f.kind == .OpenHearth
+        let k = rules.fixture_walk.keeper(inn)
+        let p = rules.walk.new(rules.place.player_start(inn), 0.0)
+        assert rules.fixture_walk.receive(mut k, inn, "innkeep", "/go hearth")
+        assert rules.fixture_walk.start(mut p, inn, .Hearth)
+        let keeper_arrivals: u64 = 0
+        let player_arrivals: u64 = 0
+        for _ in 0..600 {
+            rules.walk.step(mut k, inn, 0.13)
+            rules.walk.step(mut p, inn, 0.13)
+            assert !rules.collision.blocked(inn, k.spot.x, k.spot.z)
+            assert !rules.collision.blocked(inn, p.spot.x, p.spot.z)
+            if rules.walk.take_arrival(mut k) == .Hearth { keeper_arrivals += 1 }
+            if rules.walk.take_arrival(mut p) == .Hearth { player_arrivals += 1 }
+        }
+        assert k.phase == .Arrived && p.phase == .Arrived
+        assert keeper_arrivals == 1 && player_arrivals == 1
+        for end in [k.spot, p.spot] {
+            assert rules.fixture_walk.beside(inn, end) == .Hearth
+            // Both arrive on the open side, in front of the fire.
+            let dx = end.x - f.cx
+            let dz = end.z - f.cz
+            assert dx * std.f32.sin(f.yaw) + dz * std.f32.cos(f.yaw) > f.half_z
+        }
+    }
 }

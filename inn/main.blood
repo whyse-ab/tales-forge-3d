@@ -62,7 +62,7 @@ void main() {
     v_n = a_normal;
     v_c = a_colour;
     v_w = a_pos;
-    int material = int(a_material + 0.5);
+    int material = int(floor(a_material + 0.5));
     v_floor = material >= 16 ? 1 : 0;
     v_material = material >= 16 ? material - 16 : material;
     gl_Position = u_view_proj * vec4(a_pos, 1.0);
@@ -76,6 +76,8 @@ in vec3 v_n;
 in vec3 v_c;
 in vec3 v_w;
 uniform vec4 u_hearth;
+// xy: direction of the hearth opening. z: 1 when the place has a hearth.
+uniform vec4 u_hearth_front;
 uniform vec4 u_flicker;
 uniform vec4 u_neutral;
 uniform vec4 u_character;
@@ -163,7 +165,12 @@ void main() {
     vec3 mirrored = n - 2.0 * dot(n, head_right) * head_right;
     vec3 direction = to_h / d;
     float diffuse = max(dot(n, direction), 0.0);
-    if (head) {
+    if (v_material == 11) {
+        // Warm light falls on the side of the face that turns towards the fire.
+        vec3 centre_direction = normalize(u_hearth.xyz - u_head.xyz);
+        float side = clamp((dot(n, centre_direction) + 0.15) / 1.15, 0.0, 1.0);
+        diffuse = side * 1.15;
+    } else if (head) {
         vec3 centre_direction = normalize(u_hearth.xyz - u_head.xyz);
         float wrapped = 0.5 + 0.5 * max(dot(n, centre_direction), dot(mirrored, centre_direction));
         diffuse = max(diffuse, wrapped * wrapped);
@@ -237,6 +244,16 @@ void main() {
         }
         light = ambient + sun;
     }
+    if (v_floor == 1 && u_hearth_front.z > 0.5) {
+        // A faint red reflection from the flame and the brightest embers on the floor in front.
+        vec2 rel = v_w.xz - u_hearth.xz;
+        float ahead = dot(rel, u_hearth_front.xy);
+        float across = dot(rel, vec2(-u_hearth_front.y, u_hearth_front.x));
+        vec2 pool = vec2(across / 1.65, (ahead - 0.05) / 1.35);
+        float red = 1.0 - smoothstep(0.0, 1.0, dot(pool, pool));
+        red *= red * u_flicker.x;
+        light = light * (1.0 - 0.25 * red) + vec3(0.95, 0.12, 0.04) * (0.55 * red);
+    }
     vec3 base = surface_colour(v_c, v_w, n, pixel, v_material);
     if (v_material == 2) {
         // Plaster in shadow takes a warmer ochre tone.
@@ -249,7 +266,16 @@ void main() {
 #else
     vec3 c = base * surface_detail(v_w, n) * light;
 #endif
-    o = vec4(pow(c, vec3(0.85)), 1.0);
+    float glow_mask = 0.0;
+    if (v_material == -1) {
+        // Soot absorbs most of the light that reaches the firebox.
+        c = base * (0.22 + 0.12 * min(light, vec3(2.0)));
+    } else if (v_material == 14 || v_material == 15) {
+        bool bright = v_material == 15;
+        c = v_c * (bright ? 1.55 : 0.95) * (0.85 + 0.15 * u_flicker.x);
+        glow_mask = bright ? 1.0 : 0.0;
+    }
+    o = vec4(pow(c, vec3(0.85)), 1.0 - glow_mask);
 }
 """
 
@@ -355,8 +381,11 @@ fn centre_camera(mut g: Game) {
 // Sends the camera and the lighting of this frame to the active program.
 priv fn set_lighting(p: u32, g: Game, vp: [f32], h: rules.mesh.V3, flicker: f32) needs { inn.host.Gl } {
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
-    let light = rules.place_gen.fixture_point(inn.generated_space.hearth(g.place), 0.0, 2.05 - inn.generated_space.hearth(g.place).half_z)
+    let hearth = inn.generated_space.hearth(g.place)
+    let light = rules.place_gen.fixture_point(hearth, 0.0, 2.05 - hearth.half_z)
     inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), light.x, h.y + 0.8, light.z, 5.2)
+    let lit = if hearth.half_x > 0.0 && !g.place.clearing.active { 1.0f32 } else { 0.0f32 }
+    inn.host.Gl.set(p, std.bytes.of_str("u_hearth_front"), std.f32.sin(hearth.yaw), std.f32.cos(hearth.yaw), lit, 0.0)
     inn.host.Gl.set(p, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)
     let neutral = if g.neutral { 1.0 } else { 0.0 }
     inn.host.Gl.set(p, std.bytes.of_str("u_neutral"), neutral, 0.0, 0.0, 0.0)
