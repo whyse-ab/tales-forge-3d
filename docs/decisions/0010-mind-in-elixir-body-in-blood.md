@@ -1,7 +1,7 @@
 # Mind in Elixir, body in Blood
 
 **Decided by:** Fredrik, 2026-12-30
-**Issues:** the plan issues for the smallest test, "Could you stoke the fire?"
+**Issues:** [ex-tales-forge #1356](https://github.com/whyse-ab/ex-tales-forge/issues/1356) (server) and [#20](https://github.com/whyse-ab/tales-forge-3d/issues/20) (client), the smallest test, "Could you stoke the fire?"
 
 ## Decision
 
