@@ -85,7 +85,7 @@ pub fn create() -> Fire needs { inn.host.Gl } {
     }
 }
 
-pub fn draw(f: Fire, c: inn.camera.Cam, vp: [f32], time: f32, seed: u32, pos: inn.mesh.V3) needs { inn.host.Gl } {
+pub fn draw(f: Fire, c: rules.camera.Cam, vp: [f32], time: f32, seed: u32, pos: inn.mesh.V3) needs { inn.host.Gl } {
     let p = f.program
     inn.host.Gl.use_program(p)
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)

@@ -201,28 +201,39 @@ try {
   });
 
   const tiles = [];
+  const shots = [];
   for (const asset of assets) {
     for (const light of lights) {
-      for (const seed of seedsFor(asset)) {
-        const query = { asset, seed: String(seed), light };
-        const url = base + "/?" + new URLSearchParams(query);
-        await send("Page.navigate", { url });
-        await until(async () => {
-          if (errors.length) throw new Error(errors.join("\n"));
-          const state = await evaluate(`({
-            url: location.href,
-            ready: document.body?.dataset.assetReady === "true",
-            error: document.getElementById("error")?.textContent || ""
-          })`);
-          if (state.url !== url) return false;
-          if (state.error) throw new Error(state.error);
-          return state.ready;
-        }, url);
-        const shot = await send("Page.captureScreenshot", { format: "png", fromSurface: true });
-        const extreme = seed === extremeFor(asset) ? " (extreme)" : "";
-        tiles.push({ image: "data:image/png;base64," + shot.data, label: asset + " / seed " + seed + extreme + " / " + light });
-      }
+      for (const seed of seedsFor(asset)) shots.push({ asset, light, seed });
     }
+  }
+  if (!process.argv[2] || process.argv[2] === "inn") {
+    shots.push({ asset: "kitchen", light: "dusk", seed: 1 });
+    shots.push({ asset: "bar", light: "dusk", seed: 1 });
+  }
+  for (const { asset, light, seed } of shots) {
+    const query = { asset, seed: String(seed), light };
+    const url = base + "/?" + new URLSearchParams(query);
+    await send("Page.navigate", { url });
+    await until(async () => {
+      if (errors.length) throw new Error(errors.join("\n"));
+      const state = await evaluate(`({
+        url: location.href,
+        ready: document.body?.dataset.assetReady === "true",
+        error: document.getElementById("error")?.textContent || ""
+      })`);
+      if (state.url !== url) return false;
+      if (state.error) throw new Error(state.error);
+      return state.ready;
+    }, url);
+    const shot = await send("Page.captureScreenshot", { format: "png", fromSurface: true });
+    const extreme = seed === extremeFor(asset) ? " (extreme)" : "";
+    const names = new Map([
+      ["kitchen", "character behind the kitchen wall"],
+      ["bar", "character behind the bar"],
+    ]);
+    const name = names.get(asset) ?? asset;
+    tiles.push({ image: "data:image/png;base64," + shot.data, label: name + " / seed " + seed + extreme + " / " + light });
   }
 
   if (!process.argv[2]) {
@@ -253,7 +264,7 @@ try {
       }, url);
     }
 
-    // The hearth is near the centre of the normal view. This area holds the fire and excludes characters.
+    // This floor area receives the hearth's flickering light and excludes characters.
     async function hearthFrames() {
       const result = await evaluate(`(async () => {
         const canvas = document.getElementById("view");
@@ -263,7 +274,7 @@ try {
         const ctx = copy.getContext("2d");
         const read = () => {
           ctx.drawImage(canvas, 0, 0);
-          return ctx.getImageData(281, 185, 22, 34).data;
+          return ctx.getImageData(300, 250, 60, 40).data;
         };
         const first = read();
         const start = window.innStats.frames;
@@ -349,7 +360,7 @@ try {
     const referenceHeight = 460;
     const canvas = document.createElement("canvas");
     canvas.width = ${width * seeds.length};
-    canvas.height = referenceHeight + ${(height + 36) * lights.length * assets.length};
+    canvas.height = referenceHeight + ${(height + 36) * Math.ceil(tiles.length / seeds.length)};
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#111318";
     ctx.fillRect(0, 0, canvas.width, canvas.height);

@@ -17,3 +17,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0011](0011-mind-in-elixir-body-in-blood.md) | Mind in Elixir, body in Blood |
 | [0012](0012-generated-place-from-description.md) | Generated place from a place description |
 | [0013](0013-playable-inn-follows-generated-grid.md) | Playable inn follows the generated grid |
+| [0014](0014-dither-cut-between-camera-and-character.md) | Dither cut between the camera and the character |

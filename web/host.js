@@ -11,6 +11,8 @@ const assets = new Map([
   ["stone", reviewView(2)],
   ["wood", reviewView(3)],
   ["brenna", reviewView(4)],
+  ["kitchen", reviewView(5)],
+  ["bar", reviewView(6)],
 ]);
 const assetName = params.get("asset");
 const seedText = params.get("seed") ?? "";
@@ -290,6 +292,7 @@ const bit = { KeyW: 1, ArrowUp: 1, KeyS: 2, ArrowDown: 2, KeyA: 4, ArrowLeft: 4,
 listen(window, "keydown", (ev) => {
   if (ev.target instanceof HTMLInputElement) return;
   if (bit[ev.code]) { keys.add(bit[ev.code]); ev.preventDefault(); }
+  if (ev.code === "KeyR" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) e.inn_centre(game);
 });
 for (const input of document.querySelectorAll("input")) {
   input.addEventListener("focus", () => keys.clear());
@@ -309,6 +312,9 @@ let frames = 0;
 let frameTimeSum = 0;
 let fpsStart = last;
 window.innStats = { fps: 0, frames: 0, frameMs: 0 };
+const hint = document.getElementById("hint");
+const startX = e.inn_x(game);
+const startZ = e.inn_z(game);
 
 
 // Live talk with Brenna over Phoenix Channels.
@@ -599,6 +605,9 @@ function frame(now) {
   for (const b of keys) mask |= b;
   e.inn_keys(game, mask);
   e.inn_frame(game, dt);
+  if (!hint.classList.contains("faded") && (e.inn_x(game) !== startX || e.inn_z(game) !== startZ)) {
+    hint.classList.add("faded");
+  }
   sendArrivals();
   if (arrivalShownUntil && now < arrivalShownUntil) {
     scroll.style.display = "block";

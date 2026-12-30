@@ -1,0 +1,32 @@
+// The soft tube between the character and the camera, where surfaces are cut with a dither pattern.
+namespace rules.sight_cut
+
+// How much of a surface point is cut: 0 keeps it, 1 cuts it fully.
+pub fn amount(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, ey: f32, ez: f32, enabled: bool) -> f32 {
+    if !enabled { return 0.0 }
+    let ax = ex - cx
+    let ay = ey - cy
+    let az = ez - cz
+    let len = std.f32.max(std.f32.sqrt(ax * ax + ay * ay + az * az), 0.00001)
+    let dx = ax / len
+    let dy = ay / len
+    let dz = az / len
+    let rx = px - cx
+    let ry = py - cy
+    let rz = pz - cz
+    let along = rx * dx + ry * dy + rz * dz
+    // The first metre in front of the chest stays solid.
+    if along <= 1.0 || along > len { return 0.0 }
+    let ox = rx - dx * along
+    let oy = ry - dy * along
+    let oz = rz - dz * along
+    let radial = std.f32.sqrt(ox * ox + oy * oy + oz * oz)
+    let edge = 1.0 - smooth(0.5, 1.0, radial)
+    let near = smooth(1.0, 1.5, along)
+    edge * near
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = std.f32.clamp((x - a) / (b - a), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}

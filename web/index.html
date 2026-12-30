@@ -16,7 +16,8 @@
     display: none;
   }
   #scroll b { display: block; color: #8e2a22; font-weight: normal; margin-bottom: 4px; }
-  #hint { position: fixed; top: 10px; left: 12px; right: 70px; color: #dce3ea; opacity: .75; font-size: 14px; pointer-events: none; }
+  #hint { position: fixed; top: 10px; left: 12px; right: 70px; color: #dce3ea; opacity: .75; font-size: 14px; pointer-events: none; transition: opacity .6s ease; text-shadow: 0 1px 2px #1b2030; }
+  #hint.faded { opacity: 0; }
   #fps { position: fixed; top: 10px; right: 12px; color: #dce3ea; opacity: .75; font: 13px sans-serif; pointer-events: none; }
   #error { position: fixed; inset: 0; display: none; place-items: center; color: #efe4c9; padding: 24px; text-align: center; }
   [hidden] { display: none !important; }
@@ -63,7 +64,7 @@
     <p id="reviewer-note"></p>
   </div>
 </details>
-<div id="hint">Walk with WASD, or tap or click to go. Walk up to Brenna at the bar.</div>
+<div id="hint">WASD walk · R centre</div>
 <div id="fps"></div>
 <div id="error"></div>
 <script type="module" src="host.js"></script>
