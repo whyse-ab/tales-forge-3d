@@ -212,7 +212,9 @@ try {
     shots.push({ asset: "bar", light: "dusk", seed: 1 });
   }
   if (!process.argv[2] || process.argv[2] === "inn") {
-    for (const angle of [0, 90, 180, 270]) shots.push({ asset: "camera-" + angle, light: "dusk", seed: 1 });
+    for (const light of lights) {
+      for (const angle of [0, 90, 180, 270]) shots.push({ asset: "camera-" + angle, light, seed: 1 });
+    }
   }
   if (!process.argv[2] || process.argv[2] === "stress") {
     shots.push({ asset: "stress", light: "dusk", seed: 1 });

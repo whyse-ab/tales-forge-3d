@@ -82,6 +82,8 @@ uniform vec4 u_flicker;
 uniform vec4 u_neutral;
 uniform vec4 u_character;
 uniform vec4 u_camera;
+uniform vec4 u_brenna;
+uniform vec4 u_brenna_camera;
 // xy: width and depth of the place. z: candle count. w: 1 for exterior dusk light.
 uniform vec4 u_space;
 uniform vec4 u_candles[${rules.candle_lights.LIMIT}];
@@ -95,17 +97,22 @@ out vec4 o;
 ${inn.forest.LEAF_MASK}
 ${inn.sun_shadow.RECEIVE}
 
-// The same tube as rules.sight_cut: from the character's chest to the camera.
-bool sight_cut(vec3 p) {
-    if (u_character.w < 0.5 || v_floor == 1) return false;
-    vec3 axis = u_camera.xyz - u_character.xyz;
+// The same tube as rules.sight_cut: from a character's chest to the camera.
+float cut_amount(vec3 p, vec4 character, vec3 camera) {
+    if (character.w < 0.5) return 0.0;
+    vec3 axis = camera - character.xyz;
     float span = max(length(axis), 0.00001);
     vec3 dir = axis / span;
-    vec3 rel = p - u_character.xyz;
+    vec3 rel = p - character.xyz;
     float along = dot(rel, dir);
-    if (along <= ${rules.sight_cut.SOLID} || along > span) return false;
+    if (along <= ${rules.sight_cut.SOLID} || along > span) return 0.0;
     float radial = length(rel - dir * along);
-    float cut = (1.0 - smoothstep(${rules.sight_cut.RADIUS_START}, ${rules.sight_cut.RADIUS_END}, radial)) * smoothstep(${rules.sight_cut.SOLID}, ${rules.sight_cut.ENTRY_END}, along);
+    return (1.0 - smoothstep(${rules.sight_cut.RADIUS_START}, ${rules.sight_cut.RADIUS_END}, radial)) * smoothstep(${rules.sight_cut.SOLID}, ${rules.sight_cut.ENTRY_END}, along);
+}
+
+bool sight_cut(vec3 p) {
+    if (u_character.w < 0.5 || v_floor == 1) return false;
+    float cut = max(cut_amount(p, u_character, u_camera.xyz), cut_amount(p, u_brenna, u_brenna_camera.xyz));
     const float bayer[16] = float[16](
         0.0, 8.0, 2.0, 10.0,
         12.0, 4.0, 14.0, 6.0,
@@ -398,6 +405,12 @@ fn set_cut(p: u32, g: Game, cam: rules.camera.Cam, on: bool) needs { inn.host.Gl
     let flag = if on { 1.0f32 } else { 0.0f32 }
     inn.host.Gl.set(p, std.bytes.of_str("u_character"), s.x, rules.camera.CHEST, s.z, flag)
     inn.host.Gl.set(p, std.bytes.of_str("u_camera"), e.x, e.y, e.z, 0.0)
+    // The static surfaces also clear the view of Brenna, wherever she stands.
+    let b = if g.view == 4 { rules.place.brenna(g.place) } else { g.keeper.spot }
+    let be = rules.camera.sight_point(cam, b)
+    let bflag = if on && p == g.program && !g.place.clearing.active { 1.0f32 } else { 0.0f32 }
+    inn.host.Gl.set(p, std.bytes.of_str("u_brenna"), b.x, rules.camera.CHEST, b.z, bflag)
+    inn.host.Gl.set(p, std.bytes.of_str("u_brenna_camera"), be.x, be.y, be.z, 0.0)
 }
 
 fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
@@ -521,7 +534,7 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)
     set_lighting(p, g, vp, h, flicker)
     if outdoor { inn.sun_shadow.set(p, g.place, sun_vp) }
-    let cut = !g.review || g.view == 5 || g.view == 6 || g.view == 11
+    let cut = !g.review || g.view == 0 || g.view == 5 || g.view == 6 || (g.view >= 7 && g.view <= 10) || g.view == 11
     set_cut(p, g, cam, cut)
     inn.host.Gl.bind_layout(g.static_vao)
     inn.host.Gl.draw(g.static_count)

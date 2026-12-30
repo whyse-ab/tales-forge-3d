@@ -1,0 +1,190 @@
+// Cross beams, rafters and the ridge over the common space.
+// The roof keeps the height of the full walls, also where the walls are low.
+namespace rules.roof_beams
+
+@derive(Copy, Eq)
+pub enum Part { CrossBeam, Rafter, Ridge }
+
+// A straight piece with vertical ends. a runs along x when along_x is true, else along z.
+@derive(Copy, Eq)
+pub struct Piece {
+    pub part: Part
+    pub along_x: bool
+    pub a0: f32
+    pub a1: f32
+    pub across: f32
+    pub width: f32
+    pub bottom0: f32
+    pub bottom1: f32
+    pub height: f32
+}
+
+// The chimney sizes in the local frame of its hearth.
+@derive(Copy, Eq)
+pub struct Chimney {
+    pub breast_half: f32
+    pub breast_front: f32
+    pub half: f32
+    pub front: f32
+    pub breast_bottom: f32
+    pub bottom: f32
+    pub top: f32
+}
+
+pub fn chimney(f: rules.place_gen.Fixture) -> Chimney {
+    let b = f.half_x * 0.96
+    let front = f.half_z * 2.0 - 0.34
+    let bottom = rules.place_gen.WALL_H + 0.28
+    Chimney {
+        breast_half: b,
+        breast_front: front,
+        half: b * 0.40,
+        front: front * 0.60,
+        breast_bottom: 2.16,
+        bottom: bottom,
+        top: bottom + 1.10,
+    }
+}
+
+// The chimney's footprint at a given height: the breast below the stack, then the stack.
+pub fn chimney_box(f: rules.place_gen.Fixture, y: f32) -> rules.place.Box2 {
+    let c = chimney(f)
+    let t = std.f32.clamp((y - c.breast_bottom) / (c.bottom - c.breast_bottom), 0.0, 1.0)
+    let s = std.f32.clamp((t - 0.18) / 0.82, 0.0, 1.0)
+    let half = c.breast_half - (c.breast_half - c.half) * s
+    let front = c.breast_front - (c.breast_front - c.front) * s
+    let a = rules.place_gen.fixture_point(f, -half, -f.half_z)
+    let b = rules.place_gen.fixture_point(f, half, -f.half_z + front)
+    rules.place.Box2 {
+        x0: std.f32.min(a.x, b.x),
+        z0: std.f32.min(a.z, b.z),
+        x1: std.f32.max(a.x, b.x),
+        z1: std.f32.max(a.z, b.z),
+    }
+}
+
+pub fn bottom_at(p: Piece, a: f32) -> f32 {
+    let t = (a - p.a0) / (p.a1 - p.a0)
+    p.bottom0 + (p.bottom1 - p.bottom0) * t
+}
+
+priv fn part_of(p: Piece, a0: f32, a1: f32) -> Piece {
+    Piece {
+        part: p.part,
+        along_x: p.along_x,
+        a0: a0,
+        a1: a1,
+        across: p.across,
+        width: p.width,
+        bottom0: bottom_at(p, a0),
+        bottom1: bottom_at(p, a1),
+        height: p.height,
+    }
+}
+
+priv fn trim(mut out: Vec<Piece>, p: Piece, f: rules.place_gen.Fixture) {
+    let c = chimney(f)
+    let low = std.f32.min(p.bottom0, p.bottom1)
+    let high = std.f32.max(p.bottom0, p.bottom1) + p.height
+    let upper = c.top + 0.13
+    if high <= c.breast_bottom || low >= upper {
+        out.push(p)
+        return
+    }
+    let first = chimney_box(f, low)
+    let f0 = if p.along_x { first.x0 } else { first.z0 }
+    let f1 = if p.along_x { first.x1 } else { first.z1 }
+    let lo = std.f32.max(p.a0, f0)
+    let hi = std.f32.min(p.a1, f1)
+    if hi <= lo {
+        out.push(p)
+        return
+    }
+    // A rising rafter meets the chimney at a narrower part than its lowest end.
+    let local_low = std.f32.min(bottom_at(p, lo), bottom_at(p, hi))
+    let b = chimney_box(f, local_low)
+    let a0 = if p.along_x { b.x0 } else { b.z0 }
+    let a1 = if p.along_x { b.x1 } else { b.z1 }
+    let c0 = if p.along_x { b.z0 } else { b.x0 }
+    let c1 = if p.along_x { b.z1 } else { b.x1 }
+    let half = p.width * 0.5
+    if p.across + half <= c0 || p.across - half >= c1 || a1 <= p.a0 || a0 >= p.a1 {
+        out.push(p)
+        return
+    }
+    if a0 > p.a0 { out.push(part_of(p, p.a0, a0)) }
+    if a1 < p.a1 { out.push(part_of(p, a1, p.a1)) }
+}
+
+priv fn add(mut out: Vec<Piece>, part: Part, along_x: bool, a0: f32, a1: f32,
+    across: f32, width: f32, bottom0: f32, bottom1: f32, height: f32) {
+    out.push(Piece {
+        part: part, along_x: along_x, a0: a0, a1: a1, across: across,
+        width: width, bottom0: bottom0, bottom1: bottom1, height: height,
+    })
+}
+
+// Places the roof from the inner faces of the outer walls and stops every piece at the chimney.
+pub fn layout(place: rules.place_gen.GeneratedPlace) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    if place.clearing.active || place.walls.is_empty() { return out }
+
+    let x0: f32 = 0.0
+    let z0: f32 = 0.0
+    let x1 = place.width
+    let z1 = place.depth
+    let base: f32 = 0.0
+    for w in place.walls {
+        if !w.low { base = std.f32.max(base, w.height) }
+        if w.horizontal {
+            if w.z0 <= 0.001 { z0 = std.f32.max(z0, w.z1) }
+            if w.z1 >= place.depth - 0.001 { z1 = std.f32.min(z1, w.z0) }
+        } else {
+            if w.x0 <= 0.001 { x0 = std.f32.max(x0, w.x1) }
+            if w.x1 >= place.width - 0.001 { x1 = std.f32.min(x1, w.x0) }
+        }
+    }
+    if base == 0.0 { base = rules.place_gen.WALL_H }
+    let width = x1 - x0
+    let depth = z1 - z0
+    if std.f32.min(width, depth) < 1.0 { return out }
+
+    // The ridge follows the long side of the space.
+    let ridge_x = width >= depth
+    let l0 = if ridge_x { x0 } else { z0 }
+    let l1 = if ridge_x { x1 } else { z1 }
+    let s0 = if ridge_x { z0 } else { x0 }
+    let s1 = if ridge_x { z1 } else { x1 }
+    let length = l1 - l0
+    let span = s1 - s0
+    let mid = (s0 + s1) * 0.5
+
+    let cross_h: f32 = 0.26
+    let rafter_h: f32 = 0.18
+    let eave = base + cross_h
+    let ridge = eave + span * 0.12
+
+    let counted = (length / 3.5 + 0.5).to_u64()
+    let bays = if counted < 1 { 1u64 } else { counted }
+    let rafters = bays + 1
+    let inset: f32 = 0.15
+    for i in 0..(rafters + 1) {
+        let at = l0 + inset + (length - 2.0 * inset) * i.to_f32() / rafters.to_f32()
+        add(mut out, .CrossBeam, !ridge_x, s0, s1, at, 0.26, base, base, cross_h)
+        add(mut out, .Rafter, !ridge_x, s0, mid, at, 0.18, eave, ridge, rafter_h)
+        add(mut out, .Rafter, !ridge_x, mid, s1, at, 0.18, ridge, eave, rafter_h)
+    }
+    add(mut out, .Ridge, ridge_x, l0, l1, mid, 0.24, ridge - 0.04, ridge - 0.04, 0.24)
+
+    let pieces: Vec<Piece> = move out
+    for f in place.fixtures {
+        if f.kind == .OpenHearth {
+            let next: Vec<Piece> = []
+            for p in pieces {
+                trim(mut next, p, f)
+            }
+            pieces = move next
+        }
+    }
+    move pieces
+}

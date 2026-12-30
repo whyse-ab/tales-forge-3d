@@ -37,12 +37,16 @@ priv fn plaster_colour(tone: f32) -> rules.mesh.V3 {
 }
 
 priv fn wall_point(w: rules.place_gen.WallSeg, a: f32, y: f32, across: f32) -> rules.mesh.V3 {
-    if w.horizontal { rules.mesh.v3(a, y, across) } else { rules.mesh.v3(across, y, a) }
+    timber_point(w.horizontal, a, y, across)
 }
 
-priv fn wall_quad(mut out: Vec<f32>, w: rules.place_gen.WallSeg, a: rules.mesh.V3, b: rules.mesh.V3,
+fn timber_point(horizontal: bool, a: f32, y: f32, across: f32) -> rules.mesh.V3 {
+    if horizontal { rules.mesh.v3(a, y, across) } else { rules.mesh.v3(across, y, a) }
+}
+
+fn timber_quad(mut out: Vec<f32>, horizontal: bool, a: rules.mesh.V3, b: rules.mesh.V3,
     c: rules.mesh.V3, d: rules.mesh.V3, colour: rules.mesh.V3) {
-    if w.horizontal {
+    if horizontal {
         rules.mesh.quad(mut out, a, b, c, d, colour)
     } else {
         // Swapping x and z reverses the direction of each face.
@@ -50,25 +54,30 @@ priv fn wall_quad(mut out: Vec<f32>, w: rules.place_gen.WallSeg, a: rules.mesh.V
     }
 }
 
-// Draws a brace whose ends are cut vertically, so that it stays between its two ends.
-priv fn wall_brace(mut out: Vec<f32>, w: rules.place_gen.WallSeg, p: rules.wall_layout.Piece, depth: f32) {
+// Draws dark timber whose ends are cut vertically, so that it stays between its two ends.
+fn timber(mut out: Vec<f32>, horizontal: bool, a0: f32, a1: f32, c0: f32, c1: f32,
+    bottom0: f32, top0: f32, bottom1: f32, top1: f32, material: f32) {
     let start = out.len()
-    let c0 = (if w.horizontal { w.z0 } else { w.x0 }) - depth
-    let c1 = (if w.horizontal { w.z1 } else { w.x1 }) + depth
     let q = [
-        wall_point(w, p.a0, p.bottom0, c0), wall_point(w, p.a1, p.bottom1, c0),
-        wall_point(w, p.a1, p.top1, c0), wall_point(w, p.a0, p.top0, c0),
-        wall_point(w, p.a0, p.bottom0, c1), wall_point(w, p.a1, p.bottom1, c1),
-        wall_point(w, p.a1, p.top1, c1), wall_point(w, p.a0, p.top0, c1),
+        timber_point(horizontal, a0, bottom0, c0), timber_point(horizontal, a1, bottom1, c0),
+        timber_point(horizontal, a1, top1, c0), timber_point(horizontal, a0, top0, c0),
+        timber_point(horizontal, a0, bottom0, c1), timber_point(horizontal, a1, bottom1, c1),
+        timber_point(horizontal, a1, top1, c1), timber_point(horizontal, a0, top0, c1),
     ]
     let colour = rules.mesh.rgb(rules.mesh.TIMBER)
-    wall_quad(mut out, w, q[4], q[5], q[6], q[7], colour)
-    wall_quad(mut out, w, q[1], q[0], q[3], q[2], colour)
-    wall_quad(mut out, w, q[5], q[1], q[2], q[6], colour)
-    wall_quad(mut out, w, q[0], q[4], q[7], q[3], colour)
-    wall_quad(mut out, w, q[7], q[6], q[2], q[3], colour)
-    wall_quad(mut out, w, q[0], q[1], q[5], q[4], colour)
-    rules.mesh.set_material(mut out, start, rules.mesh.WOOD_Y)
+    timber_quad(mut out, horizontal, q[4], q[5], q[6], q[7], colour)
+    timber_quad(mut out, horizontal, q[1], q[0], q[3], q[2], colour)
+    timber_quad(mut out, horizontal, q[5], q[1], q[2], q[6], colour)
+    timber_quad(mut out, horizontal, q[0], q[4], q[7], q[3], colour)
+    timber_quad(mut out, horizontal, q[7], q[6], q[2], q[3], colour)
+    timber_quad(mut out, horizontal, q[0], q[1], q[5], q[4], colour)
+    rules.mesh.set_material(mut out, start, material)
+}
+
+priv fn wall_brace(mut out: Vec<f32>, w: rules.place_gen.WallSeg, p: rules.wall_layout.Piece, depth: f32) {
+    let c0 = (if w.horizontal { w.z0 } else { w.x0 }) - depth
+    let c1 = (if w.horizontal { w.z1 } else { w.x1 }) + depth
+    timber(mut out, w.horizontal, p.a0, p.a1, c0, c1, p.bottom0, p.top0, p.bottom1, p.top1, rules.mesh.WOOD_Y)
 }
 
 // Draws one wall segment: seeded bays on a Smoke plinth, timber framing on plaster, and a thin top plate.
@@ -468,10 +477,11 @@ priv fn build_open_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     hearth_masonry(mut out, rules.mesh.v3(o, 0.12, 0.0), rules.mesh.v3(b, top, front), opening, false, false, 2, f.seed ^ 0x1003)
 
     // The chimney breast narrows as it rises above the wall line.
-    let breast_low = top + 0.14
-    let breast_high = rules.place_gen.WALL_H + 0.28
-    let c = b * 0.40
-    let cd = front * 0.60
+    let ch = rules.roof_beams.chimney(f)
+    let breast_low = ch.breast_bottom
+    let breast_high = ch.bottom
+    let c = ch.half
+    let cd = ch.front
     let breast = out.len()
     hearth_masonry(mut out, rules.mesh.v3(-b, breast_low, 0.0), rules.mesh.v3(b, breast_high, front),
         opening, false, true, 0, f.seed ^ 0x1004)
@@ -486,7 +496,7 @@ priv fn build_open_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     rules.mesh.wood_block(mut out, -w, 0.0, w, d - 0.18, top, breast_low, rules.mesh.TIMBER)
 
     // The chimney stack continues from the breast and ends in a stone cap.
-    let stack_top = breast_high + 1.10
+    let stack_top = ch.top
     hearth_masonry(mut out, rules.mesh.v3(-c, breast_high, 0.0), rules.mesh.v3(c, stack_top, cd),
         opening, true, true, 0, f.seed ^ 0x1005)
     hearth_block(mut out, rules.mesh.v3(-c - 0.08, stack_top, 0.0), rules.mesh.v3(c + 0.08, stack_top + 0.12, cd + 0.08),
@@ -592,6 +602,14 @@ priv fn build_shelves(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace, 
     }
 }
 
+priv fn build_roof(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) {
+    for p in rules.roof_beams.layout(place) {
+        let material = if p.along_x { rules.mesh.WOOD_X } else { rules.mesh.WOOD_Z }
+        timber(mut out, p.along_x, p.a0, p.a1, p.across - p.width * 0.5, p.across + p.width * 0.5,
+            p.bottom0, p.bottom0 + p.height, p.bottom1, p.bottom1 + p.height, material)
+    }
+}
+
 // Adds the full static mesh for a generated place to out.
 // Returns the vertex count of the shadow casters at the start of the mesh.
 pub fn build(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) -> u32 {
@@ -645,5 +663,6 @@ pub fn build(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) -> u32 {
     for ch in place.chairs {
         inn.props.chair(mut out, ch.cx, ch.cz, ch.yaw, ch.material)
     }
+    build_roof(mut out, place)
     (out.len() / rules.mesh.STRIDE).to_u32()
 }

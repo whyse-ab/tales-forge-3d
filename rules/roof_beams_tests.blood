@@ -1,0 +1,252 @@
+// The roof spans the common space, stays inside its walls and stops at the chimney.
+namespace rules.roof_beams_tests
+
+fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.001 }
+
+// The core of the chimney stack in world coordinates.
+fn stack(f: rules.place_gen.Fixture) -> rules.place.Box2 {
+    let half = f.half_x * 0.96 * 0.40
+    let depth = (f.half_z * 2.0 - 0.34) * 0.60
+    let back = rules.place_gen.fixture_point(f, 0.0, -f.half_z)
+    let front = rules.place_gen.fixture_point(f, 0.0, -f.half_z + depth)
+    let side = rules.place_gen.fixture_point(f, half, -f.half_z)
+    let ex = std.f32.abs(side.x - back.x) + std.f32.abs(front.x - back.x) * 0.5
+    let ez = std.f32.abs(side.z - back.z) + std.f32.abs(front.z - back.z) * 0.5
+    let cx = (back.x + front.x) * 0.5
+    let cz = (back.z + front.z) * 0.5
+    rules.place.Box2 { x0: cx - ex, z0: cz - ez, x1: cx + ex, z1: cz + ez }
+}
+
+fn footprint(p: rules.roof_beams.Piece) -> rules.place.Box2 {
+    let c0 = p.across - p.width * 0.5
+    let c1 = p.across + p.width * 0.5
+    if p.along_x {
+        rules.place.Box2 { x0: p.a0, z0: c0, x1: p.a1, z1: c1 }
+    } else {
+        rules.place.Box2 { x0: c0, z0: p.a0, x1: c1, z1: p.a1 }
+    }
+}
+
+fn overlap(a: rules.place.Box2, b: rules.place.Box2) -> bool {
+    let e: f32 = 0.001
+    a.x0 < b.x1 - e && b.x0 < a.x1 - e && a.z0 < b.z1 - e && b.z0 < a.z1 - e
+}
+
+test "roof beams span the common space inside its walls" {
+    for seed in [1u32, 2u32, 3u32, 162u32] {
+        let place = rules.place.create(seed)
+        let pieces = rules.roof_beams.layout(place)
+        let t = rules.place_gen.WALL_T
+        let x0 = t
+        let z0 = t
+        let x1 = place.width - t
+        let z1 = place.depth - t
+        let crosses: u64 = 0
+        let rafters: u64 = 0
+        let ridges: u64 = 0
+
+        for p in pieces {
+            let b = footprint(p)
+            assert p.a1 > p.a0
+            assert b.x0 >= x0 - 0.001 && b.x1 <= x1 + 0.001
+            assert b.z0 >= z0 - 0.001 && b.z1 <= z1 + 0.001
+            assert p.bottom0 >= rules.place_gen.WALL_H - 0.001
+            assert p.bottom1 >= rules.place_gen.WALL_H - 0.001
+            match p.part {
+                .CrossBeam => {
+                    crosses += 1
+                    assert near(p.bottom0, p.bottom1)
+                }
+                .Rafter => {
+                    rafters += 1
+                    assert std.f32.abs(p.bottom1 - p.bottom0) > 0.01
+                }
+                .Ridge => { ridges += 1 }
+            }
+        }
+        assert crosses > 1 && rafters >= 4 && ridges > 0
+
+        // Each line runs from wall to wall. Only the chimney interrupts it.
+        for line in pieces {
+            let start = if line.along_x { x0 } else { z0 }
+            let end = if line.along_x { x1 } else { z1 }
+            for i in 0..101 {
+                let a = start + (end - start) * i.to_f32() / 100.0
+                let found = false
+                for p in pieces {
+                    if p.along_x == line.along_x && near(p.across, line.across)
+                        && (p.part == .CrossBeam) == (line.part == .CrossBeam)
+                        && a >= p.a0 - 0.001 && a <= p.a1 + 0.001 {
+                        found = true
+                    }
+                }
+                if !found {
+                    let x = if line.along_x { a } else { line.across }
+                    let z = if line.along_x { line.across } else { a }
+                    let at_chimney = false
+                    for f in place.fixtures {
+                        if f.kind == .OpenHearth {
+                            let back = rules.place_gen.fixture_point(f, 0.0, -f.half_z)
+                            let lateral = (x - f.cx) * std.f32.cos(f.yaw) - (z - f.cz) * std.f32.sin(f.yaw)
+                            let forward = (x - back.x) * std.f32.sin(f.yaw) + (z - back.z) * std.f32.cos(f.yaw)
+                            let half = line.width * 0.5
+                            if std.f32.abs(lateral) <= f.half_x + half && forward >= -half && forward <= f.half_z * 2.0 + half {
+                                at_chimney = true
+                            }
+                        }
+                    }
+                    assert at_chimney
+                }
+            }
+        }
+
+        // The trusses spread over the length of the space.
+        let ridge_x = x1 - x0 >= z1 - z0
+        let lo = if ridge_x { x0 } else { z0 }
+        let hi = if ridge_x { x1 } else { z1 }
+        let min_at = hi
+        let max_at = lo
+        for p in pieces {
+            if p.part == .CrossBeam {
+                min_at = std.f32.min(min_at, p.across)
+                max_at = std.f32.max(max_at, p.across)
+            }
+        }
+        assert min_at - lo < (hi - lo) * 0.1
+        assert hi - max_at < (hi - lo) * 0.1
+    }
+}
+
+fn check_chimney(place: rules.place_gen.GeneratedPlace) -> u64 {
+    let pieces = rules.roof_beams.layout(place)
+    assert pieces.len() > 0
+    let crossing: u64 = 0
+    let stack_bottom = rules.place_gen.WALL_H + 0.28
+    let stack_top = stack_bottom + 1.10 + 0.12
+    for f in place.fixtures {
+        if f.kind == .OpenHearth {
+            let c = stack(f)
+            crossing += 1
+            for p in pieces {
+                let b = footprint(p)
+                if overlap(b, c) {
+                    let a0 = std.f32.max(p.a0, if p.along_x { c.x0 } else { c.z0 })
+                    let a1 = std.f32.min(p.a1, if p.along_x { c.x1 } else { c.z1 })
+                    let y0 = rules.roof_beams.bottom_at(p, a0)
+                    let y1 = rules.roof_beams.bottom_at(p, a1)
+                    let high = std.f32.max(y0, y1) + p.height
+                    let low = std.f32.min(y0, y1)
+                    assert high <= stack_bottom + 0.001 || low >= stack_top - 0.001
+                }
+            }
+        }
+    }
+    crossing
+}
+
+test "roof beams stop at the chimney stack" {
+    for seed in [1u32, 2u32, 3u32, 162u32] {
+        let place = rules.place.create(seed)
+        assert check_chimney(place) == 1
+
+        // Remove the hearth to get the full roof, then put it in the path of a cross beam and the ridge.
+        let hearths: Vec<rules.place_gen.Fixture> = []
+        for f in place.fixtures {
+            if f.kind == .OpenHearth { hearths.push(f) }
+        }
+        for i in 0..place.fixtures.len() {
+            if place.fixtures[i].kind == .OpenHearth { place.fixtures[i].kind = .Store }
+        }
+        let full = rules.roof_beams.layout(place)
+        let cross = full[0]
+        let ridge = full[full.len() - 1]
+        assert cross.part == .CrossBeam && ridge.part == .Ridge
+
+        for target in [cross, ridge] {
+            for turn in 0..4 {
+                let h = hearths[0]
+                let a = target.a0 + (target.a1 - target.a0) * 0.3
+                h.yaw = turn.to_f32() * std.f32.HALF_PI
+                let c0 = stack(h)
+                let x = if target.along_x { a } else { target.across }
+                let z = if target.along_x { target.across } else { a }
+                h.cx += x - (c0.x0 + c0.x1) * 0.5
+                h.cz += z - (c0.z0 + c0.z1) * 0.5
+                let moved = rules.place.create(seed)
+                moved.fixtures = []
+                moved.fixtures.push(h)
+                assert check_chimney(moved) == 1
+
+                let cut = rules.roof_beams.layout(moved)
+                assert cut.len() > full.len()
+                let c = stack(h)
+                let before = if target.along_x { c.x0 } else { c.z0 }
+                let after = if target.along_x { c.x1 } else { c.z1 }
+                let left = false
+                let right = false
+                for p in cut {
+                    if p.part == target.part && near(p.across, target.across) {
+                        if p.a1 <= before + 0.001 && p.a1 > before - 0.5 { left = true }
+                        if p.a0 >= after - 0.001 && p.a0 < after + 0.5 { right = true }
+                    }
+                }
+                assert left && right
+            }
+        }
+    }
+}
+
+test "roof beams stay overhead when every wall is low" {
+    let place = rules.place.create(1)
+    let before = rules.roof_beams.layout(place)
+    for i in 0..place.walls.len() {
+        place.walls[i].height = rules.place_gen.WALL_H_LOW
+        place.walls[i].low = true
+    }
+    let after = rules.roof_beams.layout(place)
+    assert before.len() == after.len()
+    for i in 0..before.len() {
+        assert before[i] == after[i]
+    }
+}
+
+test "roof beams follow the generated size and direction of the space" {
+    let base = rules.valley_inn_data.description()
+    for cols in [6u64, 12u64] {
+        let rows = if cols == 6 { 12u64 } else { 6u64 }
+        let grid: Vec<str> = []
+        for r in 0..rows {
+            let row: str = ""
+            for c in 0..cols {
+                if r == 0 || r == rows - 1 || c == 0 || c == cols - 1 {
+                    row.push("#")
+                } else {
+                    row.push(".")
+                }
+            }
+            grid.push(row)
+        }
+        let desc = rules.place_gen.PlaceDesc {
+            cols: cols,
+            rows: rows,
+            cell_m: 1.0,
+            default_seed: 1u32,
+            materials: base.materials,
+            grid: move grid,
+            legend: base.legend.clone(),
+        }
+        let place = rules.place_gen.generate(desc, 1, true)
+        let pieces = rules.roof_beams.layout(place)
+        assert pieces.len() > 0
+        for p in pieces {
+            let b = footprint(p)
+            assert b.x0 >= 0.36 - 0.001 && b.x1 <= place.width - 0.36 + 0.001
+            assert b.z0 >= 0.36 - 0.001 && b.z1 <= place.depth - 0.36 + 0.001
+            if p.part == .Ridge {
+                assert p.along_x == (place.width >= place.depth)
+                assert near(p.a0, rules.place_gen.WALL_T)
+                assert near(p.a1, std.f32.max(place.width, place.depth) - rules.place_gen.WALL_T)
+            }
+        }
+    }
+}
