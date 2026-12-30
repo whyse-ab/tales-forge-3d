@@ -138,13 +138,29 @@ void main() {
     if (sight_cut(v_w)) discard;
     vec3 to_h = u_hearth.xyz - v_w;
     float d = length(to_h);
-    float warm = max(dot(n, to_h / d), 0.0) * u_hearth.w * u_flicker.x / (1.0 + 0.045 * d * d);
+    // Hard directional shading leaves the side of the head that faces away from the light
+    // with only cool ambient light. The innkeeper's head shares the light across both sides.
+    bool soft_head = u_head_facing.w > 0.5 && (v_material == 7 || v_material == 11);
+    vec3 head_right = vec3(u_head_facing.z, 0.0, -u_head_facing.x);
+    vec3 mirrored = n - 2.0 * dot(n, head_right) * head_right;
+    vec3 direction = to_h / d;
+    float diffuse = max(dot(n, direction), 0.0);
+    if (soft_head) {
+        // Soft light wraps around the head and reaches its top.
+        vec3 centre_direction = normalize(u_hearth.xyz - u_head.xyz);
+        float wrapped = 0.5 + 0.5 * max(dot(n, centre_direction), dot(mirrored, centre_direction));
+        diffuse = max(diffuse, wrapped * wrapped);
+    }
+    float warm = diffuse * u_hearth.w * u_flicker.x / (1.0 + 0.045 * d * d);
     float sky = 0.5 + 0.5 * n.y;
     vec3 light = vec3(0.20, 0.19, 0.22) + vec3(0.10, 0.13, 0.20) * sky
         + vec3(0.949, 0.647, 0.255) * warm;
     if (u_neutral.x > 0.5) {
         // White light with soft directional shading shows each surface in its own colour.
         float key = max(dot(n, normalize(vec3(-0.45, 0.75, 0.50))), 0.0);
+        if (soft_head) {
+            key = 0.5 * (key + max(dot(mirrored, normalize(vec3(-0.45, 0.75, 0.50))), 0.0));
+        }
         light = vec3(0.62 + 0.18 * sky + 0.20 * key);
     }
     vec3 base = surface_colour(v_c, v_w, n, pixel, v_material);

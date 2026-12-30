@@ -45,6 +45,7 @@ pub const DRESS: f32 = 8.0
 pub const SLEEVES: f32 = 9.0
 pub const CHARACTER_CLOAK: f32 = 10.0
 pub const FACE: f32 = 11.0
+pub const APRON: f32 = 12.0
 
 // Sets the material of every vertex added since start.
 pub fn set_material(mut out: Vec<f32>, start: u64, material: f32) {
