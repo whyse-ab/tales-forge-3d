@@ -1,0 +1,40 @@
+// Spots of the candles on tables and bars. Drawing and lighting use these same spots.
+namespace rules.candle_lights
+
+// The number of candles that the fragment shader lights.
+pub const LIMIT: u64 = 8
+
+// The base of a candle, on top of its table or bar.
+@derive(Copy, Eq)
+pub struct Candle {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+}
+
+// The candles of one fixture, in drawing order.
+pub fn of_fixture(f: rules.place_gen.Fixture) -> Vec<Candle> {
+    let out: Vec<Candle> = []
+    if f.kind == .Table {
+        out.push(Candle { x: f.cx, y: f.height, z: f.cz })
+    } else if f.kind == .Bar {
+        out.push(Candle { x: f.cx - f.half_x + 0.35, y: f.height, z: f.cz })
+        out.push(Candle { x: f.cx + f.half_x - 0.35, y: f.height, z: f.cz })
+    }
+    move out
+}
+
+// Collects candles in fixture order, up to the shader limit.
+pub fn collect(place: rules.place_gen.GeneratedPlace) -> Vec<Candle> {
+    let out: Vec<Candle> = []
+    for f in place.fixtures {
+        if out.len() >= LIMIT { break }
+        if f.kind == .Table || f.kind == .Bar {
+            for c in of_fixture(f) {
+                if out.len() >= LIMIT { break }
+                out.push(c)
+            }
+        }
+    }
+    move out
+}
