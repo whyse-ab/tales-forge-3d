@@ -80,7 +80,7 @@ pub fn wood() -> Cam {
 }
 
 pub fn brenna(b: rules.place.Spot) -> Cam {
-    let target = rules.shapes.point(b.x, 1.32, b.z)
+    let target = rules.shapes.point(b.x, 1.38, b.z)
     looking(target, rules.shapes.point(target.x + 1.2, target.y + 0.8, target.z - 4.0), 0.43, 0.43)
 }
 
@@ -164,7 +164,7 @@ pub fn walk_direction(c: Cam, k: u32) -> rules.place.Spot {
     rules.place.Spot { x: dx / len, z: dz / len }
 }
 
-pub const CHEST: f32 = 1.1
+pub const CHEST: f32 = 1.2
 
 // Turns a ground vector clockwise, as seen from above, by the camera angle.
 fn rotate(x: f32, z: f32, p: rules.camera_control.Pose) -> rules.place.Spot {

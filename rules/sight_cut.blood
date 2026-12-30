@@ -8,8 +8,8 @@ pub const RADIUS_START: f32 = 0.5
 pub const RADIUS_END: f32 = 1.0
 
 // The roof is cut along the whole body, from near the feet to near the head, relative to the chest.
-pub const BODY_LOW: f32 = -0.9
-pub const BODY_HIGH: f32 = 0.4
+pub const BODY_LOW: f32 = -1.0
+pub const BODY_HIGH: f32 = 0.5
 pub const ROOF_RADIUS_START: f32 = 0.7
 pub const ROOF_RADIUS_END: f32 = 1.1
 

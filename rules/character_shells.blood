@@ -72,30 +72,30 @@ pub fn body_radii(y: f32, look: rules.characters.Look, seated: bool, sway: f32) 
     let torso_outline = rules.characters.profile_outline(.Torso)
     let belt_outline = rules.characters.profile_outline(.Belt)
     if seated {
-        let torso_h = 0.88 + sway
-        let torso_y = 0.72 + sway * 0.5
+        let torso_h = rules.character_surface.SEATED_TOP - rules.character_surface.SEAT_HEIGHT + sway
+        let torso_y = rules.character_surface.SEAT_HEIGHT + torso_h * 0.5
         let rt = profile_radius(torso_outline, (y - torso_y) / torso_h)
-        rx = std.f32.max(rx, rt * 0.60 * width)
-        rz = std.f32.max(rz, rt * 0.28 * depth)
+        rx = std.f32.max(rx, rt * 0.34 * width)
+        rz = std.f32.max(rz, rt * 0.24 * depth)
         let rb = profile_radius(belt_outline, (y - rules.character_surface.SEATED_BELT_Y) / 0.07)
-        rx = std.f32.max(rx, rb * 0.56 * width)
-        rz = std.f32.max(rz, rb * 0.27 * depth)
+        rx = std.f32.max(rx, rb * 0.32 * width)
+        rz = std.f32.max(rz, rb * 0.23 * depth)
     } else {
         let rt = profile_radius(torso_outline, (y - 0.98) / 0.70)
-        rx = std.f32.max(rx, rt * 0.60 * width)
-        rz = std.f32.max(rz, rt * 0.28 * depth)
-        let belt_depth = if skirt { 0.31 * depth } else { 0.27 * depth }
+        rx = std.f32.max(rx, rt * 0.34 * width)
+        rz = std.f32.max(rz, rt * 0.24 * depth)
+        let belt_depth = if skirt { 0.26 * depth } else { 0.23 * depth }
         let rb = profile_radius(belt_outline, (y - rules.character_surface.BELT_Y) / 0.07)
-        rx = std.f32.max(rx, rb * 0.54 * width)
+        rx = std.f32.max(rx, rb * 0.31 * width)
         rz = std.f32.max(rz, rb * belt_depth)
         if skirt {
             let rs = profile_radius(rules.characters.profile_outline(.Skirt), (y - 0.38) / 0.68)
-            rx = std.f32.max(rx, rs * 0.70 * width)
-            rz = std.f32.max(rz, rs * 0.50 * depth)
+            rx = std.f32.max(rx, rs * 0.46 * width)
+            rz = std.f32.max(rz, rs * 0.40 * depth)
         } else {
             let ru = profile_radius(rules.characters.profile_outline(.Tunic), (y - 0.505) / 0.43)
-            rx = std.f32.max(rx, ru * 0.46 * width)
-            rz = std.f32.max(rz, ru * 0.27 * depth)
+            rx = std.f32.max(rx, ru * 0.30 * width)
+            rz = std.f32.max(rz, ru * 0.23 * depth)
         }
     }
     (rx, rz)
@@ -394,18 +394,18 @@ pub fn apron_shell(
 
     // 3. Two shoulder straps hugging the rounded torso from the bib over the shoulders to the back waist.
     let strap_rows: u64 = 7
-    let strap_half = 0.026f32
+    let strap_half = 0.019f32
     let strap_off = 0.009f32
     let strap_thick = 0.012f32
 
     for side in [-1.0f32, 1.0] {
         let s_outer: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(strap_rows * 2)
         let s_inner: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(strap_rows * 2)
-        let x_centre = side * 0.132 * width
+        let x_centre = side * 0.080 * width
         for r in 0..strap_rows {
             for c in 0u64..2u64 {
                 let x = x_centre + (if c == 0 { -strap_half } else { strap_half })
-                let rn = std.f32.abs(x) / (0.60 * width)
+                let rn = std.f32.abs(x) / (0.34 * width)
                 let top_ny = if rn <= 0.32 {
                     0.50 - 0.02 * (rn / 0.32)
                 } else if rn <= 0.48 {
@@ -458,24 +458,24 @@ pub fn cloak_shell(
     let drops = [0.98f32, 0.76, 0.54, 0.36, 0.23, 0.13, 0.05, -0.005]
     let rows = drops.len()
     let width = look.build_width
-    let arm_outer = (rules.character_surface.SHOULDER_X * 0.78 - 0.025) * width + 0.075 * look.limb_size
+    let arm_outer = (rules.character_surface.SHOULDER_X * 0.78 - 0.020) * width + 0.0475 * look.limb_size
 
     let outer: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
     let inner: Vec<rules.mesh.V3> = Vec.with_capacity<rules.mesh.V3>(rows * cols)
 
     for r in 0..rows {
         let d = drops[r]
-        let y = y_top - (if seated { d * 0.66 } else { d })
+        let y = y_top - (if seated { d * 0.58 } else { d })
         let radii = body_radii(y, look, seated, sway)
         // A soft triangle: narrow at the neck and wider towards the hem.
-        let neck = 0.095f32
+        let neck = 0.070f32
         let cloak_x = if d < 0.23 {
-            neck + (arm_outer + 0.025 - neck) * (std.f32.max(0.0, d + 0.005) / 0.235)
+            neck + (arm_outer + 0.020 - neck) * (std.f32.max(0.0, d + 0.005) / 0.235)
         } else {
-            arm_outer + 0.025 + 0.22 * width * (d - 0.23)
+            arm_outer + 0.020 + 0.15 * width * (d - 0.23)
         }
         let spread = smoothstep(-0.005, 0.23, d)
-        let cloak_z = 0.08 + (0.075 * look.limb_size + 0.10) * spread + 0.08 * std.f32.max(0.0, d - 0.23)
+        let cloak_z = 0.07 + (0.0475 * look.limb_size + 0.075) * spread + 0.06 * std.f32.max(0.0, d - 0.23)
         // The front opens below the elbows for the forearms.
         let open = smoothstep(0.20, 0.76, d)
         let half_angle = 2.90 - 1.25 * open
@@ -497,7 +497,7 @@ pub fn cloak_shell(
                 std.f32.max(cloak_z, base_z)
             }
             // The seated cloak covers the upper arms.
-            let xs = if seated { std.f32.max(x, (arm_outer + 0.22 * rules.character_surface.SHOULDER_X * width + 0.025) * spread) } else { x }
+            let xs = if seated { std.f32.max(x, (arm_outer + 0.22 * rules.character_surface.SHOULDER_X * width + 0.020) * spread) } else { x }
             inner.push(rules.mesh.v3(xs * sp, y, z * cp))
             outer.push(rules.mesh.v3((xs + thick) * sp, y + 0.030 * (1.0 - smoothstep(0.10, 0.36, d)), (z + thick) * cp))
         }
