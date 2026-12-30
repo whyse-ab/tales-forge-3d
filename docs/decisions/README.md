@@ -19,3 +19,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0013](0013-playable-inn-follows-generated-grid.md) | Playable inn follows the generated grid |
 | [0014](0014-dither-cut-between-camera-and-character.md) | Dither cut between the camera and the character |
 | [0015](0015-camera-turns-and-zooms-in-fixed-steps.md) | Camera turns and zooms in fixed steps |
+| [0016](0016-why-blood-for-the-3d-client.md) | Why Blood for the 3D client |
