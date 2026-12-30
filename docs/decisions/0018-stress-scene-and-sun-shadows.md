@@ -54,6 +54,14 @@ The shadow cost is the difference between shadows on and shadows off at the same
 
 Measured by Fredrik on 2026-12-30. The first table is the box characters before #42 (about 180 triangles each). With rounded characters, each character has about 1,500 triangles, and the shadow pass draws each one a second time. The iPhone went from 50 to 60 fps with more triangles, so triangles are not what limits it; the 50 was probably the phone warming up or other load, and the next run should confirm it.
 
+### Clothes and hair as shells (#43)
+
+| Device | Density | Shadows | FPS | CPU ms | GPU scene ms | GPU shadow ms | GPU glow ms | Triangles | Draw calls |
+|---|---|---|---|---|---|---|---|---|---|
+| Mac | Default | On | 120 (refresh cap) | 1.8 | 1.5 | 1.6 | 2.3 | 58,115 | 16 |
+
+From #43 on, the stress scene is measured on the Mac only (Fredrik, 2026-12-30).
+
 ## Why
 
 - Leaves cause overdraw, and shadows draw the scene twice. These two parts are the main performance risks.
