@@ -44,6 +44,11 @@ pub fn wood() -> Cam {
     looking(target, inn.mesh.v3(target.x + 0.6, target.y + 4.0, target.z - 8.0), 1.4, 1.85)
 }
 
+pub fn generated() -> Cam {
+    let target = inn.mesh.v3(10.0, 0.6, 10.0)
+    looking(target, inn.mesh.v3(target.x + 13.0, 20.0, target.z - 16.0), 10.6, 13.6)
+}
+
 pub fn brenna() -> Cam {
     let b = rules.place.brenna()
     let target = inn.mesh.v3(b.x, 1.32, b.z)

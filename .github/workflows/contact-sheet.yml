@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'inn/**'
+      - 'places/**'
+      - 'rules/place_gen.blood'
+      - 'rules/valley_inn_data.blood'
       - 'rules/surface_noise.blood'
       - 'rules/shapes.blood'
       - 'rules/blink.blood'

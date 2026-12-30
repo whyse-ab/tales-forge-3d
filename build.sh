@@ -16,6 +16,7 @@ if [ "$have" != "$BLOOD_VERSION" ]; then
     exit 1
 fi
 
+python3 tools/compile_place.py
 blood test
 blood check
 blood lint

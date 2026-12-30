@@ -26,8 +26,9 @@ pub struct Game {
     ready: bool
     seed: u32
     day: bool
-    // Review view: 0 = the inn, 1 = fire, 2 = stone, 3 = wood, 4 = Brenna.
+    // Review view: 0 = the inn, 1 = fire, 2 = stone, 3 = wood, 4 = Brenna, 5 = generated inn.
     view: u32
+    hearth_pos: inn.mesh.V3
     fire: inn.fire.Fire
     glow: inn.glow.Glow
 }
@@ -136,7 +137,15 @@ fn setup_layout(buf: u32) -> u32 needs { inn.host.Gl } {
 fn prepare(mut g: Game) needs { inn.host.Gl } {
     if g.ready { return }
     g.program = inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FS))
-    let mesh = if g.view == 3 { inn.space.wood_review(g.seed) } else { inn.space.build(g.seed) }
+    let mesh = if g.view == 3 {
+        inn.space.wood_review(g.seed)
+    } else if g.view == 5 {
+        let gen = rules.place_gen.generate(rules.valley_inn_data.description(), g.seed, true)
+        g.hearth_pos = inn.generated_space.hearth_fire_pos(gen)
+        inn.generated_space.build(gen)
+    } else {
+        inn.space.build(g.seed)
+    }
     g.static_count = (mesh.len() / inn.mesh.STRIDE).to_u32()
     g.static_buf = inn.host.Gl.buffer()
     inn.host.Gl.upload(g.static_buf, mesh)
@@ -250,14 +259,21 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
         inn.camera.wood()
     } else if g.view == 4 {
         inn.camera.brenna()
+    } else if g.view == 5 {
+        inn.camera.generated()
     } else {
         inn.camera.new()
     }
     let vp = inn.camera.view_proj(cam, g.aspect)
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
-    let h = inn.space.hearth()
-    inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), h.x + 1.6, h.y + 0.9, h.z, 2.6)
-    inn.host.Gl.set(p, std.bytes.of_str("u_window"), 10.3, 2.1, 8.2, 1.3)
+    if g.view == 5 {
+        inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), g.hearth_pos.x, g.hearth_pos.y + 0.8, g.hearth_pos.z + 0.5, 5.2)
+        inn.host.Gl.set(p, std.bytes.of_str("u_window"), 0.0, 0.0, 0.0, 0.0)
+    } else {
+        let h = inn.space.hearth()
+        inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), h.x + 1.6, h.y + 0.9, h.z, 2.6)
+        inn.host.Gl.set(p, std.bytes.of_str("u_window"), 10.3, 2.1, 8.2, 1.3)
+    }
     let fire_time = if g.talk.keep_moving { g.time } else { 1.0 }
     let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)
     inn.host.Gl.set(p, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)
@@ -265,7 +281,9 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     inn.host.Gl.set(p, std.bytes.of_str("u_day"), day, 0.0, 0.0, 0.0)
     inn.host.Gl.bind_layout(g.static_vao)
     inn.host.Gl.draw(g.static_count)
-    if g.view != 3 {
+    if g.view == 5 {
+        inn.fire.draw_at(g.fire, cam, vp, fire_time, g.seed, g.hearth_pos, -100.0)
+    } else if g.view != 3 {
         let (dyn, characters) = build_characters(g)
         inn.host.Gl.bind_layout(g.dyn_vao)
         inn.host.Gl.upload(g.dyn_buf, dyn)
@@ -307,6 +325,7 @@ pub fn inn_new(keep_moving: u32) -> u64 {
         seed: 0,
         day: false,
         view: 0,
+        hearth_pos: inn.mesh.v3(0.0, 0.0, 0.0),
         fire: inn.fire.Fire { program: 0, layout: 0 },
         glow: inn.glow.Glow { blur: 0, finish: 0, layout: 0 },
     }

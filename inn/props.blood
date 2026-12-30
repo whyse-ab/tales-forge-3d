@@ -1,0 +1,103 @@
+// Props that the hand-built and the generated inn share.
+namespace inn.props
+
+pub fn shade(hex: u32, k: f32) -> inn.mesh.V3 {
+    let c = inn.mesh.rgb(hex)
+    inn.mesh.v3(c.x * k, c.y * k, c.z * k)
+}
+
+pub fn surface_id(m: rules.place_gen.Material) -> f32 {
+    match m {
+        .Wood => inn.mesh.WOOD_X
+        .Stone => inn.mesh.STONE
+        .Plaster => inn.mesh.PLASTER
+    }
+}
+
+pub fn surface_colour(m: rules.place_gen.Material, default_hex: u32) -> u32 {
+    match m {
+        .Wood => inn.mesh.OAK
+        .Stone => inn.mesh.SMOKE
+        .Plaster => default_hex
+    }
+}
+
+pub fn chair(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, m: rules.place_gen.Material = .Wood) {
+    let oak = inn.mesh.rgb(surface_colour(m, inn.mesh.OAK))
+    let timber = inn.mesh.rgb(inn.mesh.TIMBER)
+    chair_panel(mut out, inn.mesh.v3(x, 0.45, z), inn.mesh.v3(0.5, 0.08, 0.5), yaw, oak, m)
+    for sx in [-0.2f32, 0.2] {
+        for sz in [-0.2f32, 0.2] {
+            let p = inn.mesh.place(inn.mesh.v3(sx, 0.22, sz), inn.mesh.v3(x, 0.0, z), yaw, 0.0)
+            inn.mesh.wood_cube(mut out, p, inn.mesh.v3(0.07, 0.44, 0.07), yaw, 0.0, timber)
+        }
+    }
+    // Backrest at local -z so local +z (seat front) faces the table.
+    let back = inn.mesh.place(inn.mesh.v3(0.0, 0.8, -0.22), inn.mesh.v3(x, 0.0, z), yaw, 0.0)
+    chair_panel(mut out, back, inn.mesh.v3(0.5, 0.65, 0.07), yaw, oak, m)
+}
+
+priv fn chair_panel(mut out: Vec<f32>, centre: inn.mesh.V3, size: inn.mesh.V3, yaw: f32, colour: inn.mesh.V3, m: rules.place_gen.Material) {
+    let start = out.len()
+    inn.mesh.wood_cube(mut out, centre, size, yaw, 0.0, colour)
+    if m != .Wood {
+        inn.mesh.set_material(mut out, start, surface_id(m))
+    }
+}
+
+priv fn barrel_radius(y: f32) -> f32 {
+    0.76 + 0.22 * std.f32.sin(y * 2.0 * std.f32.HALF_PI)
+}
+
+pub fn barrel(mut out: Vec<f32>, b: rules.place.Box2, height: f32 = 1.0, m: rules.place_gen.Material = .Wood) {
+    let x = (b.x0 + b.x1) / 2.0
+    let z = (b.z0 + b.z1) / 2.0
+    let outline: Vec<f32> = [0.0f32, 0.0]
+    for i in 0..=8 {
+        let y = i.to_f32() / 8.0
+        outline.push(barrel_radius(y))
+        outline.push(y)
+    }
+    outline.push(0.0)
+    outline.push(1.0)
+    let base = inn.mesh.v3(x, 0.0, z)
+    let size = inn.mesh.v3((b.x1 - b.x0) / 2.0, height, (b.z1 - b.z0) / 2.0)
+    let start = out.len()
+    inn.mesh.shaped(mut out, rules.shapes.turned(outline, 20), base, size, inn.mesh.rgb(surface_colour(m, inn.mesh.OAK)))
+    inn.mesh.set_material(mut out, start, if m == .Wood { inn.mesh.WOOD_Y } else { surface_id(m) })
+    for y in [0.14f32, 0.78] {
+        let top = y + 0.08
+        let middle = y + 0.04
+        let band = [
+            barrel_radius(y) - 0.02, y,
+            barrel_radius(y) + 0.015, y,
+            barrel_radius(middle) + 0.015, middle,
+            barrel_radius(top) + 0.015, top,
+            barrel_radius(top) - 0.02, top,
+        ]
+        inn.mesh.shaped(mut out, rules.shapes.turned(band, 20), base, size, inn.mesh.rgb(inn.mesh.INK))
+    }
+}
+
+pub fn candle(mut out: Vec<f32>, x: f32, y: f32, z: f32) {
+    inn.mesh.tube(mut out, inn.mesh.v3(x, y, z), 0.05, 0.045, 0.22, 6, inn.mesh.rgb(inn.mesh.PARCHMENT))
+    inn.mesh.tube(mut out, inn.mesh.v3(x, y + 0.22, z), 0.035, 0.0, 0.1, 6, inn.mesh.rgb(inn.mesh.HEARTH))
+}
+
+pub fn mug(mut out: Vec<f32>, x: f32, y: f32, z: f32) {
+    let colour = shade(inn.mesh.SMOKE, 0.8)
+    let outline = [
+        0.0f32, 0.0,
+        0.060, 0.0,
+        0.064, 0.015,
+        0.080, 0.16,
+        0.064, 0.16,
+        0.050, 0.03,
+        0.0, 0.03,
+    ]
+    inn.mesh.shaped(mut out, rules.shapes.turned(outline, 16), inn.mesh.v3(x, y, z), inn.mesh.v3(1.0, 1.0, 1.0), colour)
+    // A simple handle made from three straight pieces.
+    inn.mesh.cube(mut out, inn.mesh.v3(x + 0.108, y + 0.124, z), inn.mesh.v3(0.080, 0.026, 0.030), 0.0, 0.0, colour)
+    inn.mesh.cube(mut out, inn.mesh.v3(x + 0.104, y + 0.044, z), inn.mesh.v3(0.088, 0.026, 0.030), 0.0, 0.0, colour)
+    inn.mesh.cube(mut out, inn.mesh.v3(x + 0.140, y + 0.084, z), inn.mesh.v3(0.026, 0.106, 0.030), 0.0, 0.0, colour)
+}

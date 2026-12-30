@@ -1,11 +1,6 @@
 // The common space: floor, walls, beams, hearth, window, bar, tables and small things.
 namespace inn.space
 
-fn shade(hex: u32, k: f32) -> inn.mesh.V3 {
-    let c = inn.mesh.rgb(hex)
-    inn.mesh.v3(c.x * k, c.y * k, c.z * k)
-}
-
 fn floor(mut out: Vec<f32>) {
     let w = rules.place.WIDTH
     let d = rules.place.DEPTH
@@ -19,87 +14,16 @@ fn floor(mut out: Vec<f32>) {
             let z1 = d * (j + 1).to_f32() / tiles_z.to_f32()
             let dark = (i + j) % 2 == 0
             let k = if dark { 0.78 } else { 0.95 }
-            let c = shade(0x6b6660, k)
+            let c = inn.props.shade(0x6b6660, k)
             inn.mesh.quad(mut out, inn.mesh.v3(x0, 0.0, z0), inn.mesh.v3(x0, 0.0, z1), inn.mesh.v3(x1, 0.0, z1), inn.mesh.v3(x1, 0.0, z0), c)
         }
     }
     inn.mesh.set_material(mut out, 0, inn.mesh.STONE)
 }
 
-fn chair(mut out: Vec<f32>, x: f32, z: f32, yaw: f32) {
-    let oak = inn.mesh.rgb(inn.mesh.OAK)
-    let timber = inn.mesh.rgb(inn.mesh.TIMBER)
-    inn.mesh.wood_cube(mut out, inn.mesh.v3(x, 0.45, z), inn.mesh.v3(0.5, 0.08, 0.5), yaw, 0.0, oak)
-    for sx in [-0.2f32, 0.2] {
-        for sz in [-0.2f32, 0.2] {
-            let p = inn.mesh.place(inn.mesh.v3(sx, 0.22, sz), inn.mesh.v3(x, 0.0, z), yaw, 0.0)
-            inn.mesh.wood_cube(mut out, p, inn.mesh.v3(0.07, 0.44, 0.07), yaw, 0.0, timber)
-        }
-    }
-    let back = inn.mesh.place(inn.mesh.v3(0.0, 0.8, -0.22), inn.mesh.v3(x, 0.0, z), yaw, 0.0)
-    inn.mesh.wood_cube(mut out, back, inn.mesh.v3(0.5, 0.65, 0.07), yaw, 0.0, oak)
-}
-
-fn barrel_radius(y: f32) -> f32 {
-    0.76 + 0.22 * std.f32.sin(y * 2.0 * std.f32.HALF_PI)
-}
-
-fn barrel(mut out: Vec<f32>, b: rules.place.Box2) {
-    let x = (b.x0 + b.x1) / 2.0
-    let z = (b.z0 + b.z1) / 2.0
-    let outline: Vec<f32> = [0.0f32, 0.0]
-    for i in 0..=8 {
-        let y = i.to_f32() / 8.0
-        outline.push(barrel_radius(y))
-        outline.push(y)
-    }
-    outline.push(0.0)
-    outline.push(1.0)
-    let base = inn.mesh.v3(x, 0.0, z)
-    let size = inn.mesh.v3((b.x1 - b.x0) / 2.0, 1.0, (b.z1 - b.z0) / 2.0)
-    let start = out.len()
-    inn.mesh.shaped(mut out, rules.shapes.turned(outline, 20), base, size, inn.mesh.rgb(inn.mesh.OAK))
-    inn.mesh.set_material(mut out, start, inn.mesh.WOOD_Y)
-    for y in [0.14f32, 0.78] {
-        let top = y + 0.08
-        let middle = y + 0.04
-        let band = [
-            barrel_radius(y) - 0.02, y,
-            barrel_radius(y) + 0.015, y,
-            barrel_radius(middle) + 0.015, middle,
-            barrel_radius(top) + 0.015, top,
-            barrel_radius(top) - 0.02, top,
-        ]
-        inn.mesh.shaped(mut out, rules.shapes.turned(band, 20), base, size, inn.mesh.rgb(inn.mesh.INK))
-    }
-}
-
 // The centre of the back of the hearth, on the floor at the west wall.
 pub fn hearth() -> inn.mesh.V3 {
     inn.mesh.v3(0.0, 0.0, 4.6)
-}
-
-fn candle(mut out: Vec<f32>, x: f32, y: f32, z: f32) {
-    inn.mesh.tube(mut out, inn.mesh.v3(x, y, z), 0.05, 0.045, 0.22, 6, inn.mesh.rgb(inn.mesh.PARCHMENT))
-    inn.mesh.tube(mut out, inn.mesh.v3(x, y + 0.22, z), 0.035, 0.0, 0.1, 6, inn.mesh.rgb(inn.mesh.HEARTH))
-}
-
-fn mug(mut out: Vec<f32>, x: f32, y: f32, z: f32) {
-    let colour = shade(inn.mesh.SMOKE, 0.8)
-    let outline = [
-        0.0f32, 0.0,
-        0.060, 0.0,
-        0.064, 0.015,
-        0.080, 0.16,
-        0.064, 0.16,
-        0.050, 0.03,
-        0.0, 0.03,
-    ]
-    inn.mesh.shaped(mut out, rules.shapes.turned(outline, 16), inn.mesh.v3(x, y, z), inn.mesh.v3(1.0, 1.0, 1.0), colour)
-    // A simple handle made from three straight pieces.
-    inn.mesh.cube(mut out, inn.mesh.v3(x + 0.108, y + 0.124, z), inn.mesh.v3(0.080, 0.026, 0.030), 0.0, 0.0, colour)
-    inn.mesh.cube(mut out, inn.mesh.v3(x + 0.104, y + 0.044, z), inn.mesh.v3(0.088, 0.026, 0.030), 0.0, 0.0, colour)
-    inn.mesh.cube(mut out, inn.mesh.v3(x + 0.140, y + 0.084, z), inn.mesh.v3(0.026, 0.106, 0.030), 0.0, 0.0, colour)
 }
 
 // A rectangular area that holds boards or a row of stones.
@@ -158,7 +82,7 @@ fn stones(mut out: Vec<f32>, a: Area) {
         let seed = a.seed ^ ((i + 1).to_u32() * 7919u32)
         let rock = rules.shapes.rock(seed)
         let k = 0.90 + 0.05 * (i % 4).to_f32()
-        inn.mesh.shaped(mut out, rock, centre, size, shade(inn.mesh.SMOKE, k))
+        inn.mesh.shaped(mut out, rock, centre, size, inn.props.shade(inn.mesh.SMOKE, k))
     }
     inn.mesh.set_material(mut out, start, inn.mesh.STONE)
 }
@@ -230,12 +154,12 @@ pub fn build(seed: u32) -> Vec<f32> {
         let c = if i % 3 == 0 { inn.mesh.CLOAK } else if i % 3 == 1 { inn.mesh.EMBER } else { inn.mesh.DUSK }
         inn.mesh.tube(mut out, inn.mesh.v3(x, 1.68, d - 0.2), 0.08, 0.08, 0.3, 6, inn.mesh.rgb(c))
         inn.mesh.tube(mut out, inn.mesh.v3(x, 1.98, d - 0.2), 0.03, 0.03, 0.1, 6, inn.mesh.rgb(c))
-        inn.mesh.tube(mut out, inn.mesh.v3(x + 0.2, 2.38, d - 0.2), 0.09, 0.07, 0.26, 6, shade(c, 0.8))
+        inn.mesh.tube(mut out, inn.mesh.v3(x + 0.2, 2.38, d - 0.2), 0.09, 0.07, 0.26, 6, inn.props.shade(c, 0.8))
     }
-    mug(mut out, 5.0, 1.15, 7.0)
-    mug(mut out, 7.6, 1.15, 7.1)
-    candle(mut out, 4.2, 1.15, 7.0)
-    candle(mut out, 8.2, 1.15, 7.0)
+    inn.props.mug(mut out, 5.0, 1.15, 7.0)
+    inn.props.mug(mut out, 7.6, 1.15, 7.1)
+    inn.props.candle(mut out, 4.2, 1.15, 7.0)
+    inn.props.candle(mut out, 8.2, 1.15, 7.0)
 
     // Long table with benches.
     boards(mut out, Area { low: inn.mesh.v3(4.3, 0.72, 3.1), high: inn.mesh.v3(7.1, 0.82, 4.5), count: 5, upright: false, seed: seed ^ 0x2002 })
@@ -243,34 +167,34 @@ pub fn build(seed: u32) -> Vec<f32> {
     inn.mesh.wood_block(mut out, 6.8, 3.25, 6.95, 4.35, 0.0, 0.72, inn.mesh.TIMBER)
     boards(mut out, Area { low: inn.mesh.v3(4.6, 0.42, 2.4), high: inn.mesh.v3(6.8, 0.5, 3.0), count: 2, upright: false, seed: seed ^ 0x2003 })
     boards(mut out, Area { low: inn.mesh.v3(4.6, 0.42, 4.6), high: inn.mesh.v3(6.8, 0.5, 5.2), count: 2, upright: false, seed: seed ^ 0x2004 })
-    candle(mut out, 5.7, 0.82, 3.8)
-    mug(mut out, 6.3, 0.82, 4.0)
-    mug(mut out, 5.0, 0.82, 3.6)
+    inn.props.candle(mut out, 5.7, 0.82, 3.8)
+    inn.props.mug(mut out, 6.3, 0.82, 4.0)
+    inn.props.mug(mut out, 5.0, 0.82, 3.6)
 
     // Small tables and chairs.
     inn.mesh.wood_block(mut out, 9.6, 1.4, 11.3, 2.9, 0.72, 0.82, inn.mesh.OAK)
     inn.mesh.wood_block(mut out, 10.3, 2.0, 10.6, 2.3, 0.0, 0.72, inn.mesh.TIMBER)
-    chair(mut out, 9.2, 2.1, -1.5708)
-    chair(mut out, 11.6, 2.2, 1.5708)
-    candle(mut out, 10.45, 0.82, 2.15)
+    inn.props.chair(mut out, 9.2, 2.1, -1.5708)
+    inn.props.chair(mut out, 11.6, 2.2, 1.5708)
+    inn.props.candle(mut out, 10.45, 0.82, 2.15)
     inn.mesh.wood_block(mut out, 1.8, 0.9, 3.0, 2.0, 0.72, 0.82, inn.mesh.OAK)
     inn.mesh.wood_block(mut out, 2.3, 1.35, 2.5, 1.55, 0.0, 0.72, inn.mesh.TIMBER)
-    chair(mut out, 1.4, 1.45, -1.5708)
-    chair(mut out, 3.4, 1.45, 1.5708)
+    inn.props.chair(mut out, 1.4, 1.45, -1.5708)
+    inn.props.chair(mut out, 3.4, 1.45, 1.5708)
 
-    barrel(mut out, rules.place.Box2 { x0: 9.9, z0: 6.2, x1: 10.7, z1: 7.0 })
-    barrel(mut out, rules.place.Box2 { x0: 10.8, z0: 6.6, x1: 11.5, z1: 7.3 })
+    inn.props.barrel(mut out, rules.place.Box2 { x0: 9.9, z0: 6.2, x1: 10.7, z1: 7.0 })
+    inn.props.barrel(mut out, rules.place.Box2 { x0: 10.8, z0: 6.6, x1: 11.5, z1: 7.3 })
     move out
 }
 
 // Shows the wooden props together for review. The mugs stand on the horizontal boards.
 pub fn wood_review(seed: u32) -> Vec<f32> {
     let out: Vec<f32> = []
-    barrel(mut out, rules.place.Box2 { x0: 2.0, z0: 4.6, x1: 2.8, z1: 5.4 })
-    barrel(mut out, rules.place.Box2 { x0: 2.9, z0: 4.65, x1: 3.6, z1: 5.35 })
+    inn.props.barrel(mut out, rules.place.Box2 { x0: 2.0, z0: 4.6, x1: 2.8, z1: 5.4 })
+    inn.props.barrel(mut out, rules.place.Box2 { x0: 2.9, z0: 4.65, x1: 3.6, z1: 5.35 })
     boards(mut out, Area { low: inn.mesh.v3(3.8, 0.0, 5.2), high: inn.mesh.v3(5.4, 1.05, 5.26), count: 5, upright: true, seed: seed ^ 0x2001 })
     boards(mut out, Area { low: inn.mesh.v3(2.4, 0.0, 3.8), high: inn.mesh.v3(5.2, 0.1, 4.5), count: 3, upright: false, seed: seed ^ 0x2002 })
-    mug(mut out, 4.2, 0.1, 4.15)
-    mug(mut out, 4.7, 0.1, 4.15)
+    inn.props.mug(mut out, 4.2, 0.1, 4.15)
+    inn.props.mug(mut out, 4.7, 0.1, 4.15)
     move out
 }

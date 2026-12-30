@@ -92,12 +92,16 @@ pub fn create() -> Fire needs { inn.host.Gl } {
 }
 
 pub fn draw(f: Fire, c: inn.camera.Cam, vp: [f32], time: f32, seed: u32) needs { inn.host.Gl } {
-    let p = f.program
     let h = inn.space.hearth()
+    draw_at(f, c, vp, time, seed, inn.mesh.v3(h.x + 1.40, h.y + 0.20, h.z), h.x + 1.48)
+}
+
+pub fn draw_at(f: Fire, c: inn.camera.Cam, vp: [f32], time: f32, seed: u32, pos: inn.mesh.V3, depth_x: f32) needs { inn.host.Gl } {
+    let p = f.program
     inn.host.Gl.use_program(p)
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
     // xyz is the base of the flame. w is the x coordinate of the plane that limits its depth.
-    inn.host.Gl.set(p, std.bytes.of_str("u_flame"), h.x + 1.40, h.y + 0.20, h.z, h.x + 1.48)
+    inn.host.Gl.set(p, std.bytes.of_str("u_flame"), pos.x, pos.y, pos.z, depth_x)
     inn.host.Gl.set(p, std.bytes.of_str("u_right"), c.right.x, c.right.y, c.right.z, 0.0)
     inn.host.Gl.set(p, std.bytes.of_str("u_up"), c.up.x, c.up.y, c.up.z, 0.0)
     inn.host.Gl.set(p, std.bytes.of_str("u_forward"), c.fwd.x, c.fwd.y, c.fwd.z, 0.0)
