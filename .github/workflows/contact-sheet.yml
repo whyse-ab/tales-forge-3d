@@ -9,6 +9,7 @@ on:
       - 'rules/valley_inn_data.blood'
       - 'rules/surface_noise.blood'
       - 'rules/shapes.blood'
+      - 'rules/stress.blood'
       - 'rules/camera.blood'
       - 'rules/sight_cut.blood'
       - 'rules/blink.blood'

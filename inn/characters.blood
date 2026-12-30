@@ -172,6 +172,8 @@ float hair_detail(vec3 h, vec3 n, float pixel) {
     vec3 l;
     if (u_neutral.x > 0.5) {
         l = vec3(0.0, 0.75, 0.50);
+    } else if (u_sun_shadow.x > 0.5) {
+        l = head_direction(u_sun.xyz);
     } else {
         l = head_direction(u_hearth.xyz - u_head.xyz);
     }
@@ -382,6 +384,31 @@ pub fn player_look() -> Look {
     Look { dress: 0x3b4a63, sleeves: 0x3b4a63, cloak: 0x5a3a2a, hair: 0x3a2a1c, skin: 0xdcb08e, apron: false, apron_colour: inn.mesh.PARCHMENT, skirt: false }
 }
 
+// A look chosen by one character's own seed. The index keeps neighbouring characters different.
+pub fn seeded_look(seed: u32, index: u64) -> Look {
+    let dresses = [0x8e4a32u32, 0x3b4a63, 0x3f5f3a, 0x8e2a22, 0x6d5a2c, 0x4d678c, 0x6b4a63, 0x2f5f5f, 0x9a6a3a, 0x4a3a30]
+    let hairs = [0x2e2218u32, 0x6e513c, 0xb08a4a, 0x8a3f22, 0x8c8178]
+    let skins = [0xe6aa80u32, 0xd2a27e, 0xa87450, 0xf0c4a0, 0x7d5238]
+    let h = rules.surface_noise.hash(1, 1, seed)
+    let dress = dresses[index % dresses.len()]
+    let hair = hairs[((rules.surface_noise.hash(3, 1, seed) * 4.999)).to_u64()]
+    let skin = skins[((rules.surface_noise.hash(4, 1, seed) * 4.999)).to_u64()]
+    Look {
+        dress: dress,
+        sleeves: if h > 0.5 { dress } else { inn.mesh.PARCHMENT },
+        cloak: dresses[(index + 3) % dresses.len()],
+        hair: hair,
+        skin: skin,
+        apron: rules.surface_noise.hash(5, 1, seed) > 0.7,
+        apron_colour: inn.mesh.PARCHMENT,
+        skirt: rules.surface_noise.hash(6, 1, seed) > 0.75,
+        build_width: 0.85 + rules.surface_noise.hash(7, 1, seed) * 0.35,
+        hair_style: if rules.surface_noise.hash(8, 1, seed) > 0.5 { HairStyle.PinnedUp } else { HairStyle.Down },
+        face: if rules.surface_noise.hash(9, 1, seed) > 0.5 { FaceStyle.Lined } else { FaceStyle.Smooth },
+        eyes: if rules.surface_noise.hash(10, 1, seed) > 0.5 { EyeSize.Small } else { EyeSize.Large },
+    }
+}
+
 // A box with a material that tells the shader which colour to use.
 fn mark(mut out: Vec<f32>, p: inn.mesh.V3, size: inn.mesh.V3, yaw: f32, lean: f32, colour: u32, material: f32) {
     let start = out.len()
@@ -453,7 +480,7 @@ fn head(mut out: Vec<f32>, mut characters: Vec<Character>, begin: u64, root: inn
 
 // A standing character. stride swings the legs and arms, arm_r lifts the right arm (a gesture),
 // turn turns the head (a glance).
-pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>) {
+pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0) {
     let begin = out.len()
     let root = inn.mesh.v3(x, 0.0, z)
     let boots = inn.mesh.TIMBER
@@ -497,7 +524,7 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
     }
     // Arms.
     let arm_right = -stride - arm_r
-    let arm_left = stride
+    let arm_left = stride + arm_l
     for side in [-1.0f32, 1.0] {
         let swing = if side > 0.0 { arm_right } else { arm_left }
         let shoulder = inn.mesh.v3(rules.character_surface.SHOULDER_X * width * side, rules.character_surface.SHOULDER_Y, 0.0)

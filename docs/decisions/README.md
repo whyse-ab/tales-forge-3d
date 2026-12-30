@@ -21,3 +21,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0015](0015-camera-turns-and-zooms-in-fixed-steps.md) | Camera turns and zooms in fixed steps |
 | [0016](0016-why-blood-for-the-3d-client.md) | Why Blood for the 3D client |
 | [0017](0017-hearth-candles-and-dusk-edge.md) | Hearth, candle and exterior dusk lighting |
+| [0018](0018-stress-scene-and-sun-shadows.md) | Stress scene and sun shadows |

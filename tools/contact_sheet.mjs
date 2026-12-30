@@ -11,7 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = join(root, "web");
 const output = join(root, "contact-sheet.png");
-const assets = process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
+const assets = process.argv[2] === "stress" ? [] : process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
 const seeds = [1, 2, 3, 4];
 // Each asset uses an existing seed at the edge of its range for shapes, texture, offsets or blinking.
 const extremeSeeds = new Map([
@@ -214,6 +214,10 @@ try {
   if (!process.argv[2] || process.argv[2] === "inn") {
     for (const angle of [0, 90, 180, 270]) shots.push({ asset: "camera-" + angle, light: "dusk", seed: 1 });
   }
+  if (!process.argv[2] || process.argv[2] === "stress") {
+    shots.push({ asset: "stress", light: "dusk", seed: 1 });
+    shots.push({ asset: "stress-under", light: "neutral", seed: 1 });
+  }
   for (const { asset, light, seed } of shots) {
     const query = { asset, seed: String(seed), light };
     const url = base + "/?" + new URLSearchParams(query);
@@ -234,6 +238,8 @@ try {
     const names = new Map([
       ["kitchen", "character behind the kitchen wall"],
       ["bar", "character behind the bar"],
+      ["stress", "stress scene / normal camera"],
+      ["stress-under", "stress scene / under the trees"],
     ]);
     const name = names.get(asset) ?? (asset.startsWith("camera-")
       ? "play view / middle zoom / " + asset.slice(7) + "°"

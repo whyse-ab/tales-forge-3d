@@ -1,0 +1,58 @@
+// Shadows from one sun: a single depth pass records the sun's view of the scene.
+namespace inn.sun_shadow
+
+pub const SIZE: u32 = 2048
+
+pub const RECEIVE: str = """
+uniform mat4 u_sun_view_proj;
+// x: 1 for sunlight. y: 1 when the shadow map is active. z: size of one shadow texel.
+uniform vec4 u_sun_shadow;
+uniform vec4 u_sun;
+uniform highp sampler2D u_shadow_map;
+
+float sunlight(vec3 p, vec3 n) {
+    if (u_sun_shadow.y < 0.5) return 1.0;
+    vec3 facing = dot(n, u_sun.xyz) < 0.0 && v_material == 13 ? -n : n;
+    vec4 q = u_sun_view_proj * vec4(p + facing * 0.03, 1.0);
+    vec3 s = q.xyz / q.w * 0.5 + 0.5;
+    if (s.x <= 0.0 || s.y <= 0.0 || s.x >= 1.0 || s.y >= 1.0 || s.z >= 1.0) return 1.0;
+    float bias = 0.0006 + 0.0012 * (1.0 - max(dot(facing, u_sun.xyz), 0.0));
+    float lit = 0.0;
+    for (int y = -1; y <= 1; y += 2) {
+        for (int x = -1; x <= 1; x += 2) {
+            vec2 offset = vec2(float(x), float(y)) * 0.5 * u_sun_shadow.z;
+            float depth = texture(u_shadow_map, s.xy + offset).r;
+            lit += s.z - bias <= depth ? 0.25 : 0.0;
+        }
+    }
+    return lit;
+}
+"""
+
+const FS: str = """
+#version 300 es
+precision highp float;
+in vec2 v_uv;
+flat in int v_material;
+
+${inn.forest.LEAF_MASK}
+
+void main() {
+    if (v_material == 13 && outside_leaves(v_uv)) discard;
+}
+"""
+
+pub fn create(vs: str) -> u32 needs { inn.host.Gl } {
+    inn.host.Gl.program(std.bytes.of_str(vs), std.bytes.of_str(FS))
+}
+
+// Sets the sun and its shadow map for a program that draws the scene.
+pub fn set(p: u32, place: rules.place_gen.GeneratedPlace, vp: [f32]) needs { inn.host.Gl } {
+    let sun = rules.stress.sun()
+    let outdoor = if place.clearing.active { 1.0f32 } else { 0.0f32 }
+    let on = if place.clearing.active && place.clearing.shadows { 1.0f32 } else { 0.0f32 }
+    inn.host.Gl.set_mat(p, std.bytes.of_str("u_sun_view_proj"), vp)
+    inn.host.Gl.set(p, std.bytes.of_str("u_sun"), sun.x, sun.y, sun.z, 0.0)
+    inn.host.Gl.set(p, std.bytes.of_str("u_sun_shadow"), outdoor, on, 1.0 / SIZE.to_f32(), 0.0)
+    inn.host.Gl.shadow_texture(p, std.bytes.of_str("u_shadow_map"))
+}

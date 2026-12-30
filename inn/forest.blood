@@ -1,0 +1,66 @@
+// Trees of a clearing: turned trunks and cards whose leaf shapes come from a mask.
+namespace inn.forest
+
+// Both the scene pass and the shadow pass use this same mask.
+pub const LEAF_MASK: str = """
+// Each card holds a cluster of pointed leaves. Points outside the leaves are discarded.
+bool outside_leaves(vec2 uv) {
+    vec2 grid = uv * 3.0;
+    vec2 cell = floor(grid);
+    vec2 p = fract(grid) - 0.5;
+    float turn = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+    float a = (turn - 0.5) * 2.4;
+    vec2 q = vec2(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a));
+    float along = q.y / 0.48;
+    float half_width = 0.38 * max(1.0 - along * along, 0.0);
+    vec2 outer = uv * 2.0 - 1.0;
+    return abs(q.x) >= half_width || (dot(outer, outer) > 1.25);
+}
+"""
+
+priv fn random(i: u64, channel: u32, seed: u32) -> f32 {
+    rules.surface_noise.hash(i.to_u32(), channel, seed)
+}
+
+// The leaf cards come first in the mesh, so the vertex shader reads each card's corners from the vertex index.
+pub fn leaves(mut out: Vec<f32>, clearing: rules.stress.Clearing) {
+    let start = out.len()
+    let count = rules.stress.cards(clearing.leaves)
+    for t in clearing.trees {
+        for i in 0..count {
+            // Higher leaf density adds cards and keeps the spots of the existing cards.
+            let u = random(i, 1, t.seed) * 2.0 - 1.0
+            let around = random(i, 2, t.seed) * std.f32.TAU
+            let ring = std.f32.sqrt(1.0 - u * u)
+            let depth = 0.45 + 0.55 * random(i, 3, t.seed)
+            let centre = inn.mesh.v3(
+                t.x + ring * std.f32.cos(around) * t.crown * 0.78 * depth,
+                t.height * 0.73 + u * t.height * 0.19 * depth,
+                t.z + ring * std.f32.sin(around) * t.crown * 0.78 * depth)
+            let turn = random(i, 4, t.seed) * std.f32.TAU
+            let tilt = (random(i, 5, t.seed) - 0.5) * 1.8
+            let size = 0.85 + random(i, 6, t.seed) * 0.45
+            let h = size * 0.5
+            let tone = random(i, 7, t.seed)
+            let c = inn.mesh.v3(0.25 + tone * 0.16, 0.39 + tone * 0.19, 0.13 + tone * 0.07)
+            inn.mesh.quad(mut out,
+                inn.mesh.place(inn.mesh.v3(-h, 0.0, -h), centre, turn, tilt),
+                inn.mesh.place(inn.mesh.v3(h, 0.0, -h), centre, turn, tilt),
+                inn.mesh.place(inn.mesh.v3(h, 0.0, h), centre, turn, tilt),
+                inn.mesh.place(inn.mesh.v3(-h, 0.0, h), centre, turn, tilt), c)
+        }
+    }
+    inn.mesh.set_material(mut out, start, inn.mesh.LEAVES)
+}
+
+pub fn trunks(mut out: Vec<f32>, clearing: rules.stress.Clearing) {
+    let start = out.len()
+    let outline = [0.0f32, 0.0, 1.0, 0.0, 0.72, 0.08, 0.52, 0.45, 0.30, 0.70, 0.0, 0.78]
+    let trunk = rules.shapes.turned(outline, 8)
+    for t in clearing.trees {
+        let tone = random(0, 8, t.seed)
+        inn.mesh.shaped(mut out, trunk, inn.mesh.v3(t.x, 0.0, t.z),
+            inn.mesh.v3(t.radius, t.height, t.radius), inn.props.shade(inn.mesh.OAK, 0.65 + tone * 0.25))
+    }
+    inn.mesh.set_material(mut out, start, inn.mesh.WOOD_Y)
+}

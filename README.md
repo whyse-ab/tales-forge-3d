@@ -36,6 +36,19 @@ Open http://localhost:8123/.
 - When you are connected to Tales Forge, click or tap the hearth or the bar counter to walk to it.
 - Add `?freeze=1` to the address to see Brenna stand still while she waits for the reply. The hearth fire and its light also stay at a fixed moment, and the characters keep their eyes open.
 
+## Measuring the stress scene
+
+Open `?scene=stress` to see 10 characters walking and swinging their arms among 30 trees in a 20 × 20 m clearing.
+
+- `trees` sets the number of trees, from 0 to 120. The default is 30.
+- `leaves` multiplies the leaf density, from 0 to 8. The default is 1, and 2 gives double density.
+- `seed` sets the seed of the clearing. The default is 1.
+- `shadows=0` turns off the sun shadows and skips the shadow pass.
+- `asset=stress&seed=1` shows the fixed normal camera. `asset=stress-under&seed=1&light=neutral` shows a view from under the trees in neutral light.
+- Run `node tools/contact_sheet.mjs stress` to make a contact sheet with only these two views.
+
+The counter shows fps, CPU time, GPU time for the scene, shadow and glow passes, triangles and draw calls. The triangle and draw call counts include every pass in the frame. The counter shows **GPU n/a** when the browser has no timer queries.
+
 ## Reviewing assets
 
 Open `?asset=inn&seed=2&light=neutral` to see one asset from a fixed camera at a fixed time.

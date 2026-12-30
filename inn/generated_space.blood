@@ -437,6 +437,26 @@ priv fn build_shelves(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace, 
 // Builds the full static mesh for a generated place.
 pub fn build(place: rules.place_gen.GeneratedPlace) -> Vec<f32> {
     let out: Vec<f32> = []
+    if place.clearing.active {
+        // Trees cast shadows. The ground comes after them and only receives shadows.
+        inn.forest.leaves(mut out, place.clearing)
+        inn.forest.trunks(mut out, place.clearing)
+        let start = out.len()
+        for i in 0..20 {
+            for j in 0..20 {
+                let x = place.width * i.to_f32() / 20.0
+                let z = place.depth * j.to_f32() / 20.0
+                let h = rules.surface_noise.hash(i.to_u32(), j.to_u32(), place.seed ^ 0x7002)
+                let k = 0.86 + h * 0.14
+                inn.mesh.quad(mut out,
+                    inn.mesh.v3(x, 0.0, z), inn.mesh.v3(x, 0.0, z + place.depth / 20.0),
+                    inn.mesh.v3(x + place.width / 20.0, 0.0, z + place.depth / 20.0),
+                    inn.mesh.v3(x + place.width / 20.0, 0.0, z), inn.props.shade(0x7d7048, k))
+            }
+        }
+        inn.mesh.keep_whole(mut out, start)
+        return move out
+    }
     build_floor(mut out, place)
     for w in place.walls {
         build_wall(mut out, w, place.walls, place.seed)

@@ -20,5 +20,9 @@ pub extern service Gl {
     fn additive(on: u32) = "gl_additive"
     fn post(target: u32) = "gl_post"
     fn set_texture(p: u32, name: [u8], unit: u32, source: u32) = "gl_set_texture"
+    fn shadow_begin(size: u32) = "gl_shadow_begin"
+    fn shadow_end() = "gl_shadow_end"
+    fn shadow_texture(p: u32, name: [u8]) = "gl_shadow_texture"
+    fn pass(id: u32) = "gl_pass"
     fn surface_texture(p: u32, name: [u8], d: [u8]) = "gl_surface_texture"
 }

@@ -416,3 +416,21 @@ pub fn sight_point(c: Cam, character: rules.place.Spot) -> rules.shapes.Point {
     let d = dot(v, c.fwd)
     rules.shapes.point(character.x - c.fwd.x * d, CHEST - c.fwd.y * d, character.z - c.fwd.z * d)
 }
+
+// The orthographic view from the sun, covering the whole place.
+pub fn sun(width: f32, depth: f32) -> Cam {
+    let target = rules.shapes.point(width / 2.0, 2.0, depth / 2.0)
+    let d = rules.stress.sun()
+    let eye = rules.shapes.point(target.x + d.x * 30.0, target.y + d.y * 30.0, target.z + d.z * 30.0)
+    let half = std.f32.max(width, depth) * 0.75 + 3.0
+    looking(target, eye, half, half)
+}
+
+// A camera below the crowns of the trees, looking slightly down at the target character.
+pub fn under_tree(clearing: rules.stress.Clearing) -> Cam {
+    let w = clearing.walkers[0]
+    let p = rules.stress.spot(w, 1.0)
+    let target = rules.shapes.point(p.x, 2.4, p.z)
+    let eye = rules.shapes.point(p.x + 3.6, 2.7, p.z - 4.8)
+    looking(target, eye, 3.6, 3.6)
+}
