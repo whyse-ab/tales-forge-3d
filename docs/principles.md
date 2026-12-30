@@ -16,6 +16,4 @@ Judge every change by one question: does it make the next change easier or harde
 8. **Plain English in player-facing text.** Use everyday words, such as "old mine tunnel" rather than specialist terms.
 9. **Code is in English.** File and folder names, functions, uniforms, shader names and comments are in English. Blood World's Spanish names are not reused.
 
-## Vocabulary
-
-Use the words in [Tales Forge's vocabulary](https://github.com/whyse-ab/ex-tales-forge/blob/main/docs/vocabulary.md): character, place, item, offer, adventure. Avoid npc, room and session.
+10. **Domain words in code follow ex-tales-forge docs/vocabulary.md.** [Tales Forge's vocabulary](https://github.com/whyse-ab/ex-tales-forge/blob/main/docs/vocabulary.md) is the single source; it is linked, not copied. Use its words, such as character, place, route, item, inventory, offer, fact, chronicle and turn. Avoid npc, person, location, room, session, pack, parent and child.
