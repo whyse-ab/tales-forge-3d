@@ -211,6 +211,9 @@ try {
     shots.push({ asset: "kitchen", light: "dusk", seed: 1 });
     shots.push({ asset: "bar", light: "dusk", seed: 1 });
   }
+  if (!process.argv[2] || process.argv[2] === "inn") {
+    for (const angle of [0, 90, 180, 270]) shots.push({ asset: "camera-" + angle, light: "dusk", seed: 1 });
+  }
   for (const { asset, light, seed } of shots) {
     const query = { asset, seed: String(seed), light };
     const url = base + "/?" + new URLSearchParams(query);
@@ -232,7 +235,9 @@ try {
       ["kitchen", "character behind the kitchen wall"],
       ["bar", "character behind the bar"],
     ]);
-    const name = names.get(asset) ?? asset;
+    const name = names.get(asset) ?? (asset.startsWith("camera-")
+      ? "play view / middle zoom / " + asset.slice(7) + "°"
+      : asset);
     tiles.push({ image: "data:image/png;base64," + shot.data, label: name + " / seed " + seed + extreme + " / " + light });
   }
 

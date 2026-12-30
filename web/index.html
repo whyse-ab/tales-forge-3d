@@ -20,6 +20,8 @@
   #hint.faded { opacity: 0; }
   #fps { position: fixed; top: 10px; right: 12px; color: #dce3ea; opacity: .75; font: 13px sans-serif; pointer-events: none; }
   #error { position: fixed; inset: 0; display: none; place-items: center; color: #efe4c9; padding: 24px; text-align: center; }
+  #turn { position: fixed; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); display: flex; gap: 6px; }
+  #turn button { width: 40px; height: 40px; padding: 0; font-size: 23px; line-height: 1; opacity: .88; touch-action: manipulation; }
   [hidden] { display: none !important; }
   body.chatting #scroll { bottom: calc(6vh + 60px); }
   #scroll span { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -44,6 +46,12 @@
   #reviewer { display: flex; gap: 6px; margin-top: 10px; }
   #reviewer input { width: 150px; min-width: 0; }
   #reviewer-note { max-width: 240px; margin: 6px 0 0; }
+  @media (max-width: 760px) {
+    #fps { white-space: nowrap; font-size: 12px; }
+    #hint { top: 32px; right: 12px; }
+    #access { top: 76px; }
+    #turn { top: 76px; bottom: auto; }
+  }
 </style>
 </head>
 <body>
@@ -64,8 +72,12 @@
     <p id="reviewer-note"></p>
   </div>
 </details>
-<div id="hint">WASD walk · R centre</div>
+<div id="hint">WASD walk · Q/E turn · scroll zoom · R centre</div>
 <div id="fps"></div>
+<div id="turn">
+  <button id="turn-left" type="button" aria-label="Turn left" title="Turn left (Q)">↺</button>
+  <button id="turn-right" type="button" aria-label="Turn right" title="Turn right (E)">↻</button>
+</div>
 <div id="error"></div>
 <script type="module" src="host.js"></script>
 </body>

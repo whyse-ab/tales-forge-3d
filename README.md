@@ -30,8 +30,8 @@ cd web && python3 -m http.server 8123
 
 Open http://localhost:8123/.
 
-- Desktop: walk with WASD or the arrow keys. Click to go to a spot. Press R to centre the camera on the character.
-- Phone: tap to go to a spot.
+- Desktop: walk with WASD or the arrow keys. Click to go to a spot. Press Q or E to turn the camera by 90°. Use the scroll wheel or + and − to change between three zoom steps: the whole space, the middle view and the close view. Press R to centre the camera on the character.
+- Phone: tap to go to a spot. Pinch to change the zoom. The ↺ and ↻ buttons turn the camera.
 - Walk up to the bar to talk to Brenna.
 - When you are connected to Tales Forge, click or tap the hearth or the bar counter to walk to it.
 - Add `?freeze=1` to the address to see Brenna stand still while she waits for the reply. The hearth fire and its light also stay at a fixed moment, and the characters keep their eyes open.
@@ -47,6 +47,7 @@ Open `?asset=inn&seed=2&light=neutral` to see one asset from a fixed camera at a
 - `asset=brenna` shows Brenna's face and upper body close up.
 - `asset=kitchen` shows the character behind the kitchen wall in the play view.
 - `asset=bar` shows the character behind the bar in the play view.
+- `asset=camera-0`, `asset=camera-90`, `asset=camera-180` and `asset=camera-270` show the play view at the middle zoom from four angles.
 - `seed` takes a whole number from 0 to 4294967295. The seed changes the shape of the flame, the surface texture, the planks, the hearth rocks and the blink timing.
 - `light=dusk` uses the normal lighting and is the default when `light` is absent. `light=neutral` uses neutral white light for review only, so each asset keeps its own colours.
 

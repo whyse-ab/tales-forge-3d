@@ -1,4 +1,5 @@
 import { Socket } from "./phoenix.js";
+import { gpuTimer } from "./gpu_timer.js";
 
 // Connects the Blood WebAssembly build to the browser: WebGL2, keys, taps and the scroll.
 const params = new URLSearchParams(location.search);
@@ -13,6 +14,7 @@ const assets = new Map([
   ["brenna", reviewView(4)],
   ["kitchen", reviewView(5)],
   ["bar", reviewView(6)],
+  ...[0, 1, 2, 3].map((quarter) => ["camera-" + quarter * 90, reviewView(7 + quarter)]),
 ]);
 const assetName = params.get("asset");
 const seedText = params.get("seed") ?? "";
@@ -265,8 +267,8 @@ e = instance.exports;
 if (e.__wasm_call_ctors) e.__wasm_call_ctors();
 const game = e.inn_new(keepMoving);
 
-function listen(target, type, handler) {
-  if (!review) target.addEventListener(type, handler);
+function listen(target, type, handler, options) {
+  if (!review) target.addEventListener(type, handler, options);
 }
 
 function resize() {
@@ -293,6 +295,18 @@ listen(window, "keydown", (ev) => {
   if (ev.target instanceof HTMLInputElement) return;
   if (bit[ev.code]) { keys.add(bit[ev.code]); ev.preventDefault(); }
   if (ev.code === "KeyR" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) e.inn_centre(game);
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (ev.code === "KeyQ" || ev.code === "KeyE") {
+    if (!ev.repeat) e.inn_turn(game, ev.code === "KeyE" ? 1 : -1);
+    ev.preventDefault();
+  }
+  if (ev.key === "+" || ev.code === "NumpadAdd") {
+    if (!ev.repeat) e.inn_zoom(game, 1);
+    ev.preventDefault();
+  } else if (ev.key === "-" || ev.key === "−" || ev.code === "NumpadSubtract") {
+    if (!ev.repeat) e.inn_zoom(game, -1);
+    ev.preventDefault();
+  }
 });
 for (const input of document.querySelectorAll("input")) {
   input.addEventListener("focus", () => keys.clear());
@@ -301,17 +315,92 @@ for (const input of document.querySelectorAll("input")) {
 listen(window, "keyup", (ev) => { if (bit[ev.code]) keys.delete(bit[ev.code]); });
 
 listen(canvas, "pointerdown", (ev) => {
-  const r = canvas.getBoundingClientRect();
-  const x = ((ev.clientX - r.left) / r.width) * 2 - 1;
-  const y = 1 - ((ev.clientY - r.top) / r.height) * 2;
-  e.inn_tap(game, x, y);
+  if (ev.pointerType !== "touch") {
+    tap(ev.clientX, ev.clientY);
+    return;
+  }
+  // A touch walks when the finger lifts, so a pinch never starts a walk.
+  touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, startX: ev.clientX, startY: ev.clientY });
+  if (touches.size === 1) {
+    pinching = false;
+  } else {
+    pinching = true;
+    pinchStart = touchDistance();
+  }
 });
+
+function tap(clientX, clientY) {
+  const r = canvas.getBoundingClientRect();
+  const x = ((clientX - r.left) / r.width) * 2 - 1;
+  const y = 1 - ((clientY - r.top) / r.height) * 2;
+  e.inn_tap(game, x, y);
+}
+
+const touches = new Map();
+let pinching = false;
+let pinchStart = 0;
+
+function touchDistance() {
+  const [a, b] = touches.values();
+  return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+}
+
+listen(window, "pointermove", (ev) => {
+  const touch = touches.get(ev.pointerId);
+  if (!touch) return;
+  touch.x = ev.clientX;
+  touch.y = ev.clientY;
+  if (touches.size !== 2 || pinchStart <= 0) return;
+  const distance = touchDistance();
+  if (distance <= 0) return;
+  const ratio = distance / pinchStart;
+  if (ratio >= 1.35 || ratio <= 1 / 1.35) {
+    e.inn_zoom(game, ratio > 1 ? 1 : -1);
+    pinchStart = distance;
+  }
+});
+
+function endTouch(ev) {
+  const touch = touches.get(ev.pointerId);
+  if (!touch) return;
+  touches.delete(ev.pointerId);
+  if (ev.type === "pointerup" && !pinching) tap(touch.startX, touch.startY);
+  pinchStart = touchDistance();
+  if (touches.size === 0) pinching = false;
+}
+listen(window, "pointerup", endTouch);
+listen(window, "pointercancel", endTouch);
+listen(document, "gesturestart", (ev) => ev.preventDefault());
+
+// Small trackpad movements add up to one zoom step.
+let wheelSum = 0;
+let wheelTime = 0;
+listen(canvas, "wheel", (ev) => {
+  ev.preventDefault();
+  let delta = ev.deltaY;
+  if (ev.deltaMode === 1) delta *= 33;
+  else if (ev.deltaMode === 2) delta *= 800;
+  if (delta === 0) return;
+  if (ev.timeStamp - wheelTime > 200 || Math.sign(delta) !== Math.sign(wheelSum)) wheelSum = 0;
+  wheelTime = ev.timeStamp;
+  wheelSum += delta;
+  if (Math.abs(wheelSum) >= 50) {
+    e.inn_zoom(game, wheelSum < 0 ? 1 : -1);
+    wheelSum = 0;
+  }
+}, { passive: false });
+
+const turnBox = document.getElementById("turn");
+turnBox.hidden = !!review;
+document.getElementById("turn-left").addEventListener("click", () => e.inn_turn(game, -1));
+document.getElementById("turn-right").addEventListener("click", () => e.inn_turn(game, 1));
 
 let last = performance.now();
 let frames = 0;
 let frameTimeSum = 0;
 let fpsStart = last;
-window.innStats = { fps: 0, frames: 0, frameMs: 0 };
+window.innStats = { fps: 0, frames: 0, frameMs: 0, gpuMs: null };
+const gpu = gpuTimer(gl);
 const hint = document.getElementById("hint");
 const startX = e.inn_x(game);
 const startZ = e.inn_z(game);
@@ -604,7 +693,7 @@ function frame(now) {
   let mask = 0;
   for (const b of keys) mask |= b;
   e.inn_keys(game, mask);
-  e.inn_frame(game, dt);
+  gpu.draw(() => e.inn_frame(game, dt));
   if (!hint.classList.contains("faded") && (e.inn_x(game) !== startX || e.inn_z(game) !== startZ)) {
     hint.classList.add("faded");
   }
@@ -625,7 +714,10 @@ function frame(now) {
     const avgMs = frameTimeSum / frames;
     window.innStats.fps = Math.round((frames * 1000) / (now - fpsStart));
     window.innStats.frameMs = avgMs;
-    fpsBox.textContent = window.innStats.fps + " fps · " + avgMs.toFixed(1) + " ms";
+    const gpuMs = gpu.take();
+    window.innStats.gpuMs = gpuMs;
+    const gpuText = gpuMs === null ? "GPU n/a" : "GPU " + gpuMs.toFixed(1) + " ms";
+    fpsBox.textContent = window.innStats.fps + " fps · CPU " + avgMs.toFixed(1) + " ms · " + gpuText;
     frames = 0;
     frameTimeSum = 0;
     fpsStart = now;

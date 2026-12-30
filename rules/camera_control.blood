@@ -1,0 +1,87 @@
+// Queued quarter turns and three fixed zoom steps for the play camera.
+namespace rules.camera_control
+
+pub const TURN_TIME: f32 = 0.25
+pub const WHOLE: u32 = 0
+pub const MIDDLE: u32 = 1
+pub const CLOSE: u32 = 2
+
+// The camera angle of one frame, as its cosine and sine, and its zoom step.
+@derive(Copy)
+pub struct Pose {
+    pub c: f32
+    pub s: f32
+    pub zoom: u32
+}
+
+pub struct Control {
+    // The quarter where the current turn starts, from 0 to 3.
+    pub quarter: u32
+    // 0 = at rest, 1 = clockwise (E), -1 = counterclockwise (Q).
+    pub direction: i32
+    pub elapsed: f32
+    pub queue: Vec<i32>
+    pub next: u64
+    pub zoom: u32
+}
+
+pub fn fixed(quarter: u32, zoom: u32) -> Pose {
+    let q = quarter % 4
+    let c: f32 = if q == 0 { 1.0 } else if q == 2 { -1.0 } else { 0.0 }
+    let s: f32 = if q == 1 { 1.0 } else if q == 3 { -1.0 } else { 0.0 }
+    Pose { c: c, s: s, zoom: zoom }
+}
+
+pub fn new() -> Control {
+    Control { quarter: 0, direction: 0, elapsed: 0.0, queue: [], next: 0, zoom: MIDDLE }
+}
+
+pub fn turn(mut ctl: Control, direction: i32) {
+    if direction != 1 && direction != -1 { return }
+    if ctl.direction == 0 {
+        ctl.direction = direction
+        ctl.elapsed = 0.0
+    } else {
+        ctl.queue.push(direction)
+    }
+}
+
+pub fn step(mut ctl: Control, dt: f32) {
+    let remaining = dt
+    while ctl.direction != 0 {
+        let left = TURN_TIME - ctl.elapsed
+        if remaining < left {
+            ctl.elapsed += remaining
+            return
+        }
+        remaining -= left
+        ctl.quarter = if ctl.direction == 1 { (ctl.quarter + 1) % 4 } else { (ctl.quarter + 3) % 4 }
+        ctl.elapsed = 0.0
+        if ctl.next < ctl.queue.len() {
+            ctl.direction = ctl.queue[ctl.next]
+            ctl.next += 1
+        } else {
+            ctl.direction = 0
+            ctl.queue.clear()
+            ctl.next = 0
+        }
+        if remaining <= 0.0 { return }
+    }
+}
+
+pub fn pose(ctl: Control) -> Pose {
+    let base = fixed(ctl.quarter, ctl.zoom)
+    if ctl.direction == 0 { return base }
+    let t = std.f32.clamp(ctl.elapsed / TURN_TIME, 0.0, 1.0)
+    let ease = t * t * (3.0 - 2.0 * t)
+    let angle = ease * 1.5707964 * ctl.direction.to_f32()
+    let c = std.f32.cos(angle)
+    let s = std.f32.sin(angle)
+    Pose { c: base.c * c - base.s * s, s: base.s * c + base.c * s, zoom: ctl.zoom }
+}
+
+// Positive steps move closer. The zoom stops at the first and the last step.
+pub fn zoom(mut ctl: Control, steps: i32) {
+    let z = ctl.zoom.to_i32() + steps
+    ctl.zoom = if z < 0 { WHOLE } else if z > 2 { CLOSE } else { z.to_u32() }
+}

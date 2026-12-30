@@ -1,22 +1,24 @@
 // Dither cuts, the follow camera and taps with a moved camera.
 namespace rules.camera_tests
 
+fn middle() -> rules.camera_control.Pose { rules.camera_control.fixed(0, rules.camera_control.MIDDLE) }
+
 fn at(x: f32, z: f32) -> rules.place.Spot { rules.place.Spot { x: x, z: z } }
 
 fn camera(inn: rules.place_gen.GeneratedPlace, focus: rules.place.Spot, aspect: f32) -> rules.camera.Cam {
-    rules.camera.play(inn.width, inn.depth, focus, aspect)
+    rules.camera.play(inn.width, inn.depth, focus, aspect, middle())
 }
 
 // A point along the line from the character's chest to the camera.
 fn along(inn: rules.place_gen.GeneratedPlace, character: rules.place.Spot, d: f32, aspect: f32) -> rules.shapes.Point {
-    let focus = rules.camera.follow(inn.width, inn.depth, character, character, aspect, 0.0, true)
+    let focus = rules.camera.follow(inn.width, inn.depth, character, character, aspect, 0.0, true, middle())
     let c = camera(inn, focus, aspect)
     rules.shapes.point(character.x - c.fwd.x * d, rules.camera.CHEST - c.fwd.y * d, character.z - c.fwd.z * d)
 }
 
 fn cut(inn: rules.place_gen.GeneratedPlace, character: rules.place.Spot, p: rules.shapes.Point, enabled: bool) -> bool {
     let aspect: f32 = 1.3333334
-    let focus = rules.camera.follow(inn.width, inn.depth, character, character, aspect, 0.0, true)
+    let focus = rules.camera.follow(inn.width, inn.depth, character, character, aspect, 0.0, true, middle())
     let e = rules.camera.sight_point(camera(inn, focus, aspect), character)
     rules.sight_cut.amount(p.x, p.y, p.z, character.x, rules.camera.CHEST, character.z, e.x, e.y, e.z, enabled) > 0.5
 }
@@ -151,12 +153,12 @@ test "in a doorway the follow camera stops at the edge of the space" {
                 let door = at(op.x, op.z)
                 let focus = at(inn.width / 2.0, inn.depth / 2.0)
                 for _ in 0..120 {
-                    focus = rules.camera.follow(inn.width, inn.depth, focus, door, aspect, 1.0 / 60.0, false)
+                    focus = rules.camera.follow(inn.width, inn.depth, focus, door, aspect, 1.0 / 60.0, false, middle())
                 }
-                let snapped = rules.camera.follow(inn.width, inn.depth, focus, door, aspect, 1.0 / 60.0, true)
+                let snapped = rules.camera.follow(inn.width, inn.depth, focus, door, aspect, 1.0 / 60.0, true, middle())
                 assert std.f32.abs(snapped.x - focus.x) < 0.01 && std.f32.abs(snapped.z - focus.z) < 0.01
                 // The edge limit keeps every screen corner inside the space.
-                let limited = rules.camera.inside(inn.width, inn.depth, door, aspect)
+                let limited = rules.camera.inside(inn.width, inn.depth, door, aspect, middle())
                 let edge_camera = camera(inn, limited, aspect)
                 for i in 0..4 {
                     let sx = if i % 2 == 0 { -1.0f32 } else { 1.0f32 }
@@ -185,17 +187,17 @@ test "the camera eases after a move and R puts the character in the centre" {
     for aspect in [1.3333334f32, 0.4620853f32] {
         let start = at(6.0, 10.0)
         let moved = at(7.5, 10.0)
-        let focus = rules.camera.follow(inn.width, inn.depth, start, start, aspect, 0.0, true)
-        focus = rules.camera.follow(inn.width, inn.depth, focus, moved, aspect, 1.0 / 60.0, false)
+        let focus = rules.camera.follow(inn.width, inn.depth, start, start, aspect, 0.0, true, middle())
+        focus = rules.camera.follow(inn.width, inn.depth, focus, moved, aspect, 1.0 / 60.0, false, middle())
         // One frame eases only part of the way.
         assert std.f32.abs(focus.x - moved.x) > 0.5
         for _ in 1..30 {
-            focus = rules.camera.follow(inn.width, inn.depth, focus, moved, aspect, 1.0 / 60.0, false)
+            focus = rules.camera.follow(inn.width, inn.depth, focus, moved, aspect, 1.0 / 60.0, false, middle())
         }
         let (sx, sy) = rules.camera.screen(camera(inn, focus, aspect), moved, aspect)
         assert std.f32.abs(sx) <= 1.0 / 3.0 && std.f32.abs(sy) <= 1.0 / 3.0
 
-        let snapped = rules.camera.follow(inn.width, inn.depth, start, moved, aspect, 1.0 / 60.0, true)
+        let snapped = rules.camera.follow(inn.width, inn.depth, start, moved, aspect, 1.0 / 60.0, true, middle())
         let (rx, ry) = rules.camera.screen(camera(inn, snapped, aspect), moved, aspect)
         assert std.f32.abs(rx) < 0.0001 && std.f32.abs(ry) < 0.0001
     }
@@ -205,7 +207,7 @@ test "with a moved camera a tap on a floor cell walks to that cell" {
     let inn = rules.place.default_inn()
     for aspect in [1.3333334f32, 0.4620853f32] {
         let start = at(7.0, 11.0)
-        let focus = rules.camera.follow(inn.width, inn.depth, at(4.0, 9.0), start, aspect, 0.0, true)
+        let focus = rules.camera.follow(inn.width, inn.depth, at(4.0, 9.0), start, aspect, 0.0, true, middle())
         let c = camera(inn, focus, aspect)
         let goal = at(8.125, 11.875)
         assert !rules.collision.blocked(inn, goal.x, goal.z)

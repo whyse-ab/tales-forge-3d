@@ -1,0 +1,159 @@
+// Turning, camera-relative walking and zoom steps.
+namespace rules.camera_control_tests
+
+fn at(x: f32, z: f32) -> rules.place.Spot { rules.place.Spot { x: x, z: z } }
+
+fn settle(mut c: rules.camera_control.Control) {
+    for _ in 0..20 {
+        if c.direction != 0 { rules.camera_control.step(mut c, 0.125) }
+    }
+}
+
+test "four quick Q presses make four separate turns and end exactly at the start" {
+    let inn = rules.place.default_inn()
+    let c = rules.camera_control.new()
+    let focus = at(7.0, 12.5)
+    let start = rules.camera.play(inn.width, inn.depth, focus, 1.3333334, rules.camera_control.pose(c))
+    for _ in 0..4 { rules.camera_control.turn(mut c, -1) }
+    for i in 0..4 {
+        rules.camera_control.step(mut c, 0.125)
+        let halfway = rules.camera_control.pose(c)
+        assert std.f32.abs(halfway.c) > 0.5 && std.f32.abs(halfway.s) > 0.5
+        rules.camera_control.step(mut c, 0.125)
+        assert c.quarter == 3 - i.to_u32()
+    }
+    assert c.direction == 0
+    let p = rules.camera_control.pose(c)
+    assert p.c == 1.0 && p.s == 0.0
+    let end = rules.camera.play(inn.width, inn.depth, focus, 1.3333334, p)
+    assert end.eye.x == start.eye.x && end.eye.y == start.eye.y && end.eye.z == start.eye.z
+    rules.camera_control.step(mut c, 0.1)
+    let rest = rules.camera_control.pose(c)
+    assert rest.c == 1.0 && rest.s == 0.0
+}
+
+test "turns pressed during an ease keep their order and take 250 ms" {
+    let c = rules.camera_control.new()
+    rules.camera_control.turn(mut c, 1)
+    rules.camera_control.turn(mut c, 1)
+    rules.camera_control.turn(mut c, -1)
+    rules.camera_control.step(mut c, 0.2)
+    assert c.quarter == 0 && c.direction == 1
+    let p = rules.camera_control.pose(c)
+    assert p.c > 0.0 && p.s > 0.0 && p.s < 1.0
+    rules.camera_control.step(mut c, 0.0625)
+    assert c.quarter == 1 && c.direction == 1
+    settle(mut c)
+    assert c.quarter == 1 && c.direction == 0
+    let end = rules.camera_control.pose(c)
+    assert end.c == 0.0 && end.s == 1.0
+}
+
+test "WASD follows the camera at every quarter" {
+    let inn = rules.place.default_inn()
+    let o = rules.camera.eye_offset()
+    let l = std.f32.sqrt(o.x * o.x + o.z * o.z)
+    // W walks away from the camera on the ground.
+    let w = [at(-o.x / l, -o.z / l), at(o.z / l, -o.x / l), at(o.x / l, o.z / l), at(-o.z / l, o.x / l)]
+    for q in 0..4 {
+        for zoom in 0..3 {
+            let p = rules.camera_control.fixed(q.to_u32(), zoom.to_u32())
+            let c = rules.camera.play(inn.width, inn.depth, at(7.0, 12.5), 1.3333334, p)
+            let ahead = rules.camera.walk_direction(c, 1)
+            let back = rules.camera.walk_direction(c, 2)
+            let left = rules.camera.walk_direction(c, 4)
+            let right = rules.camera.walk_direction(c, 8)
+            assert std.f32.abs(ahead.x - w[q].x) < 0.0001 && std.f32.abs(ahead.z - w[q].z) < 0.0001
+            assert std.f32.abs(back.x + ahead.x) < 0.0001 && std.f32.abs(back.z + ahead.z) < 0.0001
+            assert std.f32.abs(right.x + ahead.z) < 0.0001 && std.f32.abs(right.z - ahead.x) < 0.0001
+            assert std.f32.abs(left.x + right.x) < 0.0001 && std.f32.abs(left.z + right.z) < 0.0001
+            let diagonal = rules.camera.walk_direction(c, 9)
+            assert std.f32.abs(diagonal.x * diagonal.x + diagonal.z * diagonal.z - 1.0) < 0.0001
+        }
+    }
+}
+
+test "zoom has three steps and stops at both ends" {
+    let c = rules.camera_control.new()
+    assert c.zoom == rules.camera_control.MIDDLE
+    rules.camera_control.zoom(mut c, 1)
+    assert c.zoom == rules.camera_control.CLOSE
+    rules.camera_control.zoom(mut c, 1)
+    assert c.zoom == rules.camera_control.CLOSE
+    rules.camera_control.zoom(mut c, -1)
+    assert c.zoom == rules.camera_control.MIDDLE
+    rules.camera_control.zoom(mut c, -1)
+    assert c.zoom == rules.camera_control.WHOLE
+    rules.camera_control.zoom(mut c, -1)
+    assert c.zoom == rules.camera_control.WHOLE
+}
+
+test "every quarter and zoom step keeps the character on screen and maps taps to the floor" {
+    let inn = rules.place.default_inn()
+    for aspect in [1.3333334f32, 0.4620853f32, 1.7777778f32] {
+        for q in 0..4 {
+            for character in [at(7.0, 12.5), at(9.8, 9.0), at(1.0, 1.0), at(14.0, 14.0), rules.place.player_start(inn)] {
+                let previous: f32 = 100000.0
+                for zoom in 0..3 {
+                    let p = rules.camera_control.fixed(q.to_u32(), zoom.to_u32())
+                    let focus = rules.camera.follow(inn.width, inn.depth, character, character, aspect, 0.0, true, p)
+                    let c = rules.camera.play(inn.width, inn.depth, focus, aspect, p)
+                    assert c.half_h < previous
+                    previous = c.half_h
+                    let (sx, sy) = rules.camera.screen(c, character, aspect)
+                    assert std.f32.abs(sx) < 1.0 && std.f32.abs(sy) < 1.0
+                    let m = rules.camera.view_proj(c, aspect)
+                    let goal = at(character.x + 0.3, character.z + 0.2)
+                    let x = m[0] * goal.x + m[8] * goal.z + m[12]
+                    let y = m[1] * goal.x + m[9] * goal.z + m[13]
+                    let tapped = rules.camera.floor_point(c, x, y, aspect)
+                    assert std.f32.abs(tapped.x - goal.x) < 0.002 && std.f32.abs(tapped.z - goal.z) < 0.002
+                }
+            }
+        }
+    }
+}
+
+test "the close camera turns around the character and keeps the character in the middle third" {
+    let inn = rules.place.default_inn()
+    let character = at(9.8, 9.0)
+    for q in 0..4 {
+        let aspect: f32 = 1.3333334
+        let p = rules.camera_control.fixed(q.to_u32(), rules.camera_control.CLOSE)
+        let focus0 = at(character.x + 0.2, character.z)
+        let next = rules.camera_control.fixed((q.to_u32() + 1) % 4, rules.camera_control.CLOSE)
+        let turned = rules.camera.orbit(focus0, character, p, next)
+        let before = rules.camera.play(inn.width, inn.depth, focus0, aspect, p)
+        let after = rules.camera.play(inn.width, inn.depth, turned, aspect, next)
+        let (bx, by) = rules.camera.screen(before, character, aspect)
+        let (ax, ay) = rules.camera.screen(after, character, aspect)
+        assert std.f32.abs(bx - ax) < 0.0001 && std.f32.abs(by - ay) < 0.0001
+
+        let focus = rules.camera.follow(inn.width, inn.depth, at(1.0, 1.0), character, aspect, 1.0 / 60.0, false, p)
+        let c = rules.camera.play(inn.width, inn.depth, focus, aspect, p)
+        let (sx, sy) = rules.camera.screen(c, character, aspect)
+        assert std.f32.abs(sx) <= 1.0 / 3.0 && std.f32.abs(sy) <= 1.0 / 3.0
+
+        // A wall two metres between the character and the camera is cut.
+        let e = rules.camera.sight_point(c, character)
+        let wall = rules.shapes.point(character.x - c.fwd.x * 2.0, rules.camera.CHEST - c.fwd.y * 2.0, character.z - c.fwd.z * 2.0)
+        assert rules.sight_cut.amount(wall.x, wall.y, wall.z, character.x, rules.camera.CHEST, character.z, e.x, e.y, e.z, true) > 0.5
+    }
+}
+
+test "the close view at the bar shows Brenna's face in every quarter" {
+    let inn = rules.place.default_inn()
+    let b = rules.place.bar(inn)
+    let brenna = rules.place.brenna(inn)
+    let player = at(brenna.x, b.z0 - 0.45)
+    for aspect in [1.3333334f32, 0.4620853f32] {
+        for q in 0..4 {
+            let p = rules.camera_control.fixed(q.to_u32(), rules.camera_control.CLOSE)
+            let c = rules.camera.play(inn.width, inn.depth, player, aspect, p)
+            let m = rules.camera.view_proj(c, aspect)
+            let x = m[0] * brenna.x + m[4] * 1.6 + m[8] * brenna.z + m[12]
+            let y = m[1] * brenna.x + m[5] * 1.6 + m[9] * brenna.z + m[13]
+            assert std.f32.abs(x) < 1.0 && std.f32.abs(y) < 1.0
+        }
+    }
+}
