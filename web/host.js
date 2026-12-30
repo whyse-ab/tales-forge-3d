@@ -32,6 +32,10 @@ const shadowsOn = params.get("shadows") !== "0";
 const assetName = params.get("asset");
 const seedText = params.get("seed") ?? "";
 const seed = Number(seedText);
+// The stress seed from the URL, or 1 when the URL has no valid u32 seed.
+function validStressSeed() {
+  return /^\d+$/.test(seedText) && seed <= 4294967295 ? seed : 1;
+}
 const light = params.get("light") ?? "dusk";
 const knownLight = light === "dusk" || light === "neutral";
 const review = knownLight && /^\d+$/.test(seedText) && seed <= 4294967295 ? assets.get(assetName) : null;
@@ -346,8 +350,7 @@ if (e.__wasm_call_ctors) e.__wasm_call_ctors();
 const game = e.inn_new(keepMoving);
 gpu = gpuTimer(gl);
 if (stress) {
-  const validSeed = /^\d+$/.test(seedText) && seed <= 4294967295;
-  e.inn_stress(game, validSeed ? seed : 1, treeCount, leafDensity, shadowsOn ? 1 : 0);
+  e.inn_stress(game, validStressSeed(), treeCount, leafDensity, shadowsOn ? 1 : 0);
   document.title = "Tales Forge — Stress scene";
   document.body.classList.add("stress");
   document.getElementById("scroll").hidden = true;
@@ -769,7 +772,6 @@ startConnection();
 
 // Keeps the last reading of each shadow mode, so the page with shadows off can show the difference.
 const shadowKey = (on) => "stress-shadows-" + [validStressSeed(), treeCount, leafDensity, on ? 1 : 0].join("-");
-const validStressSeed = () => /^\d+$/.test(seedText) && seed <= 4294967295 ? seed : 1;
 
 function shadowComparison(gpuPasses, cpu) {
   try {

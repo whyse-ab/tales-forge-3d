@@ -299,15 +299,14 @@ fn prepare(mut g: Game) needs { inn.host.Gl } {
     if g.ready { return }
     g.program = inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FS))
     g.character_program = inn.characters.create_program(VS, FS)
-    let mesh = if g.view == 3 {
-        inn.props.wood_review(g.seed)
+    let mesh: Vec<f32> = []
+    if g.view == 3 {
+        inn.props.wood_review(mut mesh, g.seed)
     } else {
-        inn.generated_space.build(g.place)
+        g.shadow_static_count = inn.generated_space.build(mut mesh, g.place)
     }
     g.static_count = (mesh.len() / inn.mesh.STRIDE).to_u32()
     if g.place.clearing.active {
-        // The clearing has 400 ground tiles after its trees.
-        g.shadow_static_count = g.static_count - 400 * 6
         g.shadow_program = inn.sun_shadow.create(VS)
     }
     g.static_buf = inn.host.Gl.buffer()

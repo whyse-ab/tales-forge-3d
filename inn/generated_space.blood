@@ -434,9 +434,9 @@ priv fn build_shelves(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace, 
     }
 }
 
-// Builds the full static mesh for a generated place.
-pub fn build(place: rules.place_gen.GeneratedPlace) -> Vec<f32> {
-    let out: Vec<f32> = []
+// Adds the full static mesh for a generated place to out.
+// Returns the vertex count of the shadow casters at the start of the mesh.
+pub fn build(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) -> u32 {
     if place.clearing.active {
         // Trees cast shadows. The ground comes after them and only receives shadows.
         inn.forest.leaves(mut out, place.clearing)
@@ -455,7 +455,7 @@ pub fn build(place: rules.place_gen.GeneratedPlace) -> Vec<f32> {
             }
         }
         inn.mesh.keep_whole(mut out, start)
-        return move out
+        return (start / inn.mesh.STRIDE).to_u32()
     }
     build_floor(mut out, place)
     for w in place.walls {
@@ -488,5 +488,5 @@ pub fn build(place: rules.place_gen.GeneratedPlace) -> Vec<f32> {
     for ch in place.chairs {
         inn.props.chair(mut out, ch.cx, ch.cz, ch.yaw, ch.material)
     }
-    move out
+    (out.len() / inn.mesh.STRIDE).to_u32()
 }
