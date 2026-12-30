@@ -326,7 +326,7 @@ pub fn hair_shell(
     let inner_pole = rules.mesh.v3(0.0, 0.16 + inner_off, 0.0)
     let outer_pole = rules.mesh.v3(0.0, 0.16 + inner_off + top_thick, 0.0)
     // Fit the hair to the height of the head.
-    let scale = rules.characters.HEAD_HEIGHT / 0.32
+    let scale = rules.characters.HEAD_HEIGHT / rules.characters.REFERENCE_HEAD_HEIGHT
     for i in 0..outer.len() {
         outer[i].y = outer[i].y * scale
         inner[i].y = inner[i].y * scale

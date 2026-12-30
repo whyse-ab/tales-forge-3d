@@ -175,9 +175,9 @@ fn head(mut out: Vec<f32>, mut characters: Vec<Character>, begin: u64, root: rul
         .PinnedUp => {
             // Pinned-up hair gathers at the back of the head with a wool tie and a low, wide bun.
             let tie = [0.0f32, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]
-            hair_mass(mut out, h, face, rules.mesh.v3(0.0, 0.068 * HEAD_HEIGHT / 0.32, -0.150 * d / 0.32), rules.mesh.v3(0.066, 0.021, 0.052), tie, look.dress, rules.mesh.DRESS)
+            hair_mass(mut out, h, face, rules.mesh.v3(0.0, 0.068 * HEAD_HEIGHT / REFERENCE_HEAD_HEIGHT, -0.150 * d / 0.32), rules.mesh.v3(0.066, 0.021, 0.052), tie, look.dress, rules.mesh.DRESS)
             let bun = [0.0f32, 0.0, 0.65, 0.08, 1.0, 0.40, 0.90, 0.73, 0.55, 0.94, 0.0, 1.0]
-            hair_mass(mut out, h, face, rules.mesh.v3(0.0, 0.074 * HEAD_HEIGHT / 0.32, -0.162 * d / 0.32), rules.mesh.v3(0.128, 0.055, 0.092), bun, look.hair, rules.mesh.HAIR)
+            hair_mass(mut out, h, face, rules.mesh.v3(0.0, 0.074 * HEAD_HEIGHT / REFERENCE_HEAD_HEIGHT, -0.162 * d / 0.32), rules.mesh.v3(0.128, 0.055, 0.092), bun, look.hair, rules.mesh.HAIR)
         }
         .Down => {}
     }
@@ -194,15 +194,19 @@ fn head(mut out: Vec<f32>, mut characters: Vec<Character>, begin: u64, root: rul
     })
 }
 
-// A standing character. stride swings the legs and arms, arm_r lifts the right arm (a gesture),
-// turn turns the head (a glance).
+// The height of every character's head.
 pub const HEAD_HEIGHT: f32 = 0.27
+
+// The head height of the original face and hair shapes.
+pub const REFERENCE_HEAD_HEIGHT: f32 = 0.32
 
 // Bodies grow mainly across the shoulders. Their depth keeps seated cloaks clear of chair backs.
 pub fn body_depth(build: f32) -> f32 {
     std.f32.max(0.5, build - 0.25)
 }
 
+// A standing character. stride swings the legs and arms, arm_r lifts the right arm (a gesture),
+// turn turns the head (a glance).
 pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0) {
     let begin = out.len()
     let root = rules.mesh.v3(x, 0.0, z)
