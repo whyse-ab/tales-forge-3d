@@ -414,7 +414,7 @@ fn hair_mass(mut out: Vec<f32>, h: inn.mesh.V3, face: f32, local: inn.mesh.V3, s
     }
 }
 
-fn head(mut out: Vec<f32>, mut characters: Vec<Character>, begin: u64, root: inn.mesh.V3, yaw: f32, top: f32, turn: f32, look: Look) {
+fn head(mut out: Vec<f32>, mut characters: Vec<Character>, begin: u64, root: inn.mesh.V3, yaw: f32, top: f32, turn: f32, look: Look, arm_right: f32, arm_left: f32) {
     let face = yaw + turn
     let w = look.head_width
     let d = look.head_depth
@@ -446,8 +446,8 @@ fn head(mut out: Vec<f32>, mut characters: Vec<Character>, begin: u64, root: inn
         look: look,
         body: rules.character_surface.frame(root.x, root.y, root.z, yaw),
         seated: false,
-        arm_right: 0.0,
-        arm_left: 0.0,
+        arm_right: arm_right,
+        arm_left: arm_left,
     })
 }
 
@@ -479,8 +479,8 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
         }
     }
     // Torso and belt.
-    part(mut out, root, yaw, inn.mesh.v3(0.0, 1.02, 0.0), inn.mesh.v3(0.46 * width, 0.5, 0.28 * width), 0.0, look.dress, inn.mesh.DRESS)
-    part(mut out, root, yaw, inn.mesh.v3(0.0, 0.8, 0.0), inn.mesh.v3(0.48 * width, 0.07, 0.3 * width), 0.0, inn.mesh.TIMBER)
+    part(mut out, root, yaw, inn.mesh.v3(0.0, 1.02, 0.0), inn.mesh.v3(2.0 * rules.character_surface.TORSO_HALF * width, 0.5, 0.28 * width), 0.0, look.dress, inn.mesh.DRESS)
+    part(mut out, root, yaw, inn.mesh.v3(0.0, rules.character_surface.BELT_Y, 0.0), inn.mesh.v3(0.48 * width, 0.07, 0.3 * width), 0.0, inn.mesh.TIMBER)
     if look.apron {
         // A linen apron with a bib and two straps over the shoulders.
         part(mut out, root, yaw, inn.mesh.v3(0.0, 0.64, 0.32), inn.mesh.v3(0.40 * width, 0.50, 0.03), -0.22, look.apron_colour, inn.mesh.APRON)
@@ -496,18 +496,17 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
         part(mut out, root, yaw, inn.mesh.v3(0.0, 1.26, 0.0), inn.mesh.v3(0.54, 0.1, 0.34), 0.0, look.cloak, inn.mesh.CHARACTER_CLOAK)
     }
     // Arms.
+    let arm_right = -stride - arm_r
+    let arm_left = stride
     for side in [-1.0f32, 1.0] {
-        let swing = if side > 0.0 { -stride - arm_r } else { stride }
-        let shoulder = inn.mesh.v3(0.29 * width * side, 1.22, 0.0)
+        let swing = if side > 0.0 { arm_right } else { arm_left }
+        let shoulder = inn.mesh.v3(rules.character_surface.SHOULDER_X * width * side, rules.character_surface.SHOULDER_Y, 0.0)
         let arm = inn.mesh.place(inn.mesh.v3(0.0, -0.24, 0.0), shoulder, 0.0, swing)
         part(mut out, root, yaw, arm, inn.mesh.v3(0.13 * limb, 0.5, 0.14 * width), swing, look.sleeves, inn.mesh.SLEEVES)
         let hand = inn.mesh.place(inn.mesh.v3(0.0, -0.52, 0.0), shoulder, 0.0, swing)
         part(mut out, root, yaw, hand, inn.mesh.v3(0.11 * limb, 0.1 * limb, 0.11 * limb), swing, look.skin, inn.mesh.SKIN)
     }
-    head(mut out, mut characters, begin, root, yaw, 1.28, turn, look)
-    let last = characters.len() - 1
-    characters[last].arm_right = -stride - arm_r
-    characters[last].arm_left = stride
+    head(mut out, mut characters, begin, root, yaw, 1.28, turn, look, arm_right, arm_left)
 }
 
 // A seated character on a bench, facing yaw. sway moves the shoulders a little.
@@ -519,17 +518,32 @@ pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look
         part(mut out, root, yaw, inn.mesh.v3(0.11 * side, 0.2, 0.42), inn.mesh.v3(0.16, 0.4, 0.16), 0.0, 0x3a3028)
         part(mut out, root, yaw, inn.mesh.v3(0.11 * side, 0.05, 0.48), inn.mesh.v3(0.17, 0.1, 0.26), 0.0, inn.mesh.TIMBER)
     }
-    part(mut out, root, yaw, inn.mesh.v3(0.0, 0.78 + sway, 0.0), inn.mesh.v3(0.46, 0.56, 0.28), 0.0, look.dress, inn.mesh.DRESS)
-    part(mut out, root, yaw, inn.mesh.v3(0.0, 0.56, 0.0), inn.mesh.v3(0.48, 0.07, 0.3), 0.0, inn.mesh.TIMBER)
+    part(mut out, root, yaw, inn.mesh.v3(0.0, 0.78 + sway, 0.0), inn.mesh.v3(2.0 * rules.character_surface.TORSO_HALF, 0.56, 0.28), 0.0, look.dress, inn.mesh.DRESS)
+    part(mut out, root, yaw, inn.mesh.v3(0.0, rules.character_surface.SEATED_BELT_Y, 0.0), inn.mesh.v3(0.48, 0.07, 0.3), 0.0, inn.mesh.TIMBER)
     part(mut out, root, yaw, inn.mesh.v3(0.0, 0.8 + sway, -0.17), inn.mesh.v3(0.52, 0.6, 0.06), 0.0, look.cloak, inn.mesh.CHARACTER_CLOAK)
     part(mut out, root, yaw, inn.mesh.v3(0.0, 1.04 + sway, 0.0), inn.mesh.v3(0.54, 0.1, 0.34), 0.0, look.cloak, inn.mesh.CHARACTER_CLOAK)
     for side in [-1.0f32, 1.0] {
-        part(mut out, root, yaw, inn.mesh.v3(0.28 * side, 0.8 + sway, 0.12), inn.mesh.v3(0.13, 0.14, 0.42), 0.0, look.sleeves, inn.mesh.SLEEVES)
+        // Seated shoulders are 0.24 lower. The arms rest forward from them.
+        let shoulder = inn.mesh.v3(rules.character_surface.SHOULDER_X * side, rules.character_surface.SHOULDER_Y - 0.24 + sway, 0.0)
+        let arm = inn.mesh.v3(shoulder.x - 0.01 * side, shoulder.y - 0.18, 0.12)
+        part(mut out, root, yaw, arm, inn.mesh.v3(0.13, 0.14, 0.42), 0.0, look.sleeves, inn.mesh.SLEEVES)
     }
-    head(mut out, mut characters, begin, root, yaw, 1.06 + sway, 0.0, look)
+    head(mut out, mut characters, begin, root, yaw, 1.06 + sway, 0.0, look, 0.0, 0.0)
     let last = characters.len() - 1
     characters[last].seated = true
     characters[last].body.root.y = sway
+}
+
+// Compiles the shared lighting with the surface detail of the characters.
+pub fn create_program(vs: str, fs: str) -> u32 needs { inn.host.Gl } {
+    let source = std.text.replace(fs, "#version 300 es", "#version 300 es\n#define CHARACTER_DETAIL")
+    inn.host.Gl.program(std.bytes.of_str(vs), std.bytes.of_str(source))
+}
+
+// Selects the character program for the characters of this frame.
+pub fn begin(p: u32, cam: rules.camera.Cam) needs { inn.host.Gl } {
+    inn.host.Gl.use_program(p)
+    inn.host.Gl.set(p, std.bytes.of_str("u_view"), -cam.fwd.x, -cam.fwd.y, -cam.fwd.z, 0.0)
 }
 
 priv fn flag(on: bool) -> f32 {
