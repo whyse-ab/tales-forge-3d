@@ -44,7 +44,7 @@ pub fn description() -> rules.place_gen.PlaceDesc {
     rules.place_gen.PlaceDesc {
         cols: 20u64,
         rows: 20u64,
-        cell_m: 1.0f32,
+        cell_m: 0.75f32,
         default_seed: 1u32,
         materials: rules.place_gen.Materials {
             floor: rules.place_gen.Material.Stone,

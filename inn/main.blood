@@ -245,9 +245,9 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     inn.host.Gl.use_program(p)
     let h = inn.generated_space.hearth_fire_pos(g.place)
     let cam = if g.view == 1 {
-        inn.camera.fire(h)
+        inn.camera.fire(inn.generated_space.hearth(g.place))
     } else if g.view == 2 {
-        inn.camera.stone(h)
+        inn.camera.stone(inn.generated_space.hearth(g.place))
     } else if g.view == 3 {
         inn.camera.wood()
     } else if g.view == 4 {
@@ -257,7 +257,8 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     }
     let vp = inn.camera.view_proj(cam, g.aspect)
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
-    inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), h.x, h.y + 0.8, h.z + 0.5, 5.2)
+    let light = rules.place_gen.fixture_point(inn.generated_space.hearth(g.place), 0.0, 2.05 - inn.generated_space.hearth(g.place).half_z)
+    inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), light.x, h.y + 0.8, light.z, 5.2)
     let fire_time = if g.talk.keep_moving { g.time } else { 1.0 }
     let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)
     inn.host.Gl.set(p, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)

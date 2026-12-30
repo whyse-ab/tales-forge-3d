@@ -85,7 +85,7 @@
   },
   "seed": 1,
   "grid": {
-    "cell_m": 1,
+    "cell_m": 0.75,
     "north_row": 0,
     "legend": {
       "#": {
