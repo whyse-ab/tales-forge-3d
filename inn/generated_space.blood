@@ -244,20 +244,6 @@ priv fn build_stairs(mut out: Vec<f32>, op: rules.place_gen.Opening) {
     }
 }
 
-priv fn build_rock_row(mut out: Vec<f32>, x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, count: u64, seed: u32) {
-    let start = out.len()
-    let n = count.to_f32()
-    for i in 0..count {
-        let f = (i.to_f32() + 0.5) / n
-        let centre = rules.mesh.v3(x0 + (x1 - x0) * f, (y0 + y1) * 0.5, (z0 + z1) * 0.5)
-        let size = rules.mesh.v3((x1 - x0) / n, y1 - y0, z1 - z0)
-        let rseed = seed ^ ((i + 1).to_u32() * 7919u32)
-        let k = 0.88 + 0.05 * (i % 4).to_f32()
-        rules.mesh.shaped(mut out, rules.shapes.rock(rseed), centre, size, inn.props.shade(rules.mesh.SMOKE, k))
-    }
-    rules.mesh.set_material(mut out, start, rules.mesh.STONE)
-}
-
 priv fn build_bar(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     let x0 = f.cx - f.half_x
     let x1 = f.cx + f.half_x
@@ -318,36 +304,222 @@ priv fn build_table(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     inn.props.mug(mut out, third.x, third.y, third.z)
 }
 
-priv fn hearth_side_stones(mut out: Vec<f32>, x0: f32, x1: f32, seed: u32) {
+priv fn hearth_mix(a: u32, b: u32, t: f32) -> rules.mesh.V3 {
+    let x = rules.mesh.rgb(a)
+    let y = rules.mesh.rgb(b)
+    rules.mesh.v3(x.x + (y.x - x.x) * t, x.y + (y.y - x.y) * t, x.z + (y.z - x.z) * t)
+}
+
+priv fn hearth_block(mut out: Vec<f32>, low: rules.mesh.V3, high: rules.mesh.V3, colour: rules.mesh.V3, material: f32) {
     let start = out.len()
-    for i in 0..4 {
-        let y = 0.18 + 1.52 * (i.to_f32() + 0.5) / 4.0
-        let rseed = seed ^ ((i + 1).to_u32() * 7919u32)
-        let k = 0.90 + 0.05 * (i % 4).to_f32()
-        rules.mesh.shaped(mut out, rules.shapes.rock(rseed), rules.mesh.v3((x0 + x1) * 0.5, y, 1.22),
-            rules.mesh.v3(x1 - x0, 1.52 / 4.0, 0.24), inn.props.shade(rules.mesh.SMOKE, k))
+    rules.mesh.cube(mut out,
+        rules.mesh.v3((low.x + high.x) * 0.5, (low.y + high.y) * 0.5, (low.z + high.z) * 0.5),
+        rules.mesh.v3(high.x - low.x, high.y - low.y, high.z - low.z), 0.0, 0.0, colour)
+    rules.mesh.set_material(mut out, start, material)
+}
+
+// A block of mortar with irregular warm stones on its visible faces.
+// Faces: the front and both sides always, the back when it rises above the wall.
+// Inside face: 1 hides the right side, 2 hides the left side, both inside the firebox.
+priv fn hearth_masonry(mut out: Vec<f32>, low: rules.mesh.V3, high: rules.mesh.V3, opening: rules.mesh.V3,
+    chimney: bool, back: bool, inside: u64, seed: u32) {
+    let mortar = if chimney {
+        hearth_mix(rules.mesh.OAK, rules.mesh.SMOKE, 0.65)
+    } else {
+        hearth_mix(rules.mesh.SMOKE, rules.mesh.PARCHMENT, 0.18)
+    }
+    hearth_block(mut out, low, high, mortar, rules.mesh.STONE)
+    let start = out.len()
+    let ink = rules.mesh.rgb(rules.mesh.INK)
+    let height = high.y - low.y
+    let rows0 = (height / 0.46 + 0.5).to_u64()
+    let rows = if rows0 > 0 { rows0 } else { 1u64 }
+    for face in 0..4 {
+        let hidden = (face == 1 && !back) || (face == 2 && inside == 1) || (face == 3 && inside == 2)
+        if hidden { continue }
+        let along = face < 2
+        let a0 = if along { low.x } else { low.z }
+        let a1 = if along { high.x } else { high.z }
+        let n0 = ((a1 - a0) / 0.62 + 0.5).to_u64()
+        let count = if n0 > 0 { n0 } else { 1u64 }
+        for row in 0..rows {
+            let n = if count > 1 && (row + face) % 2 == 1 { count - 1 } else { count }
+            for i in 0..n {
+                let id = (((face * 32 + row) * 32 + i) + 1).to_u32()
+                let jitter0 = if i == 0 { 0.0f32 } else { (rules.surface_noise.hash(id, 1, seed) - 0.5) * 0.36 }
+                let next_id = (((face * 32 + row) * 32 + i + 1) + 1).to_u32()
+                let jitter1 = if i + 1 == n { 0.0f32 } else { (rules.surface_noise.hash(next_id, 1, seed) - 0.5) * 0.36 }
+                let s0 = a0 + (a1 - a0) * (i.to_f32() + jitter0) / n.to_f32()
+                let s1 = a0 + (a1 - a0) * ((i + 1).to_f32() + jitter1) / n.to_f32()
+                let rh = height / rows.to_f32()
+                let y = low.y + rh * (row.to_f32() + 0.5)
+                let a = (s0 + s1) * 0.5
+                let centre = if face == 0 {
+                    rules.mesh.v3(a, y, high.z)
+                } else if face == 1 {
+                    rules.mesh.v3(a, y, low.z)
+                } else if face == 2 {
+                    rules.mesh.v3(high.x, y, a)
+                } else {
+                    rules.mesh.v3(low.x, y, a)
+                }
+                let size = if along {
+                    rules.mesh.v3((s1 - s0) * 1.02, rh * 1.04, 0.14)
+                } else {
+                    rules.mesh.v3(0.14, rh * 1.04, (s1 - s0) * 1.02)
+                }
+                let tone = rules.surface_noise.hash(id, 2, seed)
+                let warm = if chimney { 0.30 + 0.40 * tone } else { 0.40 + 0.35 * tone }
+                let base = hearth_mix(rules.mesh.SMOKE, rules.mesh.OAK, warm)
+                // Stones near the fire opening are darker with soot.
+                let dx = std.f32.max(std.f32.abs(centre.x) - opening.x, 0.0)
+                let dy = std.f32.max(centre.y - opening.y, 0.0)
+                let near = 1.0 - std.f32.clamp(std.f32.sqrt(dx * dx + dy * dy) / 0.70, 0.0, 1.0)
+                let dark = near * 0.68
+                let k = 0.86 + 0.22 * rules.surface_noise.hash(id, 3, seed)
+                let colour = rules.mesh.v3(
+                    base.x * k + (ink.x - base.x * k) * dark,
+                    base.y * k + (ink.y - base.y * k) * dark,
+                    base.z * k + (ink.z - base.z * k) * dark)
+                rules.mesh.shaped(mut out, rules.shapes.rock(seed ^ (id * 7919u32)), centre, size, colour)
+            }
+        }
     }
     rules.mesh.set_material(mut out, start, rules.mesh.STONE)
+}
+
+// A round log lying on its side, with lighter cut ends.
+priv fn hearth_log(mut out: Vec<f32>, centre: rules.mesh.V3, length: f32, radius: f32, yaw: f32) {
+    let start = out.len()
+    let bark = [1.0f32, 0.0, 0.92, 1.0]
+    let size = rules.mesh.v3(radius, length, radius)
+    let base = rules.mesh.v3(0.0, -length * 0.5, 0.0)
+    rules.mesh.shaped(mut out, rules.shapes.turned(bark, 10), base, size, hearth_mix(rules.mesh.TIMBER, rules.mesh.OAK, 0.55))
+    rules.mesh.set_material(mut out, start, rules.mesh.WOOD_X)
+    let ends = out.len()
+    let lower = [0.0f32, 0.0, 1.0, 0.0]
+    let upper = [0.92f32, 1.0, 0.0, 1.0]
+    let cut = hearth_mix(rules.mesh.OAK, rules.mesh.HEARTH, 0.45)
+    rules.mesh.shaped(mut out, rules.shapes.turned(lower, 10), base, size, cut)
+    rules.mesh.shaped(mut out, rules.shapes.turned(upper, 10), base, size, cut)
+    rules.mesh.set_material(mut out, ends, rules.mesh.PLAIN)
+    for i in (start / rules.mesh.STRIDE)..(out.len() / rules.mesh.STRIDE) {
+        let k = i * rules.mesh.STRIDE
+        let v = rules.mesh.place(rules.mesh.v3(out[k], out[k + 1], out[k + 2]), centre, yaw, std.f32.HALF_PI)
+        let n = rules.mesh.place(rules.mesh.v3(out[k + 3], out[k + 4], out[k + 5]), rules.mesh.v3(0.0, 0.0, 0.0), yaw, std.f32.HALF_PI)
+        out[k] = v.x
+        out[k + 1] = v.y
+        out[k + 2] = v.z
+        out[k + 3] = n.x
+        out[k + 4] = n.y
+        out[k + 5] = n.z
+    }
 }
 
 // One hearth with its back against a wall. The opening faces local +z.
 priv fn build_open_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     let start = out.len()
-    let mat = inn.props.surface_id(f.material)
     let w = f.half_x
-    // The mantel spans the full width. The body is a little narrower, as in the hand-built inn.
-    let b = w * 0.875
-    let o = b * 0.64
-    rules.mesh.block(mut out, -b, 0.0, b, 1.1, 0.0, 2.6, rules.mesh.SMOKE, mat)
-    build_rock_row(mut out, -b, b, 0.0, 0.18, 1.1, 1.5, 6, f.seed ^ 0x1001)
-    hearth_side_stones(mut out, -b, -o, f.seed ^ 0x1002)
-    hearth_side_stones(mut out, o, b, f.seed ^ 0x1003)
-    build_rock_row(mut out, -b, b, 1.7, 2.15, 1.1, 1.34, 5, f.seed ^ 0x1004)
-    build_rock_row(mut out, -b, b, 2.15, 2.6, 1.1, 1.28, 6, f.seed ^ 0x1005)
-    rules.mesh.wood_block(mut out, -w, 0.0, w, 1.3, 2.6, 2.8, rules.mesh.TIMBER)
-    rules.mesh.block(mut out, -o, 1.08, o, 1.14, 0.1, 1.7, rules.mesh.NIGHT, rules.mesh.PLAIN)
-    rules.mesh.cube(mut out, rules.mesh.v3(0.0, 0.18, 1.25), rules.mesh.v3(o * 1.33, 0.16, 0.18), 0.0, 0.0, rules.mesh.rgb(rules.mesh.TIMBER))
-    rules.mesh.cube(mut out, rules.mesh.v3(0.0, 0.19, 1.34), rules.mesh.v3(o, 0.10, 0.22), 0.0, 0.0, rules.mesh.rgb(rules.mesh.EMBER))
+    let b = w * 0.96
+    let o = b * 0.70
+    let d = f.half_z * 2.0
+    let front = d - 0.34
+    let top: f32 = 2.02
+    let opening = rules.mesh.v3(o, top, 0.0)
+    let soot = rules.mesh.rgb(rules.mesh.INK)
+
+    // The hearth slab reaches into the space in front of the firebox.
+    hearth_block(mut out, rules.mesh.v3(-w, 0.0, 0.0), rules.mesh.v3(w, 0.12, d),
+        hearth_mix(rules.mesh.SMOKE, rules.mesh.OAK, 0.55), rules.mesh.STONE)
+    let slab = out.len()
+    let slabs: u64 = 4
+    for i in 0..slabs {
+        let sw = 2.0 * w / slabs.to_f32()
+        let id = (i + 1).to_u32()
+        let tone = rules.surface_noise.hash(id, 4, f.seed)
+        rules.mesh.shaped(mut out, rules.shapes.rock(f.seed ^ (id * 104729u32)),
+            rules.mesh.v3(-w + sw * (i.to_f32() + 0.5), 0.075, (front + d) * 0.5),
+            rules.mesh.v3(sw, 0.12, d - front), hearth_mix(rules.mesh.SMOKE, rules.mesh.OAK, 0.35 + 0.4 * tone))
+    }
+    rules.mesh.set_material(mut out, slab, rules.mesh.STONE)
+
+    // The sooty firebox.
+    hearth_block(mut out, rules.mesh.v3(-b, 0.12, 0.0), rules.mesh.v3(b, top, 0.18), soot, rules.mesh.SOOT)
+    hearth_block(mut out, rules.mesh.v3(-o - 0.02, 0.12, 0.18), rules.mesh.v3(-o + 0.015, top, front - 0.04),
+        hearth_mix(rules.mesh.INK, rules.mesh.TIMBER, 0.45), rules.mesh.SOOT)
+    hearth_block(mut out, rules.mesh.v3(o - 0.015, 0.12, 0.18), rules.mesh.v3(o + 0.02, top, front - 0.04),
+        hearth_mix(rules.mesh.INK, rules.mesh.TIMBER, 0.45), rules.mesh.SOOT)
+    hearth_block(mut out, rules.mesh.v3(-o, 0.12, 0.18), rules.mesh.v3(o, 0.14, front),
+        rules.mesh.rgb(rules.mesh.TIMBER), rules.mesh.SOOT)
+    hearth_block(mut out, rules.mesh.v3(-o, top - 0.04, 0.18), rules.mesh.v3(o, top, front - 0.04), soot, rules.mesh.SOOT)
+    // Patches of dark timber-coloured soot break up the back wall.
+    for i in 0..5 {
+        let id = (i + 1).to_u32()
+        let x = -o + 2.0 * o * (0.15 + 0.70 * rules.surface_noise.hash(id, 5, f.seed))
+        let y = 0.35 + 0.30 * i.to_f32()
+        let patch = out.len()
+        rules.mesh.shaped(mut out, rules.shapes.rock(f.seed ^ (id * 3571u32)),
+            rules.mesh.v3(x, y, 0.18), rules.mesh.v3(o * 0.55, 0.32, 0.025),
+            hearth_mix(rules.mesh.INK, rules.mesh.TIMBER, 0.35 + 0.3 * rules.surface_noise.hash(id, 6, f.seed)))
+        rules.mesh.set_material(mut out, patch, rules.mesh.SOOT)
+    }
+
+    hearth_masonry(mut out, rules.mesh.v3(-b, 0.12, 0.0), rules.mesh.v3(-o, top, front), opening, false, false, 1, f.seed ^ 0x1002)
+    hearth_masonry(mut out, rules.mesh.v3(o, 0.12, 0.0), rules.mesh.v3(b, top, front), opening, false, false, 2, f.seed ^ 0x1003)
+
+    // The chimney breast narrows as it rises above the wall line.
+    let breast_low = top + 0.14
+    let breast_high = rules.place_gen.WALL_H + 0.28
+    let c = b * 0.40
+    let cd = front * 0.60
+    let breast = out.len()
+    hearth_masonry(mut out, rules.mesh.v3(-b, breast_low, 0.0), rules.mesh.v3(b, breast_high, front),
+        opening, false, true, 0, f.seed ^ 0x1004)
+    for i in (breast / rules.mesh.STRIDE)..(out.len() / rules.mesh.STRIDE) {
+        let k = i * rules.mesh.STRIDE
+        let t = std.f32.clamp((out[k + 1] - breast_low) / (breast_high - breast_low), 0.0, 1.0)
+        // Keep the lower part wide, then draw the sides in towards the stack.
+        let s = std.f32.clamp((t - 0.18) / 0.82, 0.0, 1.0)
+        out[k] = out[k] * (1.0 - s * (1.0 - c / b))
+        out[k + 2] = out[k + 2] * (1.0 - s * (1.0 - cd / front))
+    }
+    rules.mesh.wood_block(mut out, -w, 0.0, w, d - 0.18, top, breast_low, rules.mesh.TIMBER)
+
+    // The chimney stack continues from the breast and ends in a stone cap.
+    let stack_top = breast_high + 1.10
+    hearth_masonry(mut out, rules.mesh.v3(-c, breast_high, 0.0), rules.mesh.v3(c, stack_top, cd),
+        opening, true, true, 0, f.seed ^ 0x1005)
+    hearth_block(mut out, rules.mesh.v3(-c - 0.08, stack_top, 0.0), rules.mesh.v3(c + 0.08, stack_top + 0.12, cd + 0.08),
+        hearth_mix(rules.mesh.OAK, rules.mesh.SMOKE, 0.35), rules.mesh.STONE)
+    hearth_block(mut out, rules.mesh.v3(-c * 0.62, stack_top + 0.12, cd * 0.20),
+        rules.mesh.v3(c * 0.62, stack_top + 0.13, cd * 0.80), soot, rules.mesh.SOOT)
+
+    // Glowing embers under and between two or three logs.
+    let embers = 12 + (rules.surface_noise.hash(1, 7, f.seed) * 5.0).to_u64()
+    for i in 0..embers {
+        let id = (i + 1).to_u32()
+        let x = (rules.surface_noise.hash(id, 8, f.seed) * 2.0 - 1.0) * o * 0.78
+        let z = 0.30 + rules.surface_noise.hash(id, 9, f.seed) * (front - 0.40)
+        let heat = rules.surface_noise.hash(id, 10, f.seed)
+        let r = 0.10 + 0.09 * rules.surface_noise.hash(id, 11, f.seed)
+        let ember = out.len()
+        rules.mesh.shaped(mut out, rules.shapes.rock(f.seed ^ (id * 1543u32)),
+            rules.mesh.v3(x, 0.15, z), rules.mesh.v3(r * 1.8, r * 0.75, r * 1.4),
+            hearth_mix(rules.mesh.EMBER, rules.mesh.HEARTH, heat * heat))
+        rules.mesh.set_material(mut out, ember, if heat > 0.72 { rules.mesh.EMBER_BRIGHT } else { rules.mesh.EMBER_GLOW })
+    }
+    let logs = 2 + (rules.surface_noise.hash(2, 7, f.seed) * 2.0).to_u64()
+    for i in 0..logs {
+        let id = (i + 1).to_u32()
+        let radius = 0.115 + 0.035 * rules.surface_noise.hash(id, 12, f.seed)
+        let angle = (rules.surface_noise.hash(id, 13, f.seed) - 0.5) * 0.30
+        let length = o * (1.15 + 0.20 * rules.surface_noise.hash(id, 14, f.seed))
+        let z = if i == 0 { 0.43f32 } else if i == 1 { 0.82f32 } else { 0.62f32 }
+        let y = if i == 2 { 0.14 + radius * 2.55 } else { 0.14 + radius }
+        let yaw = std.f32.HALF_PI + angle + (if i == 2 { 0.95f32 } else { 0.0f32 })
+        hearth_log(mut out, rules.mesh.v3(0.0, y, z), length, radius, yaw)
+    }
+
     let back = rules.place_gen.fixture_point(f, 0.0, -f.half_z)
     for i in (start / rules.mesh.STRIDE)..(out.len() / rules.mesh.STRIDE) {
         let k = i * rules.mesh.STRIDE
@@ -392,8 +564,8 @@ pub fn hearth(place: rules.place_gen.GeneratedPlace) -> rules.place_gen.Fixture 
 // Finds the fire centre of the generated open hearth (for lighting and live flame).
 pub fn hearth_fire_pos(place: rules.place_gen.GeneratedPlace) -> rules.mesh.V3 {
     let f = hearth(place)
-    let p = rules.place_gen.fixture_point(f, 0.0, 1.55 - f.half_z)
-    rules.mesh.v3(p.x, 0.22, p.z)
+    let p = rules.place_gen.fixture_point(f, 0.0, f.half_z * 0.25)
+    rules.mesh.v3(p.x, 0.27, p.z)
 }
 
 // Two shelves with bottles on the north side wall behind a fixture.

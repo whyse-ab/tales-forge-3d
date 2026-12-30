@@ -48,6 +48,10 @@ pub const FACE: f32 = 11.0
 pub const APRON: f32 = 12.0
 pub const LEAVES: f32 = 13.0
 
+pub const EMBER_GLOW: f32 = 14.0
+pub const EMBER_BRIGHT: f32 = 15.0
+pub const SOOT: f32 = -1.0
+
 // Sets the material of every vertex added since start.
 pub fn set_material(mut out: Vec<f32>, start: u64, material: f32) {
     for i in (start / STRIDE)..(out.len() / STRIDE) {

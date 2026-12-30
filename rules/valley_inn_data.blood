@@ -3,16 +3,16 @@ namespace rules.valley_inn_data
 
 pub fn description() -> rules.place_gen.PlaceDesc {
     let rows: Vec<str> = [
-        "#########D##########",
-        "#B=====.......S....#",
-        "#B.................#",
-        "#B..T.C......T.C...#",
-        "#B..C........C.....#",
+        "#########DWWWW######",
+        "#B=====...HHHHS....#",
+        "#B........HHHH.....#",
+        "#B..T.C...HHHH.T.C.#",
+        "#B..C..........C...#",
         "#..................#",
-        "#..T.C..HHHH..T.C..#",
-        "#..C....HHHH..C....#",
-        "#.......HHHH.......#",
-        "########WWWW########",
+        "#..T.C...T.C.......#",
+        "#..C.....C.........#",
+        "#..................#",
+        "####################",
     ]
     let legend: Vec<rules.place_gen.LegendEntry> = [
         rules.place_gen.LegendEntry { symbol: '#', kind: rules.place_gen.CellKind.Wall },

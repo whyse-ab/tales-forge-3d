@@ -22,9 +22,10 @@ void main() {
     float width = v_layer == 0 ? 0.47 : 0.34;
     float height = v_layer == 0 ? 1.25 : 0.92;
     float side = v_layer == 0 ? 0.0 : 0.10;
+    float size = 1.55;
     vec3 p = u_flame.xyz
-        + u_right.xyz * (c.x * width + side)
-        + u_up.xyz * c.y * height;
+        + u_right.xyz * (c.x * width + side) * size
+        + u_up.xyz * c.y * height * size;
     gl_Position = u_view_proj * vec4(p, 1.0);
     gl_Position.z = (u_view_proj * vec4(p, 1.0)).z;
 }
@@ -72,7 +73,7 @@ void main() {
         * (1.0 - smoothstep(0.85, 1.0, abs(x)));
     vec3 colour = mix(u_ember.xyz, u_amber.xyz, smoothstep(0.10, 0.45, heat));
     colour = mix(colour, vec3(1.0, 0.84, 0.34), smoothstep(0.55, 0.95, heat));
-    vec3 flame = colour * mask * (0.50 + 1.15 * smoothstep(0.20, 0.90, heat));
+    vec3 flame = colour * mask * (0.65 + 1.35 * smoothstep(0.20, 0.90, heat));
     // The alpha channel records the flame's own light for the glow pass.
     o = vec4(flame, flame.r);
 }
