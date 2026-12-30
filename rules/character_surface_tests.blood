@@ -1,0 +1,44 @@
+// The body's frame gives the same coordinates for every seed, movement and turn.
+namespace rules.character_surface_tests
+
+priv fn moved(f: rules.character_surface.Frame, p: rules.shapes.Point) -> rules.shapes.Point {
+    rules.shapes.point(
+        f.root.x + p.x * f.facing_z + p.z * f.facing_x,
+        f.root.y + p.y,
+        f.root.z - p.x * f.facing_x + p.z * f.facing_z)
+}
+
+priv fn near(a: rules.shapes.Point, b: rules.shapes.Point) -> bool {
+    std.f32.abs(a.x - b.x) < 0.0001 && std.f32.abs(a.y - b.y) < 0.0001 && std.f32.abs(a.z - b.z) < 0.0001
+}
+
+test "the body frame measures right, up and forward" {
+    let f = rules.character_surface.frame(2.0, 0.5, 3.0, 0.0)
+    assert near(rules.character_surface.local(f, rules.shapes.point(2.2, 1.5, 3.3)), rules.shapes.point(0.2, 1.0, 0.3))
+    let turned = rules.character_surface.frame(2.0, 0.5, 3.0, std.f32.TAU / 4.0)
+    assert near(rules.character_surface.local(turned, rules.shapes.point(2.3, 1.5, 2.8)), rules.shapes.point(0.2, 1.0, 0.3))
+}
+
+test "body coordinates stay the same when a character moves and turns" {
+    for seed in [1u32, 2u32, 17u32, 31u32, 162u32] {
+        for i in 0u32..16u32 {
+            let x = rules.surface_noise.hash(i, 0, seed) * 20.0
+            let z = rules.surface_noise.hash(i, 1, seed) * 20.0
+            let yaw = (rules.surface_noise.hash(i, 2, seed) - 0.5) * std.f32.TAU * 2.0
+            let p = rules.shapes.point(
+                rules.surface_noise.hash(i, 3, seed) - 0.5,
+                rules.surface_noise.hash(i, 4, seed) * 1.8,
+                rules.surface_noise.hash(i, 5, seed) - 0.5)
+            let f = rules.character_surface.frame(x, 0.0, z, yaw)
+            let world = moved(f, p)
+            let a = rules.character_surface.local(f, world)
+            let b = rules.character_surface.local(rules.character_surface.frame(x, 0.0, z, yaw), world)
+            assert near(a, p)
+            assert a == b
+            let origin = rules.shapes.point(0.0, 0.0, 0.0)
+            let direction = moved(rules.character_surface.frame(0.0, 0.0, 0.0, yaw), p)
+            assert near(rules.character_surface.local_direction(f, direction), p)
+            assert near(rules.character_surface.local(f, f.root), origin)
+        }
+    }
+}

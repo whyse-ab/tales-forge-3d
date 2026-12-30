@@ -8,6 +8,11 @@ pub struct Character {
     pub head: inn.mesh.V3
     pub facing: inn.mesh.V3
     pub look: Look
+    pub body: rules.character_surface.Frame
+    pub seated: bool
+    // Swing of the right arm and of the left arm.
+    pub arm_right: f32
+    pub arm_left: f32
 }
 
 pub const SHADER: str = """
@@ -35,26 +40,32 @@ float oval(vec2 p, vec2 radius, float edge) {
     return cover((length(p / radius) - 1.0) * min(radius.x, radius.y), edge);
 }
 
+// Pinned-up hair is swept back from the forehead and gathered in a bun.
+bool pinned_hair(vec3 world, vec3 n) {
+    if (u_head_shape.z <= 0.5) return false;
+    vec3 forward = u_head_facing.xyz;
+    vec3 right = vec3(forward.z, 0.0, -forward.x);
+    vec3 rel = world - u_head.xyz;
+    float front = dot(n, forward);
+    float along = dot(rel, forward);
+    float across = abs(dot(rel, right)) / u_head_shape.x;
+    float hairline = 0.135 - 0.075 * across * across;
+    return n.y > 0.99
+        || (front > 0.99 && rel.y > hairline)
+        || (abs(dot(n, right)) > 0.99 && (rel.y > 0.035 || along < -0.075) && rel.y > -0.11)
+        || (front < -0.99 && rel.y > -0.11);
+}
+
 vec3 painted_face(vec3 world, vec3 n, float pixel) {
     vec3 c = u_skin.rgb;
     vec3 forward = u_head_facing.xyz;
     vec3 right = vec3(forward.z, 0.0, -forward.x);
     vec3 rel = world - u_head.xyz;
     float half_width = u_head_shape.x;
-    bool pinned_up = u_head_shape.z > 0.5;
     bool lined = u_head_shape.w > 0.5;
     bool small_eyes = u_eyes.x > 0.5;
     float front = dot(n, forward);
-    // Pinned-up hair is swept back from the forehead and gathered in a bun.
-    if (pinned_up) {
-        float along = dot(rel, forward);
-        float across = abs(dot(rel, right)) / half_width;
-        float hairline = 0.135 - 0.075 * across * across;
-        if (n.y > 0.99
-            || (front > 0.99 && rel.y > hairline)
-            || (abs(dot(n, right)) > 0.99 && (rel.y > 0.035 || along < -0.075) && rel.y > -0.11)
-            || (front < -0.99 && rel.y > -0.11)) return u_hair.rgb;
-    }
+    if (pinned_hair(world, n)) return u_hair.rgb;
     if (front < 0.99 || dot(rel, forward) < (u_head_shape.y - 0.001)) return c;
     // Horizontal units follow half the width of the head.
     vec2 p = vec2(dot(rel, right) / half_width, rel.y / 0.15);
@@ -111,6 +122,215 @@ vec3 surface_colour(vec3 colour, vec3 world, vec3 n, float pixel, int material) 
     if (material == 12) return u_apron.rgb;
     return colour;
 }
+
+#ifdef CHARACTER_DETAIL
+// xyz: root of the body. w: width of the body.
+uniform vec4 u_body;
+// xz: forward direction of the body. y: 1 for a seated character. w: 1 while drawing a character.
+uniform vec4 u_body_pose;
+// x: swing of the right arm. y: swing of the left arm. z: 1 for an apron.
+uniform vec4 u_body_arms;
+// Direction from the space to the orthographic camera.
+uniform vec4 u_view;
+
+vec3 body_direction(vec3 d) {
+    return vec3(d.x * u_body_pose.z - d.z * u_body_pose.x, d.y,
+        d.x * u_body_pose.x + d.z * u_body_pose.z);
+}
+
+vec3 head_direction(vec3 d) {
+    return vec3(d.x * u_head_facing.z - d.z * u_head_facing.x, d.y,
+        d.x * u_head_facing.x + d.z * u_head_facing.z);
+}
+
+float thread_visibility(float frequency, float pixel) {
+    return 1.0 - smoothstep(0.20, 0.50, frequency * pixel);
+}
+
+// Strands run from the crown towards the ends. Both sides of the head have the same strands.
+float hair_detail(vec3 h, vec3 n, float pixel) {
+    vec2 radial = vec2(abs(h.x) / u_head_shape.x, h.z / u_head_shape.y);
+    float around = dot(radial, radial) > 0.000001 ? atan(radial.x, radial.y) : 0.0;
+    if (u_head_shape.z > 0.5) {
+        // Pinned-up hair sweeps gently towards the bun.
+        around += 0.08 * sin(around * 2.0) * smoothstep(-0.11, 0.20, h.y);
+    }
+    float frequency = 84.0 / (6.2831853 * max(length(h.xz), 0.025));
+    float phase = around * 84.0;
+    float lock = sin(phase * 0.5);
+    float locks = lock * thread_visibility(frequency * 0.5, pixel);
+    float strands = sin(phase + 0.35 * lock) * thread_visibility(frequency * 1.2, pixel);
+
+    vec3 hn = head_direction(n);
+    float len = length(h.xz);
+    vec3 outward = len > 0.00001 ? vec3(h.x / len, 0.0, h.z / len) : vec3(0.0, 0.0, 1.0);
+    float top = max(hn.y, 0.0);
+    vec3 flow = outward * (0.35 + 0.65 * top) - vec3(0.0, 1.0 - 0.85 * top, 0.0);
+    flow -= hn * dot(flow, hn);
+    flow /= max(length(flow), 0.00001);
+
+    vec3 l;
+    if (u_neutral.x > 0.5) {
+        l = vec3(0.0, 0.75, 0.50);
+    } else {
+        l = head_direction(u_hearth.xyz - u_head.xyz);
+    }
+    l = normalize(l);
+    vec3 half_vector = normalize(l + head_direction(u_view.xyz));
+    vec3 ml = vec3(-l.x, l.y, l.z);
+    vec3 mh = vec3(-half_vector.x, half_vector.y, half_vector.z);
+    vec2 along = vec2(dot(flow, half_vector), dot(flow, mh));
+    vec2 across = max(vec2(0.0), vec2(1.0) - along * along);
+    vec2 shine = pow(across, vec2(12.0)) * (0.35 + 0.65 * max(vec2(dot(hn, l), dot(hn, ml)), vec2(0.0)));
+    float sheen = 0.5 * (shine.x + shine.y);
+    return 1.0 + 0.08 * locks + 0.09 * strands + 0.16 * sheen * (0.80 + 0.20 * locks);
+}
+
+// Turns a swinging arm back to the rest pose around its shoulder.
+vec3 unswing(vec3 d, vec2 cs) {
+    return vec3(d.x, d.y * cs.x + d.z * cs.y, -d.y * cs.y + d.z * cs.x);
+}
+
+float cloth_detail(vec3 p, vec3 n, float pixel, int material, float width) {
+    vec3 ln = body_direction(n);
+    bool seated = u_body_pose.y > 0.5;
+    if (material == 9 && !seated) {
+        float side = p.x >= 0.0 ? 1.0 : -1.0;
+        float swing = side > 0.0 ? u_body_arms.x : u_body_arms.y;
+        vec2 cs = vec2(cos(swing), sin(swing));
+        vec3 shoulder = vec3(${rules.character_surface.SHOULDER_X} * width * side, ${rules.character_surface.SHOULDER_Y}, 0.0);
+        p = shoulder + unswing(p - shoulder, cs);
+        ln = unswing(ln, cs);
+    }
+
+    bool linen = material == 12 || material == 9;
+    float frequency = linen ? 180.0 : 140.0;
+    float visible = thread_visibility(frequency * 1.5, pixel);
+    float weave = 0.0;
+    if (visible > 0.0) {
+        vec3 an = abs(ln);
+        // Far surfaces fade the weave, and each visible surface uses its main cloth direction.
+        vec2 uv;
+        if (an.y >= an.x && an.y >= an.z) uv = p.xz;
+        else if (an.x >= an.z) uv = p.zy;
+        else uv = p.xy;
+        vec2 t = uv * frequency * 6.2831853;
+        vec2 st = sin(t);
+        vec2 ct = cos(t);
+        weave = (0.35 * st.x + 0.35 * st.y + 0.30 * ct.x * ct.y) * visible;
+    }
+
+    float phase;
+    float strength;
+    if (material == 9) {
+        if (seated) phase = p.y * 30.0 + abs(p.x) * 14.0;
+        else phase = (p.z / width) * 25.0 + (abs(p.x) - ${rules.character_surface.SHOULDER_X} * width) * 17.0;
+        strength = 0.10;
+    } else {
+        float around = dot(p.xz, p.xz) > 0.000001 ? atan(p.x, p.z) : 0.0;
+        phase = around * 9.0 + 0.45 * sin(around * 3.0);
+        if (material == 12) strength = 0.09;
+        else if (material == 10) strength = 0.12;
+        else strength = mix(0.15, 0.08, smoothstep(0.65, 0.90, p.y));
+    }
+    float fold = sin(phase) * thread_visibility(5.0, pixel);
+    return 1.0 + strength * fold + (linen ? 0.085 : 0.07) * weave;
+}
+
+float joint_shade(float distance, float spread) {
+    return 1.0 - smoothstep(0.0, spread, abs(distance));
+}
+
+// Soft shade where the arms, head, belt and apron meet the body.
+float character_crease(vec3 p, vec3 h, int material, float width) {
+    float chin = h.y + 0.16;
+    if (material == 7 || material == 11) return 0.30 * joint_shade(chin, 0.045);
+    // The band around the bun sits above the body.
+    if (chin > 0.06) return 0.0;
+
+    bool seated = u_body_pose.y > 0.5;
+    vec2 head_area = abs(h.xz) / u_head_shape.xy;
+    float under_head = 1.0 - smoothstep(1.0, 1.30, max(head_area.x, head_area.y));
+    float neck = 0.30 * under_head * joint_shade(chin, 0.075);
+
+    float arm = 0.0;
+    if (material >= 8 && material <= 10) {
+        float beside = joint_shade(abs(p.x) - ${rules.character_surface.TORSO_HALF} * width, 0.075);
+        float height = seated ? joint_shade(p.y - 0.80, 0.15)
+            : smoothstep(0.66, 0.76, p.y) * (1.0 - smoothstep(1.27, 1.32, p.y));
+        arm = 0.30 * beside * height;
+    }
+
+    float belt = 0.0;
+    if (material != 9 && material != 6) {
+        float belt_y = seated ? ${rules.character_surface.SEATED_BELT_Y} : ${rules.character_surface.BELT_Y};
+        belt = 0.32 * joint_shade(p.y - belt_y, 0.12);
+    }
+
+    float apron = 0.0;
+    if (u_body_arms.z > 0.5 && (material == 8 || material == 12) && p.z > 0.10 * width) {
+        float half_apron = p.y < 0.84 ? 0.20 * width : 0.18;
+        float length_apron = smoothstep(0.36, 0.40, p.y) * (1.0 - smoothstep(1.19, 1.23, p.y));
+        apron = 0.22 * joint_shade(abs(p.x) - half_apron, 0.035) * length_apron;
+    }
+    return max(max(neck, arm), max(belt, apron));
+}
+
+float rim_amount(vec3 n, vec3 outward, vec3 view) {
+    vec3 rounded = normalize(n * 0.65 + outward * 0.85);
+    float grazing = 1.0 - clamp(dot(rounded, view), 0.0, 1.0);
+    return smoothstep(0.32, 0.88, grazing);
+}
+
+vec3 shade_character(vec3 base, vec3 light, vec3 world, vec3 n, float pixel) {
+    int material = v_material;
+    vec3 p = body_direction(world - u_body.xyz);
+    vec3 h = head_direction(world - u_head.xyz);
+    float width = max(u_body.w, 0.1);
+    bool head = material == 7 || material == 11;
+    bool painted = material == 11 && pinned_hair(world, n);
+
+    float detail = 1.0;
+    if (material == 7 || painted) detail = hair_detail(h, n, pixel);
+    else if (material == 8 || material == 9 || material == 10 || material == 12)
+        detail = cloth_detail(p, n, pixel, material, width);
+    float open = 1.0 - character_crease(p, h, material, width);
+
+    float rim;
+    if (head) {
+        vec3 hn = head_direction(n);
+        vec3 hv = head_direction(u_view.xyz);
+        vec3 mhv = vec3(-hv.x, hv.y, hv.z);
+        vec3 q = vec3(h.x / u_head_shape.x, h.y / 0.16, h.z / u_head_shape.y);
+        vec3 outward = vec3(q.x, q.y * 0.65, q.z * 0.45);
+        outward /= max(1.0, length(outward));
+        rim = 0.5 * (rim_amount(hn, outward, hv) + rim_amount(hn, outward, mhv));
+        if (material == 11 && !painted) {
+            // Keep the middle of the face and its lines clear.
+            rim *= 0.65 * smoothstep(0.78, 1.0, max(abs(q.x), abs(q.y)));
+        }
+    } else {
+        vec3 ln = body_direction(n);
+        vec3 lv = body_direction(u_view.xyz);
+        vec3 outward = vec3(p.x / (0.38 * width), 0.0, p.z / (0.32 * width));
+        outward /= max(1.0, length(outward));
+        rim = rim_amount(ln, outward, lv);
+    }
+    rim *= (1.0 - 0.65 * max(-n.y, 0.0)) * open;
+
+    vec3 tint;
+    if (u_neutral.x > 0.5) {
+        tint = vec3(0.13);
+    } else {
+        const vec3 HEARTH = vec3(0.949, 0.647, 0.255);
+        const vec3 EMBER = vec3(0.769, 0.384, 0.165);
+        vec3 to_h = u_hearth.xyz - world;
+        float warmth = 1.0 / (1.0 + 0.06 * dot(to_h, to_h));
+        tint = mix(EMBER, HEARTH, smoothstep(0.15, 0.80, warmth)) * 0.30;
+    }
+    return base * (detail * open) * light + tint * rim;
+}
+#endif
 """
 
 @derive(Copy, Eq)
@@ -224,6 +444,10 @@ fn head(mut out: Vec<f32>, mut characters: Vec<Character>, begin: u64, root: inn
         head: h,
         facing: inn.mesh.v3(std.f32.sin(face), 0.0, std.f32.cos(face)),
         look: look,
+        body: rules.character_surface.frame(root.x, root.y, root.z, yaw),
+        seated: false,
+        arm_right: 0.0,
+        arm_left: 0.0,
     })
 }
 
@@ -281,6 +505,9 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
         part(mut out, root, yaw, hand, inn.mesh.v3(0.11 * limb, 0.1 * limb, 0.11 * limb), swing, look.skin, inn.mesh.SKIN)
     }
     head(mut out, mut characters, begin, root, yaw, 1.28, turn, look)
+    let last = characters.len() - 1
+    characters[last].arm_right = -stride - arm_r
+    characters[last].arm_left = stride
 }
 
 // A seated character on a bench, facing yaw. sway moves the shoulders a little.
@@ -300,6 +527,9 @@ pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look
         part(mut out, root, yaw, inn.mesh.v3(0.28 * side, 0.8 + sway, 0.12), inn.mesh.v3(0.13, 0.14, 0.42), 0.0, look.sleeves, inn.mesh.SLEEVES)
     }
     head(mut out, mut characters, begin, root, yaw, 1.06 + sway, 0.0, look)
+    let last = characters.len() - 1
+    characters[last].seated = true
+    characters[last].body.root.y = sway
 }
 
 priv fn flag(on: bool) -> f32 {
@@ -327,5 +557,10 @@ pub fn draw(p: u32, character: Character, opened: f32) needs { inn.host.Gl } {
     inn.host.Gl.set(p, std.bytes.of_str("u_head_shape"), look.head_width / 2.0, look.head_depth / 2.0,
         flag(look.hair_style == .PinnedUp), flag(look.face == .Lined))
     inn.host.Gl.set(p, std.bytes.of_str("u_eyes"), flag(look.eyes == .Small), 0.0, 0.0, 0.0)
+    let body = character.body
+    let seated = if character.seated { 1.0 } else { 0.0 }
+    inn.host.Gl.set(p, std.bytes.of_str("u_body"), body.root.x, body.root.y, body.root.z, look.build_width)
+    inn.host.Gl.set(p, std.bytes.of_str("u_body_pose"), body.facing_x, seated, body.facing_z, 1.0)
+    inn.host.Gl.set(p, std.bytes.of_str("u_body_arms"), character.arm_right, character.arm_left, flag(look.apron), 0.0)
     inn.host.Gl.draw_range(character.start, character.end - character.start)
 }

@@ -143,28 +143,60 @@ function createMultisample(w, h) {
   return false;
 }
 
+const characterPrograms = new WeakMap();
+let currentProgram = null;
+
+// Both solid programs receive the same uniform values.
+function setUniform(p, name, write) {
+  const location = gl.getUniformLocation(p, name);
+  if (location !== null) write(location);
+  const character = characterPrograms.get(p);
+  if (character) {
+    const other = gl.getUniformLocation(character, name);
+    if (other !== null) {
+      gl.useProgram(character);
+      write(other);
+      gl.useProgram(p);
+    }
+  }
+}
+
 const env = {
   gl_program(vp, vn, fp, fn) {
-    const p = gl.createProgram();
-    gl.attachShader(p, shader(gl.VERTEX_SHADER, text(vp, vn)));
-    gl.attachShader(p, shader(gl.FRAGMENT_SHADER, text(fp, fn)));
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail(gl.getProgramInfoLog(p));
+    const vertex = text(vp, vn);
+    const fragment = text(fp, fn);
+    const link = (source) => {
+      const p = gl.createProgram();
+      gl.attachShader(p, shader(gl.VERTEX_SHADER, vertex));
+      gl.attachShader(p, shader(gl.FRAGMENT_SHADER, source));
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail(gl.getProgramInfoLog(p));
+      return p;
+    };
+    const p = link(fragment);
+    // The space keeps a short shader. Characters use the same lighting with surface detail.
+    if (fragment.includes("#ifdef CHARACTER_DETAIL")) {
+      characterPrograms.set(p, link(fragment.replace("#version 300 es", "#version 300 es\n#define CHARACTER_DETAIL")));
+    }
     programs.push(p);
     return programs.length;
   },
-  gl_use: (p) => gl.useProgram(programs[p - 1]),
+  gl_use: (p) => {
+    currentProgram = programs[p - 1];
+    gl.useProgram(currentProgram);
+  },
   gl_set(p, np, nn, x, y, z, w) {
-    gl.uniform4f(gl.getUniformLocation(programs[p - 1], text(np, nn)), x, y, z, w);
+    const name = text(np, nn);
+    setUniform(programs[p - 1], name, (loc) => gl.uniform4f(loc, x, y, z, w));
   },
   gl_set_vec4s(p, np, nn, dp, dn) {
     if (dn === 0) return;
     const d = new Float32Array(e.memory.buffer, dp, dn).slice();
-    gl.uniform4fv(gl.getUniformLocation(programs[p - 1], text(np, nn)), d);
+    setUniform(programs[p - 1], text(np, nn), (loc) => gl.uniform4fv(loc, d));
   },
   gl_set_mat(p, np, nn, mp, mn) {
     const m = new Float32Array(e.memory.buffer, mp, mn).slice();
-    gl.uniformMatrix4fv(gl.getUniformLocation(programs[p - 1], text(np, nn)), false, m);
+    setUniform(programs[p - 1], text(np, nn), (loc) => gl.uniformMatrix4fv(loc, false, m));
   },
   gl_buffer() { buffers.push(gl.createBuffer()); return buffers.length; },
   gl_upload(b, p, n) {
@@ -186,7 +218,12 @@ const env = {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   },
   gl_draw: (count) => gl.drawArrays(gl.TRIANGLES, 0, count),
-  gl_draw_range: (first, count) => gl.drawArrays(gl.TRIANGLES, first, count),
+  gl_draw_range(first, count) {
+    const character = currentProgram && characterPrograms.get(currentProgram);
+    if (character) gl.useProgram(character);
+    gl.drawArrays(gl.TRIANGLES, first, count);
+    if (character) gl.useProgram(currentProgram);
+  },
   gl_begin(w, h) {
     unbindTextures();
     w = Math.max(1, w);
@@ -254,6 +291,12 @@ const env = {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.uniform1i(gl.getUniformLocation(programs[p - 1], text(np, nn)), 2);
+    const character = characterPrograms.get(programs[p - 1]);
+    if (character) {
+      gl.useProgram(character);
+      gl.uniform1i(gl.getUniformLocation(character, text(np, nn)), 2);
+      gl.useProgram(programs[p - 1]);
+    }
     gl.activeTexture(gl.TEXTURE0);
   },
   gl_set_texture(p, np, nn, unit, source) {
