@@ -22,6 +22,9 @@ pub struct Piece {
 // The top of the hearth's firebox. The chimney breast starts just above it.
 pub const HEARTH_TOP: f32 = 2.02
 
+// The cross beams and rafters stop this part of the span in from each wall.
+pub const FRAME_INSET: f32 = 0.16
+
 // The chimney sizes in the local frame of its hearth.
 @derive(Copy, Eq)
 pub struct Chimney {
@@ -192,7 +195,7 @@ pub fn layout(place: rules.place_gen.GeneratedPlace) -> Vec<Piece> {
     let rafter_h: f32 = 0.16
     // The wall plates stand above the full walls and keep the rafter feet away from the floor.
     let plate = base + 0.30
-    let edge = span * 0.16
+    let edge = span * FRAME_INSET
     let r0 = s0 + edge
     let r1 = s1 - edge
     let eave = plate + cross_h

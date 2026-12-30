@@ -91,7 +91,7 @@ test "roof beams span the common space inside its walls" {
             let lo0 = if line.along_x { x0 } else { z0 }
             let hi0 = if line.along_x { x1 } else { z1 }
             let frame = line.part == .CrossBeam || line.part == .Rafter
-            let edge = if frame { (hi0 - lo0) * 0.16 } else { 0.0 }
+            let edge = if frame { (hi0 - lo0) * rules.roof_beams.FRAME_INSET } else { 0.0 }
             let start = lo0 + edge
             let end = hi0 - edge
             for i in 0..101 {
