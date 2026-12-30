@@ -222,8 +222,9 @@ priv fn build_bar(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     // Mugs and candles on the bar.
     inn.props.mug(mut out, x0 + 0.9, f.height, f.cz)
     inn.props.mug(mut out, x1 - 1.1, f.height, f.cz - 0.05)
-    inn.props.candle(mut out, x0 + 0.35, f.height, f.cz)
-    inn.props.candle(mut out, x1 - 0.35, f.height, f.cz)
+    for c in rules.candle_lights.of_fixture(f) {
+        inn.props.candle(mut out, c.x, c.y, c.z)
+    }
     inn.props.mug(mut out, f.cx - 0.25, f.height, f.cz + 0.05)
     inn.props.mug(mut out, f.cx + 0.25, f.height, f.cz - 0.05)
 }
@@ -247,7 +248,9 @@ priv fn build_table(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     }
     let stretcher = inn.mesh.place(inn.mesh.v3(0.0, 0.22, 0.0), inn.mesh.v3(f.cx, 0.0, f.cz), f.yaw, 0.0)
     inn.mesh.wood_cube(mut out, stretcher, inn.mesh.v3(f.half_x * 1.3, 0.10, 0.10), f.yaw, 0.0, inn.mesh.rgb(inn.mesh.TIMBER))
-    inn.props.candle(mut out, f.cx, f.height, f.cz)
+    for c in rules.candle_lights.of_fixture(f) {
+        inn.props.candle(mut out, c.x, c.y, c.z)
+    }
     let mp = inn.mesh.place(inn.mesh.v3(0.32, f.height, 0.12), inn.mesh.v3(f.cx, 0.0, f.cz), f.yaw, 0.0)
     inn.props.mug(mut out, mp.x, mp.y, mp.z)
     let second = inn.mesh.place(inn.mesh.v3(-0.35, f.height, -0.12), inn.mesh.v3(f.cx, 0.0, f.cz), f.yaw, 0.0)

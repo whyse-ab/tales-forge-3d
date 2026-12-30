@@ -157,6 +157,11 @@ const env = {
   gl_set(p, np, nn, x, y, z, w) {
     gl.uniform4f(gl.getUniformLocation(programs[p - 1], text(np, nn)), x, y, z, w);
   },
+  gl_set_vec4s(p, np, nn, dp, dn) {
+    if (dn === 0) return;
+    const d = new Float32Array(e.memory.buffer, dp, dn).slice();
+    gl.uniform4fv(gl.getUniformLocation(programs[p - 1], text(np, nn)), d);
+  },
   gl_set_mat(p, np, nn, mp, mn) {
     const m = new Float32Array(e.memory.buffer, mp, mn).slice();
     gl.uniformMatrix4fv(gl.getUniformLocation(programs[p - 1], text(np, nn)), false, m);

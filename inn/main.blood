@@ -71,6 +71,11 @@ uniform vec4 u_flicker;
 uniform vec4 u_neutral;
 uniform vec4 u_character;
 uniform vec4 u_camera;
+// xy: width and depth of the place. z: candle count. w: 1 for exterior dusk light.
+uniform vec4 u_space;
+uniform vec4 u_candles[${rules.candle_lights.LIMIT}];
+uniform vec4 u_outer_doors[4];
+uniform vec4 u_player;
 uniform sampler2D u_surface;
 flat in int v_material;
 flat in int v_floor;
@@ -150,10 +155,8 @@ void main() {
         float wrapped = 0.5 + 0.5 * max(dot(n, centre_direction), dot(mirrored, centre_direction));
         diffuse = max(diffuse, wrapped * wrapped);
     }
-    float warm = diffuse * u_hearth.w * u_flicker.x / (1.0 + 0.045 * d * d);
     float sky = 0.5 + 0.5 * n.y;
-    vec3 light = vec3(0.20, 0.19, 0.22) + vec3(0.10, 0.13, 0.20) * sky
-        + vec3(0.949, 0.647, 0.255) * warm;
+    vec3 light;
     if (u_neutral.x > 0.5) {
         // White light with soft directional shading shows each surface in its own colour.
         float key = max(dot(n, normalize(vec3(-0.45, 0.75, 0.50))), 0.0);
@@ -161,6 +164,52 @@ void main() {
             key = 0.5 * (key + max(dot(mirrored, normalize(vec3(-0.45, 0.75, 0.50))), 0.0));
         }
         light = vec3(0.62 + 0.18 * sky + 0.20 * key);
+    } else {
+        const vec3 HEARTH = vec3(0.949, 0.647, 0.255);
+        const vec3 NIGHT_BLUE = vec3(0.106, 0.125, 0.188);
+        const vec3 DUSK_BLUE = vec3(0.302, 0.404, 0.549);
+        float spread = 1.0 + 0.06 * d * d;
+        float warm = diffuse * u_hearth.w * u_flicker.x / (spread * spread);
+
+        float candle_light = 0.0;
+        float cover = 0.0;
+        int count = int(u_space.z + 0.5);
+        for (int i = 0; i < ${rules.candle_lights.LIMIT}; i++) {
+            if (i >= count) break;
+            vec3 candle = u_candles[i].xyz;
+            vec2 delta = v_w.xz - candle.xz;
+            if (dot(delta, delta) >= 1.44) continue;
+            vec3 to_c = vec3(-delta.x, candle.y + 0.40 - v_w.y, -delta.y);
+            float pool = max(1.0 - dot(to_c, to_c) * 0.6944, 0.0);
+            float facing = clamp(0.40 + 0.60 * dot(n, to_c), 0.35, 1.0);
+            candle_light += 2.2 * pool * facing;
+            vec2 edge = delta * vec2(1.25, 1.8182);
+            float below = clamp((candle.y - 0.05 - v_w.y) * 6.6667, 0.0, 1.0);
+            cover = max(cover, below * clamp((1.20 - dot(edge, edge)) * 1.10, 0.0, 1.0));
+        }
+
+        float dx = min(v_w.x, u_space.x - v_w.x);
+        float dz = min(v_w.z, u_space.y - v_w.z);
+        float corner = (1.0 - smoothstep(0.36, 2.2, dx)) * (1.0 - smoothstep(0.36, 2.2, dz));
+        float outer = 1.0 - smoothstep(0.36, 1.9, min(dx, dz));
+        float doorway = 0.0;
+        for (int i = 0; i < 4; i++) {
+            vec4 door = u_outer_doors[i];
+            if (door.w < 0.5) break;
+            vec2 delta = v_w.xz - door.xy;
+            doorway = max(doorway, 1.0 - smoothstep(0.09, 6.76, dot(delta, delta)));
+        }
+        float dusk = max(outer * 0.42, doorway * 0.65) * (1.0 - 0.55 * corner) * u_space.w;
+
+        vec3 ambient = NIGHT_BLUE * (0.65 + 0.35 * sky) * (1.0 - 0.30 * corner);
+        light = ambient + HEARTH * warm + DUSK_BLUE * dusk;
+        light *= 1.0 - 0.65 * cover;
+        light += HEARTH * (candle_light * (1.0 - cover));
+        light = max(light, NIGHT_BLUE * 0.35);
+        // The player stays readable in the darkest corner.
+        if (u_player.x > 0.5) {
+            light = max(light, vec3(0.48, 0.50, 0.58) * (0.85 + 0.15 * sky));
+        }
     }
     vec3 base = surface_colour(v_c, v_w, n, pixel, v_material);
     vec3 c = base * surface_detail(v_w, n) * light;
@@ -176,6 +225,36 @@ fn setup_layout(buf: u32) -> u32 needs { inn.host.Gl } {
     inn.host.Gl.attr(2, 3, buf, 40, 24)
     inn.host.Gl.attr(3, 1, buf, 40, 36)
     vao
+}
+
+// Sends the fixed candle and doorway spots of a place to the shader.
+fn set_place_lights(g: Game) needs { inn.host.Gl } {
+    let p = g.program
+    let candles: Vec<f32> = []
+    let doors: Vec<f32> = [0.0f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    if g.view != 3 {
+        for c in rules.candle_lights.collect(g.place) {
+            candles.push(c.x)
+            candles.push(c.y)
+            candles.push(c.z)
+            candles.push(1.0)
+        }
+        let door: u64 = 0
+        for op in g.place.openings {
+            if op.kind is .MainDoor | .BackDoor {
+                if door < 4 {
+                    doors[door * 4] = op.x
+                    doors[door * 4 + 1] = op.z
+                    doors[door * 4 + 3] = 1.0
+                    door += 1
+                }
+            }
+        }
+    }
+    inn.host.Gl.set_vec4s(p, std.bytes.of_str("u_candles[0]"), candles)
+    inn.host.Gl.set_vec4s(p, std.bytes.of_str("u_outer_doors[0]"), doors)
+    let exterior = if g.view != 3 { 1.0f32 } else { 0.0f32 }
+    inn.host.Gl.set(p, std.bytes.of_str("u_space"), g.place.width, g.place.depth, (candles.len() / 4).to_f32(), exterior)
 }
 
 fn prepare(mut g: Game) needs { inn.host.Gl } {
@@ -199,6 +278,7 @@ fn prepare(mut g: Game) needs { inn.host.Gl } {
     inn.host.Gl.surface_texture(g.program, std.bytes.of_str("u_surface"), noise)
     g.fire = inn.fire.create()
     g.glow = inn.glow.create()
+    set_place_lights(g)
     g.ready = true
 }
 
@@ -336,7 +416,13 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
             let opened = if g.talk.keep_moving { rules.blink.openness(g.time, g.seed, id) } else { 1.0 }
             // The player and Brenna are never cut. The guest can stand between the player and the camera.
             set_cut(p, g, cam, cut && id == 2)
+            if id == 0 {
+                inn.host.Gl.set(p, std.bytes.of_str("u_player"), 1.0, 0.0, 0.0, 0.0)
+            }
             inn.characters.draw(p, character, opened)
+            if id == 0 {
+                inn.host.Gl.set(p, std.bytes.of_str("u_player"), 0.0, 0.0, 0.0, 0.0)
+            }
         }
         inn.fire.draw(g.fire, cam, vp, fire_time, g.seed, h)
     }
@@ -387,11 +473,13 @@ pub fn inn_new(keep_moving: u32) -> u64 {
 @export("inn_review")
 pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
     let g = std.hot.box_take<Game>(h)
+    let previous_view = g.view
     g.view = view
     g.review = true
     if g.seed != seed {
         g.place = rules.place.create(seed)
     }
+    let changed = g.seed != seed || previous_view != view
     g.seed = seed
     g.neutral = neutral != 0
     g.time = 1.0
@@ -415,7 +503,13 @@ pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
         g.player.yaw = 3.1416
         centre_camera(mut g)
     }
-    provide { inn.host.Gl } { draw(mut g) }
+    provide { inn.host.Gl } {
+        if changed && g.ready {
+            inn.host.Gl.use_program(g.program)
+            set_place_lights(g)
+        }
+        draw(mut g)
+    }
     std.hot.box_put<Game>(h, move g)
 }
 

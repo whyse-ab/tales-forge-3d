@@ -5,6 +5,7 @@ pub extern service Gl {
     fn program(vs: [u8], fs: [u8]) -> u32 = "gl_program"
     fn use_program(p: u32) = "gl_use"
     fn set(p: u32, name: [u8], x: f32, y: f32, z: f32, w: f32) = "gl_set"
+    fn set_vec4s(p: u32, name: [u8], d: [f32]) = "gl_set_vec4s"
     fn set_mat(p: u32, name: [u8], m: [f32]) = "gl_set_mat"
     fn buffer() -> u32 = "gl_buffer"
     fn upload(b: u32, d: [f32]) = "gl_upload"

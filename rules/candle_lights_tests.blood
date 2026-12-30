@@ -1,0 +1,92 @@
+// Candle lights follow the generated tables and bars.
+namespace rules.candle_lights_tests
+
+// The foot of each drawn candle: the middle of a table, or both ends of a bar.
+fn expected(place: rules.place_gen.GeneratedPlace) -> Vec<rules.candle_lights.Candle> {
+    let out: Vec<rules.candle_lights.Candle> = []
+    for f in place.fixtures {
+        if f.kind == .Table {
+            out.push(rules.candle_lights.Candle { x: f.cx, y: f.height, z: f.cz })
+        }
+        if f.kind == .Bar {
+            out.push(rules.candle_lights.Candle { x: f.cx - f.half_x + 0.35, y: f.height, z: f.cz })
+            out.push(rules.candle_lights.Candle { x: f.cx + f.half_x - 0.35, y: f.height, z: f.cz })
+        }
+    }
+    move out
+}
+
+test "candle lights match the tables and both ends of the bar" {
+    for seed in [1u32, 2u32, 162u32] {
+        let place = rules.place.create(seed)
+        let candles = rules.candle_lights.collect(place)
+        let want = expected(place)
+        // Five tables and one bar with two candles.
+        assert candles.len() == 7
+        assert want.len() == candles.len()
+        for i in 0..candles.len() {
+            assert candles[i] == want[i]
+        }
+    }
+}
+
+test "candle lights follow a moved table and a moved bar" {
+    let place = rules.place.default_inn()
+    let before = rules.candle_lights.collect(place)
+    for i in 0..place.fixtures.len() {
+        if place.fixtures[i].kind == .Table || place.fixtures[i].kind == .Bar {
+            place.fixtures[i].cx += 0.5
+            place.fixtures[i].cz -= 0.25
+        }
+    }
+    let after = rules.candle_lights.collect(place)
+    assert after.len() == before.len()
+    for i in 0..after.len() {
+        assert std.f32.abs(after[i].x - before[i].x - 0.5) < 0.0001
+        assert std.f32.abs(after[i].z - before[i].z + 0.25) < 0.0001
+        assert after[i].y == before[i].y
+    }
+}
+
+test "candle lights stop at the shader limit and keep the first candles" {
+    let place = rules.place.default_inn()
+    let before = rules.candle_lights.collect(place)
+    let fixtures = place.fixtures.len()
+    for i in 0..fixtures {
+        let f = place.fixtures[i]
+        place.fixtures.push(f)
+    }
+    let candles = rules.candle_lights.collect(place)
+    assert candles.len() == rules.candle_lights.LIMIT
+    for i in 0..before.len() {
+        assert candles[i] == before[i]
+    }
+
+    // The eighth candle is the first candle of the next bar.
+    assert candles[7].y == before[0].y
+    assert candles[7] == before[0]
+}
+
+test "candle lights are the same for the same generated place" {
+    let a = rules.candle_lights.collect(rules.place.create(162))
+    let place = rules.place.create(162)
+    let b = rules.candle_lights.collect(place)
+    let c = rules.candle_lights.collect(place)
+    assert a.len() == b.len()
+    assert a.len() == c.len()
+    for i in 0..a.len() {
+        assert a[i] == b[i]
+        assert a[i] == c[i]
+    }
+}
+
+test "other fixtures give no candle lights" {
+    let empty = rules.place_gen.generate(rules.valley_inn_data.description(), 1, false)
+    assert rules.candle_lights.collect(empty).is_empty()
+
+    let place = rules.place.default_inn()
+    for i in 0..place.fixtures.len() {
+        place.fixtures[i].kind = .Barrel
+    }
+    assert rules.candle_lights.collect(place).is_empty()
+}
