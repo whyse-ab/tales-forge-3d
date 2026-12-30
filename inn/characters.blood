@@ -116,19 +116,23 @@ float thread_visibility(float frequency, float pixel) {
     return 1.0 - smoothstep(0.20, 0.50, frequency * pixel);
 }
 
-// Strands run from the crown towards the ends. Both sides of the head have the same strands.
+// A few broad locks sweep from the hairline towards the crown or the bun.
 float hair_detail(vec3 h, vec3 n, float pixel) {
-    vec2 radial = vec2(abs(h.x) / u_head_shape.x, h.z / u_head_shape.y);
-    float around = dot(radial, radial) > 0.000001 ? atan(radial.x, radial.y) : 0.0;
+    vec2 radial = vec2(h.x / u_head_shape.x, h.z / u_head_shape.y);
+    float rise = smoothstep(-0.10, 0.18, h.y);
     if (u_head_shape.z > 0.5) {
-        // Pinned-up hair sweeps gently towards the bun.
-        around += 0.08 * sin(around * 2.0) * smoothstep(-0.11, 0.20, h.y);
+        // Pinned-up locks gather towards the bun at the back of the head.
+        radial.y += 0.65 * smoothstep(0.02, 0.17, h.y);
     }
-    float frequency = 84.0 / (6.2831853 * max(length(h.xz), 0.025));
-    float phase = around * 84.0;
-    float lock = sin(phase * 0.5);
-    float locks = lock * thread_visibility(frequency * 0.5, pixel);
-    float strands = sin(phase + 0.35 * lock) * thread_visibility(frequency * 1.2, pixel);
+    float distance_from_centre = length(radial);
+    float around = distance_from_centre > 0.000001 ? atan(radial.x, radial.y) : 0.0;
+    float locks_count = 9.0;
+    float phase = around * locks_count + 2.4 * rise + 0.45 * sin(around);
+    float frequency = locks_count / (6.2831853 * max(length(h.xz), 0.025));
+    float visible = thread_visibility(frequency, pixel) * smoothstep(0.05, 0.40, distance_from_centre);
+    // Broad soft locks with narrow shaded parts between them.
+    float lock = 0.5 + 0.5 * cos(phase);
+    float locks = (0.45 - pow(1.0 - lock, 3.0)) * visible;
 
     vec3 hn = head_direction(n);
     float len = length(h.xz);
@@ -154,7 +158,7 @@ float hair_detail(vec3 h, vec3 n, float pixel) {
     vec2 across = max(vec2(0.0), vec2(1.0) - along * along);
     vec2 shine = pow(across, vec2(12.0)) * (0.35 + 0.65 * max(vec2(dot(hn, l), dot(hn, ml)), vec2(0.0)));
     float sheen = 0.5 * (shine.x + shine.y);
-    return 1.0 + 0.08 * locks + 0.09 * strands + 0.16 * sheen * (0.80 + 0.20 * locks);
+    return 1.0 + 0.34 * locks + 0.10 * sheen * (0.80 + 0.20 * locks);
 }
 
 // Turns a swinging arm back to the rest pose around its shoulder.
@@ -298,7 +302,23 @@ vec3 shade_character(vec3 base, vec3 light, vec3 world, vec3 n, float pixel) {
         float warmth = 1.0 / (1.0 + 0.06 * dot(to_h, to_h));
         tint = mix(EMBER, HEARTH, smoothstep(0.15, 0.80, warmth)) * 0.30;
     }
-    return base * (detail * open) * light + tint * rim;
+    // Hair and linen keep their own tones where the rim light reaches them.
+    vec3 edge_light = tint * rim;
+    if (material == 7) {
+        edge_light *= base * 1.4;
+    } else if (material == 12) {
+        edge_light *= base * 0.30;
+    } else if (material == 10) {
+        edge_light *= base * 1.6;
+    }
+    vec3 lit = base * (detail * open) * light;
+    if (material == 12) {
+        // Linen stays warm parchment in both bright firelight and cool dusk light.
+        float peak = max(lit.r, max(lit.g, lit.b));
+        lit *= min(1.0, 0.86 / max(peak, 0.00001));
+        lit *= vec3(0.98, 0.92, 0.76);
+    }
+    return lit + edge_light;
 }
 #endif
 """

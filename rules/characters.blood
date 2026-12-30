@@ -46,10 +46,24 @@ pub struct Look {
     eyes: EyeSize = .Large
 }
 
-pub fn brenna_look() -> Look {
+// A colour between a and b. t runs from 0 (a) to 1 (b).
+priv fn mix_colour(a: u32, b: u32, t: f32) -> u32 {
+    let x = rules.mesh.rgb(a)
+    let y = rules.mesh.rgb(b)
+    let r = std.f32.round((x.x + (y.x - x.x) * t) * 255.0).to_u32()
+    let g = std.f32.round((x.y + (y.y - x.y) * t) * 255.0).to_u32()
+    let bl = std.f32.round((x.z + (y.z - x.z) * t) * 255.0).to_u32()
+    r * 65536 + g * 256 + bl
+}
+
+// Brenna's look. The seed changes her hair shade and apron tone a little within warm browns and linen.
+pub fn brenna_look(seed: u32) -> Look {
+    let hair_tone = rules.surface_noise.hash(71, 2, seed)
+    let apron_tone = rules.surface_noise.hash(11, 2, seed)
     Look {
-        dress: 0x8e4a32, sleeves: rules.mesh.PARCHMENT, cloak: 0x6d4a2c, hair: 0x6e513c, skin: 0xe6aa80,
-        apron: true, apron_colour: rules.mesh.PARCHMENT, skirt: true,
+        dress: 0x8e4a32, sleeves: 0x8e4a32, cloak: 0x6d4a2c,
+        hair: mix_colour(rules.mesh.OAK, rules.mesh.TIMBER, 0.38 + 0.32 * hair_tone), skin: 0xe6aa80,
+        apron: true, apron_colour: mix_colour(rules.mesh.PARCHMENT, rules.mesh.OAK, 0.24 * apron_tone), skirt: true,
         build_width: 1.4, limb_size: 1.3,
         head_width: 0.42, head_depth: 0.32, head_centre_height: 0.145,
         hair_style: .PinnedUp, face: .Lined, eyes: .Small,
@@ -61,7 +75,7 @@ pub fn guest_look() -> Look {
 }
 
 pub fn player_look() -> Look {
-    Look { dress: 0x3b4a63, sleeves: 0x3b4a63, cloak: 0x5a3a2a, hair: 0x3a2a1c, skin: 0xdcb08e, apron: false, apron_colour: rules.mesh.PARCHMENT, skirt: false }
+    Look { dress: 0x3b4a63, sleeves: 0x3b4a63, cloak: rules.mesh.CLOAK, hair: 0x3a2a1c, skin: 0xdcb08e, apron: false, apron_colour: rules.mesh.PARCHMENT, skirt: false }
 }
 
 // A look chosen by one character's own seed. The index keeps neighbouring characters different.
@@ -89,23 +103,12 @@ pub fn seeded_look(seed: u32, index: u64) -> Look {
     }
 }
 
-// A rounded mass of hair that turns with the head.
+// A smooth rounded mass of hair that leans back and turns with the head.
 fn hair_mass(mut out: Vec<f32>, h: rules.mesh.V3, face: f32, local: rules.mesh.V3, size: rules.mesh.V3, outline: [f32], colour: u32, material: f32) {
     let start = out.len()
-    rules.mesh.shaped(mut out, rules.shapes.turned(outline, 12), rules.mesh.v3(0.0, 0.0, 0.0), size, rules.mesh.rgb(colour))
     let centre = rules.mesh.place(local, h, face, 0.0)
-    for i in (start / rules.mesh.STRIDE)..(out.len() / rules.mesh.STRIDE) {
-        let k = i * rules.mesh.STRIDE
-        let p = rules.mesh.place(rules.mesh.v3(out[k], out[k + 1], out[k + 2]), centre, face, 0.0)
-        let n = rules.mesh.place(rules.mesh.v3(out[k + 3], out[k + 4], out[k + 5]), rules.mesh.v3(0.0, 0.0, 0.0), face, 0.0)
-        out[k] = p.x
-        out[k + 1] = p.y
-        out[k + 2] = p.z
-        out[k + 3] = n.x
-        out[k + 4] = n.y
-        out[k + 5] = n.z
-        out[k + 9] = material
-    }
+    rules.mesh.smooth_turned(mut out, outline, 12, centre, size, face, -1.05, rules.mesh.rgb(colour))
+    rules.mesh.set_material(mut out, start, material)
 }
 
 // Closed outlines of the rounded character parts.
@@ -170,11 +173,11 @@ fn head(mut out: Vec<f32>, mut characters: Vec<Character>, begin: u64, root: rul
     rules.character_shells.hair_shell(mut out, h, face, look)
     match look.hair_style {
         .PinnedUp => {
-            // Pinned-up hair adds a wool tie and a bun on top of the hair shell.
+            // Pinned-up hair gathers at the back of the head with a wool tie and a low, wide bun.
             let tie = [0.0f32, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]
-            hair_mass(mut out, h, face, rules.mesh.v3(0.0, 0.172, -0.025 * d / 0.32), rules.mesh.v3(0.08, 0.02, 0.08), tie, look.dress, rules.mesh.DRESS)
+            hair_mass(mut out, h, face, rules.mesh.v3(0.0, 0.068, -0.150 * d / 0.32), rules.mesh.v3(0.075, 0.025, 0.060), tie, look.dress, rules.mesh.DRESS)
             let bun = [0.0f32, 0.0, 0.65, 0.08, 1.0, 0.40, 0.90, 0.73, 0.55, 0.94, 0.0, 1.0]
-            hair_mass(mut out, h, face, rules.mesh.v3(0.0, 0.182, -0.025 * d / 0.32), rules.mesh.v3(0.125, 0.075, 0.11), bun, look.hair, rules.mesh.HAIR)
+            hair_mass(mut out, h, face, rules.mesh.v3(0.0, 0.074, -0.162 * d / 0.32), rules.mesh.v3(0.145, 0.065, 0.105), bun, look.hair, rules.mesh.HAIR)
         }
         .Down => {}
     }

@@ -39,7 +39,7 @@ priv fn dot(a: rules.shapes.Point, b: rules.shapes.Point) -> f32 {
 priv fn looks() -> Vec<rules.characters.Look> {
     let out: Vec<rules.characters.Look> = [
         rules.characters.player_look(),
-        rules.characters.brenna_look(),
+        rules.characters.brenna_look(1),
         rules.characters.guest_look()
     ]
     for seed in [1u32, 2, 3, 17, 31, 162] {
@@ -120,7 +120,7 @@ test "every turned character part is closed with outward triangles and smooth un
 
 test "the round head follows the head sizes of the look" {
     let base = rules.characters.player_look()
-    for look in [base, rules.characters.brenna_look(), rules.characters.Look { head_width: 0.5, head_depth: 0.2, head_centre_height: 0.25, ..base }] {
+    for look in [base, rules.characters.brenna_look(1), rules.characters.Look { head_width: 0.5, head_depth: 0.2, head_centre_height: 0.25, ..base }] {
         let m: Vec<f32> = []
         let cs: Vec<rules.characters.Character> = []
         rules.characters.standing(mut m, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look, mut cs)
@@ -188,7 +188,7 @@ priv fn assert_closed_outward_shell(m: [f32]) {
 test "every hair, apron and cloak shell is closed with outward triangles and valid normals" {
     let base = rules.characters.player_look()
     let cases = [
-        rules.characters.brenna_look(),
+        rules.characters.brenna_look(1),
         rules.characters.player_look(),
         rules.characters.guest_look(),
         rules.characters.Look { skirt: false, apron: true, hair_style: .PinnedUp, ..base },
@@ -301,4 +301,14 @@ test "every apron and cloak shell vertex sits strictly outside the underlying bo
         assert guest_cloak[k + 1] > 0.495
         assert guest_cloak[k + 2] > -0.184
     }
+}
+
+test "each seed gives Brenna repeatable hair and apron tones, and seeds vary both tones" {
+    let a = rules.characters.brenna_look(1)
+    let again = rules.characters.brenna_look(1)
+    let b = rules.characters.brenna_look(31)
+    assert a.hair == again.hair && a.apron_colour == again.apron_colour
+    assert a.hair != b.hair
+    assert a.apron_colour != b.apron_colour
+    assert a.sleeves != a.apron_colour
 }
