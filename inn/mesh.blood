@@ -53,6 +53,13 @@ pub fn set_material(mut out: Vec<f32>, start: u64, material: f32) {
     }
 }
 
+// Marks the floor, which the sight cut keeps whole. The shader reads the material below 16.
+pub fn keep_whole(mut out: Vec<f32>, start: u64) {
+    for i in (start / STRIDE)..(out.len() / STRIDE) {
+        out[i * STRIDE + 9] += 16.0
+    }
+}
+
 fn push_v(mut out: Vec<f32>, p: V3, n: V3, c: V3) {
     out.push(p.x)
     out.push(p.y)

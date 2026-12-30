@@ -26,6 +26,7 @@ priv fn build_floor(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) {
         }
     }
     inn.mesh.set_material(mut out, start, mat)
+    inn.mesh.keep_whole(mut out, start)
 }
 
 // Draws a continuous wall run with subtle uneven plaster bays, stone plinth, timber posts and sagging beams.

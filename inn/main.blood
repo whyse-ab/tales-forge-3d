@@ -13,6 +13,8 @@ pub struct Game {
     walking: bool
     talks: u64
     keys: u32
+    focus: rules.place.Spot
+    centre: bool
     aspect: f32
     width: u32
     height: u32
@@ -25,8 +27,10 @@ pub struct Game {
     ready: bool
     seed: u32
     neutral: bool
-    // Review view: 0 = the inn, 1 = fire, 2 = stone, 3 = wood, 4 = Brenna.
+    // Review view: 0 = the inn, 1 = fire, 2 = stone, 3 = wood, 4 = Brenna,
+    // 5 = the character behind the kitchen wall, 6 = the character behind the bar.
     view: u32
+    review: bool
     fire: inn.fire.Fire
     glow: inn.glow.Glow
 }
@@ -39,6 +43,7 @@ layout(location=2) in vec3 a_colour;
 layout(location=3) in float a_material;
 uniform mat4 u_view_proj;
 flat out int v_material;
+flat out int v_floor;
 out vec3 v_n;
 out vec3 v_c;
 out vec3 v_w;
@@ -46,7 +51,9 @@ void main() {
     v_n = a_normal;
     v_c = a_colour;
     v_w = a_pos;
-    v_material = int(a_material + 0.5);
+    int material = int(a_material + 0.5);
+    v_floor = material >= 16 ? 1 : 0;
+    v_material = material >= 16 ? material - 16 : material;
     gl_Position = u_view_proj * vec4(a_pos, 1.0);
 }
 """
@@ -60,9 +67,33 @@ in vec3 v_w;
 uniform vec4 u_hearth;
 uniform vec4 u_flicker;
 uniform vec4 u_neutral;
+uniform vec4 u_character;
+uniform vec4 u_camera;
 uniform sampler2D u_surface;
 flat in int v_material;
+flat in int v_floor;
 out vec4 o;
+
+// The same tube as rules.sight_cut: from the character's chest to the camera.
+bool sight_cut(vec3 p) {
+    if (u_character.w < 0.5 || v_floor == 1) return false;
+    vec3 axis = u_camera.xyz - u_character.xyz;
+    float span = max(length(axis), 0.00001);
+    vec3 dir = axis / span;
+    vec3 rel = p - u_character.xyz;
+    float along = dot(rel, dir);
+    if (along <= ${rules.sight_cut.SOLID} || along > span) return false;
+    float radial = length(rel - dir * along);
+    float cut = (1.0 - smoothstep(${rules.sight_cut.RADIUS_START}, ${rules.sight_cut.RADIUS_END}, radial)) * smoothstep(${rules.sight_cut.SOLID}, ${rules.sight_cut.ENTRY_END}, along);
+    const float bayer[16] = float[16](
+        0.0, 8.0, 2.0, 10.0,
+        12.0, 4.0, 14.0, 6.0,
+        3.0, 11.0, 1.0, 9.0,
+        15.0, 7.0, 13.0, 5.0);
+    ivec2 pixel = ivec2(gl_FragCoord.xy) % 4;
+    float threshold = (bayer[pixel.y * 4 + pixel.x] + 0.5) / 16.0;
+    return cut > threshold;
+}
 ${inn.characters.SHADER}
 
 // Reads the shared texture from the three main directions and blends by the normal.
@@ -102,6 +133,7 @@ float surface_detail(vec3 p, vec3 n) {
 void main() {
     vec3 n = normalize(v_n);
     float pixel = max(length(dFdx(v_w)), length(dFdy(v_w)));
+    if (sight_cut(v_w)) discard;
     vec3 to_h = u_hearth.xyz - v_w;
     float d = length(to_h);
     float warm = max(dot(n, to_h / d), 0.0) * u_hearth.w * u_flicker.x / (1.0 + 0.045 * d * d);
@@ -160,7 +192,7 @@ fn step_move(mut g: Game, dt: f32) {
     let side: f32 = (if k & 8 != 0 { 1.0 } else { 0.0 }) - (if k & 4 != 0 { 1.0 } else { 0.0 })
     if fwd != 0.0 || side != 0.0 {
         rules.walk.cancel(mut g.player)
-        let (up, right) = inn.camera.ground_axes(inn.camera.new(g.place))
+        let (up, right) = rules.camera.ground_axes(current_camera(g))
         let dx = up.x * fwd + right.x * side
         let dz = up.z * fwd + right.z * side
         let len = std.f32.sqrt(dx * dx + dz * dz)
@@ -171,6 +203,25 @@ fn step_move(mut g: Game, dt: f32) {
     }
     if g.player.phase == .Walking && dt > 0.0 { g.walking = true }
     rules.walk.step(mut g.player, g.place, SPEED * dt)
+}
+
+// The camera of the current frame, for drawing, walking and taps.
+fn current_camera(g: Game) -> rules.camera.Cam {
+    if g.review && g.view == 0 { return rules.camera.new(g.place) }
+    rules.camera.play(g.place.width, g.place.depth, g.focus, g.aspect)
+}
+
+fn centre_camera(mut g: Game) {
+    g.focus = rules.camera.follow(g.place.width, g.place.depth, g.focus, g.player.spot, g.aspect, 0.0, true)
+}
+
+// Sets the enabled flag of the cut for the next drawn surfaces.
+fn set_cut(p: u32, g: Game, cam: rules.camera.Cam, on: bool) needs { inn.host.Gl } {
+    let s = g.player.spot
+    let e = rules.camera.sight_point(cam, s)
+    let flag = if on { 1.0f32 } else { 0.0f32 }
+    inn.host.Gl.set(p, std.bytes.of_str("u_character"), s.x, rules.camera.CHEST, s.z, flag)
+    inn.host.Gl.set(p, std.bytes.of_str("u_camera"), e.x, e.y, e.z, 0.0)
 }
 
 fn build_characters(g: Game) -> (Vec<f32>, Vec<inn.characters.Character>) {
@@ -237,17 +288,17 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     inn.host.Gl.use_program(p)
     let h = inn.generated_space.hearth_fire_pos(g.place)
     let cam = if g.view == 1 {
-        inn.camera.fire(inn.generated_space.hearth(g.place))
+        rules.camera.fire(inn.generated_space.hearth(g.place))
     } else if g.view == 2 {
-        inn.camera.stone(inn.generated_space.hearth(g.place))
+        rules.camera.stone(inn.generated_space.hearth(g.place))
     } else if g.view == 3 {
-        inn.camera.wood()
+        rules.camera.wood()
     } else if g.view == 4 {
-        inn.camera.brenna(rules.place.brenna(g.place))
+        rules.camera.brenna(rules.place.brenna(g.place))
     } else {
-        inn.camera.new(g.place)
+        current_camera(g)
     }
-    let vp = inn.camera.view_proj(cam, g.aspect)
+    let vp = rules.camera.view_proj(cam, g.aspect)
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
     let light = rules.place_gen.fixture_point(inn.generated_space.hearth(g.place), 0.0, 2.05 - inn.generated_space.hearth(g.place).half_z)
     inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), light.x, h.y + 0.8, light.z, 5.2)
@@ -256,6 +307,8 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     inn.host.Gl.set(p, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)
     let neutral = if g.neutral { 1.0 } else { 0.0 }
     inn.host.Gl.set(p, std.bytes.of_str("u_neutral"), neutral, 0.0, 0.0, 0.0)
+    let cut = !g.review || g.view == 5 || g.view == 6
+    set_cut(p, g, cam, cut)
     inn.host.Gl.bind_layout(g.static_vao)
     inn.host.Gl.draw(g.static_count)
     if g.view != 3 {
@@ -267,6 +320,8 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
             // Characters are in the order player, Brenna, guest. The Brenna review draws only Brenna.
             let id = if g.view == 4 { 1u32 } else { i.to_u32() }
             let opened = if g.talk.keep_moving { rules.blink.openness(g.time, g.seed, id) } else { 1.0 }
+            // The player and Brenna are never cut. The guest can stand between the player and the camera.
+            set_cut(p, g, cam, cut && id == 2)
             inn.characters.draw(p, character, opened)
         }
         inn.fire.draw(g.fire, cam, vp, fire_time, g.seed, h)
@@ -280,6 +335,7 @@ pub fn inn_new(keep_moving: u32) -> u64 {
     let start = rules.place.player_start(place)
     let keeper = rules.fixture_walk.keeper(place)
     let seed = place.seed
+    let focus = rules.camera.follow(place.width, place.depth, start, start, 1.5, 0.0, true)
     let g = Game {
         place: move place,
         player: rules.walk.new(start, 0.0),
@@ -291,6 +347,8 @@ pub fn inn_new(keep_moving: u32) -> u64 {
         walking: false,
         talks: 0,
         keys: 0,
+        focus: focus,
+        centre: false,
         aspect: 1.5,
         width: 1,
         height: 1,
@@ -303,6 +361,7 @@ pub fn inn_new(keep_moving: u32) -> u64 {
         ready: false,
         neutral: false,
         view: 0,
+        review: false,
         fire: inn.fire.Fire { program: 0, layout: 0 },
         glow: inn.glow.Glow { blur: 0, finish: 0, layout: 0 },
     }
@@ -314,12 +373,27 @@ pub fn inn_new(keep_moving: u32) -> u64 {
 pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
     let g = std.hot.box_take<Game>(h)
     g.view = view
+    g.review = true
     if g.seed != seed {
         g.place = rules.place.create(seed)
     }
     g.seed = seed
     g.neutral = neutral != 0
     g.time = 1.0
+    if view == 5 {
+        // Just north of the wall between the common space and the kitchen, on its west part.
+        let hearth = inn.generated_space.hearth(g.place)
+        let back = rules.place_gen.fixture_point(hearth, 0.0, -hearth.half_z)
+        g.player.spot = rules.place.Spot { x: back.x - hearth.half_x - 2.6, z: back.z + 0.95 }
+        g.player.yaw = 3.1416
+        centre_camera(mut g)
+    } else if view == 6 {
+        // Behind the bar, on its north side.
+        let b = rules.place.bar(g.place)
+        g.player.spot = rules.place.Spot { x: b.x0 + 0.55, z: (b.z1 + g.place.depth - rules.place_gen.WALL_T) * 0.5 }
+        g.player.yaw = 3.1416
+        centre_camera(mut g)
+    }
     provide { inn.host.Gl } { draw(mut g) }
     std.hot.box_put<Game>(h, move g)
 }
@@ -329,7 +403,20 @@ pub fn inn_resize(h: u64, w: u32, ht: u32) {
     let g = std.hot.box_take<Game>(h)
     g.width = w
     g.height = ht
-    if ht > 0 { g.aspect = w.to_f32() / ht.to_f32() }
+    if ht > 0 {
+        let aspect = w.to_f32() / ht.to_f32()
+        if aspect != g.aspect {
+            g.aspect = aspect
+            centre_camera(mut g)
+        }
+    }
+    std.hot.box_put<Game>(h, move g)
+}
+
+@export("inn_centre")
+pub fn inn_centre(h: u64) {
+    let g = std.hot.box_take<Game>(h)
+    g.centre = true
     std.hot.box_put<Game>(h, move g)
 }
 
@@ -342,10 +429,10 @@ pub fn inn_keys(h: u64, keys: u32) {
 
 // The drawn fixture under the tap. The search starts at the top, nearest to the camera.
 fn tapped_fixture(g: Game, ndc_x: f32, ndc_y: f32) -> rules.walk.Target {
-    let cam = inn.camera.new(g.place)
+    let cam = current_camera(g)
     for i in 0..=28 {
         let y = (28 - i).to_f32() * 0.1
-        let p = inn.camera.plane_point(cam, ndc_x, ndc_y, g.aspect, y)
+        let p = rules.camera.plane_point(cam, ndc_x, ndc_y, g.aspect, y)
         for f in g.place.fixtures {
             if y <= f.height && rules.fixture_walk.gap(f, p) <= 0.0 {
                 if f.kind == .OpenHearth { return .Hearth }
@@ -359,7 +446,7 @@ fn tapped_fixture(g: Game, ndc_x: f32, ndc_y: f32) -> rules.walk.Target {
 @export("inn_tap")
 pub fn inn_tap(h: u64, ndc_x: f32, ndc_y: f32) {
     let g = std.hot.box_take<Game>(h)
-    let to = inn.camera.floor_point(inn.camera.new(g.place), ndc_x, ndc_y, g.aspect)
+    let to = rules.camera.floor_point(current_camera(g), ndc_x, ndc_y, g.aspect)
     let fixture: rules.walk.Target = if g.talk.live { tapped_fixture(g, ndc_x, ndc_y) } else { .None }
     let r = if fixture != .None {
         rules.fixture_walk.plan(g.place, g.player.spot, fixture)
@@ -391,6 +478,8 @@ pub fn inn_frame(h: u64, dt_in: f32) {
     if g.walking { g.walk_phase += dt * 9.0 }
     let moved = std.f32.abs(g.player.spot.x - before.x) + std.f32.abs(g.player.spot.z - before.z)
     if moved < 0.0001 { g.walking = false }
+    g.focus = rules.camera.follow(g.place.width, g.place.depth, g.focus, g.player.spot, g.aspect, dt, g.centre)
+    g.centre = false
     let near = near_keeper(g)
     let delay = 1.0 + (g.talks % 3).to_f32() * 0.9
     let was_idle = g.talk.phase is .Idle

@@ -1,0 +1,252 @@
+// Dither cuts, the follow camera and taps with a moved camera.
+namespace rules.camera_tests
+
+fn at(x: f32, z: f32) -> rules.place.Spot { rules.place.Spot { x: x, z: z } }
+
+fn camera(inn: rules.place_gen.GeneratedPlace, focus: rules.place.Spot, aspect: f32) -> rules.camera.Cam {
+    rules.camera.play(inn.width, inn.depth, focus, aspect)
+}
+
+// A point along the line from the character's chest to the camera.
+fn along(inn: rules.place_gen.GeneratedPlace, character: rules.place.Spot, d: f32, aspect: f32) -> rules.shapes.Point {
+    let focus = rules.camera.follow(inn.width, inn.depth, character, character, aspect, 0.0, true)
+    let c = camera(inn, focus, aspect)
+    rules.shapes.point(character.x - c.fwd.x * d, rules.camera.CHEST - c.fwd.y * d, character.z - c.fwd.z * d)
+}
+
+fn cut(inn: rules.place_gen.GeneratedPlace, character: rules.place.Spot, p: rules.shapes.Point, enabled: bool) -> bool {
+    let aspect: f32 = 1.3333334
+    let focus = rules.camera.follow(inn.width, inn.depth, character, character, aspect, 0.0, true)
+    let e = rules.camera.sight_point(camera(inn, focus, aspect), character)
+    rules.sight_cut.amount(p.x, p.y, p.z, character.x, rules.camera.CHEST, character.z, e.x, e.y, e.z, enabled) > 0.5
+}
+
+// The kitchen wall is the wall south of the open hearth.
+fn kitchen_wall(inn: rules.place_gen.GeneratedPlace, x: f32) -> rules.place_gen.WallSeg {
+    let bar = rules.place.bar(inn)
+    for w in inn.walls {
+        if w.horizontal && !w.low && w.z1 < bar.z0 && w.x0 <= x && w.x1 >= x {
+            return w
+        }
+    }
+    inn.walls[0]
+}
+
+// Where the line to the camera crosses a horizontal plane at z.
+fn to_wall(inn: rules.place_gen.GeneratedPlace, character: rules.place.Spot, z: f32) -> rules.shapes.Point {
+    let c = rules.camera.new(inn)
+    along(inn, character, (character.z - z) / c.fwd.z, 1.3333334)
+}
+
+test "a wall between the character and the camera is cut, and the wall 3 m to the side stays" {
+    let inn = rules.place.default_inn()
+    let character = at(9.8, 9.0)
+    assert !rules.collision.blocked(inn, character.x, character.z)
+    let wall = kitchen_wall(inn, 10.5)
+    let p = to_wall(inn, character, wall.z1)
+    assert p.x >= wall.x0 && p.x <= wall.x1 && p.y < wall.height
+    assert cut(inn, character, p, true)
+    let side = rules.shapes.point(p.x + 3.0, p.y, p.z)
+    assert side.x <= wall.x1
+    assert !cut(inn, character, side, true)
+}
+
+test "in the open middle of the common space no wall or fixture is cut" {
+    let inn = rules.place.default_inn()
+    let character = at(7.0, 12.5)
+    assert !rules.collision.blocked(inn, character.x, character.z)
+    let offset = rules.camera.eye_offset()
+    let cuts: u64 = 0
+    for w in inn.walls {
+        for i in 0..=40 {
+            for j in 0..=12 {
+                let t = i.to_f32() / 40.0
+                let y = w.height * j.to_f32() / 12.0
+                for side in [0u64, 1u64] {
+                    let x = if w.horizontal { w.x0 + (w.x1 - w.x0) * t } else if side == 0 { w.x0 } else { w.x1 }
+                    let z = if w.horizontal { if side == 0 { w.z0 } else { w.z1 } } else { w.z0 + (w.z1 - w.z0) * t }
+                    if rules.sight_cut.amount(x, y, z, character.x, rules.camera.CHEST, character.z,
+                        character.x + offset.x, rules.camera.CHEST + offset.y, character.z + offset.z, true) > 0.0 {
+                        cuts += 1
+                    }
+                }
+            }
+        }
+    }
+    for f in inn.fixtures {
+        let b = rules.place_gen.fixture_box(f)
+        for i in 0..=8 {
+            for j in 0..=8 {
+                for k in 0..=8 {
+                    let p = rules.shapes.point(
+                        b.x0 + (b.x1 - b.x0) * i.to_f32() / 8.0,
+                        f.height * k.to_f32() / 8.0,
+                        b.z0 + (b.z1 - b.z0) * j.to_f32() / 8.0)
+                    if cut(inn, character, p, true) { cuts += 1 }
+                }
+            }
+        }
+    }
+    assert cuts == 0
+}
+
+test "at the bar a tall shelf is cut and the bar top within a metre stays solid" {
+    let inn = rules.place.default_inn()
+    let b = rules.place.bar(inn)
+    let character = at(4.0, b.z1 + 0.4)
+    assert !rules.collision.blocked(inn, character.x, character.z)
+    let shelf = along(inn, character, 2.2, 1.3333334)
+    assert cut(inn, character, shelf, true)
+    let top = 1.15
+    let near = rules.shapes.point(character.x, top, b.z1 - 0.1)
+    assert !cut(inn, character, near, true)
+    // Every point on the bar top within a metre of the chest stays solid.
+    let checked: u64 = 0
+    for i in 0..=30 {
+        for j in 0..=10 {
+            let p = rules.shapes.point(
+                b.x0 + (b.x1 - b.x0) * i.to_f32() / 30.0,
+                top,
+                b.z0 + (b.z1 - b.z0) * j.to_f32() / 10.0)
+            let dx = p.x - character.x
+            let dy = p.y - rules.camera.CHEST
+            let dz = p.z - character.z
+            if dx * dx + dy * dy + dz * dz <= 1.0 {
+                assert !cut(inn, character, p, true)
+                checked += 1
+            }
+        }
+    }
+    assert checked > 0
+}
+
+// True when a screen corner shows the floor or one of the tall back walls.
+fn corner_inside(inn: rules.place_gen.GeneratedPlace, p: rules.place.Spot) -> bool {
+    let eps: f32 = 0.01
+    if p.x >= -eps && p.x <= inn.width + eps && p.z >= -eps && p.z <= inn.depth + eps { return true }
+    // Walk back up the view line to the north wall and to the west wall.
+    let c = rules.camera.new(inn)
+    if p.z > inn.depth {
+        let t = (p.z - inn.depth) / c.fwd.z
+        let x = p.x - c.fwd.x * t
+        let y = -c.fwd.y * t
+        if x >= -eps && x <= inn.width + eps && y <= rules.place_gen.WALL_H + eps { return true }
+    }
+    if p.x < 0.0 {
+        let t = p.x / c.fwd.x
+        let z = p.z - c.fwd.z * t
+        let y = -c.fwd.y * t
+        if z >= -eps && z <= inn.depth + eps && y <= rules.place_gen.WALL_H + eps { return true }
+    }
+    false
+}
+
+test "in a doorway the follow camera stops at the edge of the space" {
+    let inn = rules.place.default_inn()
+    let doors: u64 = 0
+    for op in inn.openings {
+        if op.kind == .MainDoor || op.kind == .BackDoor || op.kind == .InnerDoor {
+            doors += 1
+            for aspect in [1.3333334f32, 0.4620853f32, 1.7777778f32] {
+                let door = at(op.x, op.z)
+                let focus = at(inn.width / 2.0, inn.depth / 2.0)
+                for _ in 0..120 {
+                    focus = rules.camera.follow(inn.width, inn.depth, focus, door, aspect, 1.0 / 60.0, false)
+                }
+                let snapped = rules.camera.follow(inn.width, inn.depth, focus, door, aspect, 1.0 / 60.0, true)
+                assert std.f32.abs(snapped.x - focus.x) < 0.01 && std.f32.abs(snapped.z - focus.z) < 0.01
+                // The edge limit keeps every screen corner inside the space.
+                let limited = rules.camera.inside(inn.width, inn.depth, door, aspect)
+                let edge_camera = camera(inn, limited, aspect)
+                for i in 0..4 {
+                    let sx = if i % 2 == 0 { -1.0f32 } else { 1.0f32 }
+                    let sy = if i < 2 { -1.0f32 } else { 1.0f32 }
+                    assert corner_inside(inn, rules.camera.floor_point(edge_camera, sx, sy, aspect))
+                }
+                let c = camera(inn, focus, aspect)
+                let (lx, ly) = rules.camera.screen(edge_camera, door, aspect)
+                if std.f32.abs(lx) <= 0.7 && std.f32.abs(ly) <= 0.7 {
+                    assert std.f32.abs(limited.x - focus.x) < 0.01 && std.f32.abs(limited.z - focus.z) < 0.01
+                }
+                let (sx, sy) = rules.camera.screen(c, door, aspect)
+                assert std.f32.abs(sx) < 1.0 && std.f32.abs(sy) < 1.0
+                if op.kind == .MainDoor || op.kind == .BackDoor {
+                    // The camera stopped before it reached the character.
+                    assert std.f32.abs(sx) > 0.01 || std.f32.abs(sy) > 0.01
+                }
+            }
+        }
+    }
+    assert doors >= 2
+}
+
+test "the camera eases after a move and R puts the character in the centre" {
+    let inn = rules.place.default_inn()
+    for aspect in [1.3333334f32, 0.4620853f32] {
+        let start = at(6.0, 10.0)
+        let moved = at(7.5, 10.0)
+        let focus = rules.camera.follow(inn.width, inn.depth, start, start, aspect, 0.0, true)
+        focus = rules.camera.follow(inn.width, inn.depth, focus, moved, aspect, 1.0 / 60.0, false)
+        // One frame eases only part of the way.
+        assert std.f32.abs(focus.x - moved.x) > 0.5
+        for _ in 1..30 {
+            focus = rules.camera.follow(inn.width, inn.depth, focus, moved, aspect, 1.0 / 60.0, false)
+        }
+        let (sx, sy) = rules.camera.screen(camera(inn, focus, aspect), moved, aspect)
+        assert std.f32.abs(sx) <= 1.0 / 3.0 && std.f32.abs(sy) <= 1.0 / 3.0
+
+        let snapped = rules.camera.follow(inn.width, inn.depth, start, moved, aspect, 1.0 / 60.0, true)
+        let (rx, ry) = rules.camera.screen(camera(inn, snapped, aspect), moved, aspect)
+        assert std.f32.abs(rx) < 0.0001 && std.f32.abs(ry) < 0.0001
+    }
+}
+
+test "with a moved camera a tap on a floor cell walks to that cell" {
+    let inn = rules.place.default_inn()
+    for aspect in [1.3333334f32, 0.4620853f32] {
+        let start = at(7.0, 11.0)
+        let focus = rules.camera.follow(inn.width, inn.depth, at(4.0, 9.0), start, aspect, 0.0, true)
+        let c = camera(inn, focus, aspect)
+        let goal = at(8.125, 11.875)
+        assert !rules.collision.blocked(inn, goal.x, goal.z)
+        let m = rules.camera.view_proj(c, aspect)
+        let x = m[0] * goal.x + m[8] * goal.z + m[12]
+        let y = m[1] * goal.x + m[9] * goal.z + m[13]
+        assert std.f32.abs(x) < 1.0 && std.f32.abs(y) < 1.0
+        let tapped = rules.camera.floor_point(c, x, y, aspect)
+        assert std.f32.abs(tapped.x - goal.x) < 0.001 && std.f32.abs(tapped.z - goal.z) < 0.001
+
+        let w = rules.walk.new(start, 0.0)
+        let r = rules.walk.steps(inn, start, tapped)
+        assert r.found
+        rules.walk.begin(mut w, inn, move r, .None)
+        for _ in 0..200 {
+            rules.walk.step(mut w, inn, 0.05)
+        }
+        assert std.f32.abs(w.spot.x - goal.x) < 0.001 && std.f32.abs(w.spot.z - goal.z) < 0.001
+
+        // W walks up the screen of the moved camera.
+        let (up, right) = rules.camera.ground_axes(c)
+        let above = rules.camera.floor_point(c, 0.0, 0.5, aspect)
+        let below = rules.camera.floor_point(c, 0.0, -0.5, aspect)
+        assert (above.x - below.x) * up.x + (above.z - below.z) * up.z > 0.0
+        let east = rules.camera.floor_point(c, 0.5, 0.0, aspect)
+        let west = rules.camera.floor_point(c, -0.5, 0.0, aspect)
+        assert (east.x - west.x) * right.x + (east.z - west.z) * right.z > 0.0
+    }
+}
+
+test "with the cut turned off the character stays hidden behind the kitchen wall and the shelf" {
+    let inn = rules.place.default_inn()
+    let behind = at(9.8, 9.0)
+    let wall = kitchen_wall(inn, 10.5)
+    let p = to_wall(inn, behind, wall.z1)
+    assert cut(inn, behind, p, true)
+    assert !cut(inn, behind, p, false)
+
+    let b = rules.place.bar(inn)
+    let bar = at(4.0, b.z1 + 0.4)
+    let shelf = along(inn, bar, 2.2, 1.3333334)
+    assert cut(inn, bar, shelf, true)
+    assert !cut(inn, bar, shelf, false)
+}

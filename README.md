@@ -30,7 +30,7 @@ cd web && python3 -m http.server 8123
 
 Open http://localhost:8123/.
 
-- Desktop: walk with WASD or the arrow keys. Click to go to a spot.
+- Desktop: walk with WASD or the arrow keys. Click to go to a spot. Press R to centre the camera on the character.
 - Phone: tap to go to a spot.
 - Walk up to the bar to talk to Brenna.
 - When you are connected to Tales Forge, click or tap the hearth or the bar counter to walk to it.
@@ -45,6 +45,8 @@ Open `?asset=inn&seed=2&light=neutral` to see one asset from a fixed camera at a
 - `asset=stone` shows the hearth rocks close up.
 - `asset=wood` shows the barrels, mugs and planks close up.
 - `asset=brenna` shows Brenna's face and upper body close up.
+- `asset=kitchen` shows the character behind the kitchen wall in the play view.
+- `asset=bar` shows the character behind the bar in the play view.
 - `seed` takes a whole number from 0 to 4294967295. The seed changes the shape of the flame, the surface texture, the planks, the hearth rocks and the blink timing.
 - `light=dusk` uses the normal lighting and is the default when `light` is absent. `light=neutral` uses neutral white light for review only, so each asset keeps its own colours.
 
@@ -63,7 +65,7 @@ Pull requests that change assets, the mood board, its palette or their tools run
 
 ## Layout
 
-- `rules/`: the place, collision, click-to-go walks, Brenna's talk, blinking, the surface texture and the prop shapes, with unit tests.
+- `rules/`: the place, the camera, collision, click-to-go walks, Brenna's talk, blinking, the surface texture and the prop shapes, with unit tests.
 - `inn/`: the browser build. It builds the space and the characters in code and draws them with WebGL2.
 - `web/`: the static page and the JavaScript host that connects Blood to WebGL2.
 
