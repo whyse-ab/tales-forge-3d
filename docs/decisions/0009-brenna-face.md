@@ -6,9 +6,9 @@
 ## Decision
 
 - Keep the cube head and only paint the face in the shader.
-- Pass each head's own coordinates and facing to the shader, so one face shader works for standing and seated people.
+- Pass each head's own coordinates and facing to the shader, so one face shader works for standing and seated characters.
 
 ## Why
 
 - Keeping the cube head makes the change small. A rounder head can be a separate issue if Slick wants it.
-- Head coordinates turn with the head, so the face stays on the front of the head when a person glances.
+- Head coordinates turn with the head, so the face stays on the front of the head when a character glances.

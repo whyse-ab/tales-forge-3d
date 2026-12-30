@@ -197,14 +197,14 @@ fn step_move(mut g: Game, dt: f32) {
     let _ = follow_path(mut g, dt)
 }
 
-fn people(g: Game) -> (Vec<f32>, Vec<inn.people.Person>) {
+fn build_characters(g: Game) -> (Vec<f32>, Vec<inn.people.Character>) {
     let out: Vec<f32> = []
-    let persons: Vec<inn.people.Person> = []
+    let characters: Vec<inn.people.Character> = []
     let t = g.time
     let stride = if g.walking { std.f32.sin(g.walk_phase) * 0.55 } else { 0.0 }
     let bob = std.f32.sin(t * 1.6) * 0.02
     if g.view != 4 {
-        inn.people.standing(mut out, g.player.x, g.player.z, g.yaw, stride, 0.0, 0.0, inn.people.player_look(), mut persons)
+        inn.people.standing(mut out, g.player.x, g.player.z, g.yaw, stride, 0.0, 0.0, inn.people.player_look(), mut characters)
     }
 
     // Brenna: idle loop, or a glance and a gesture while she waits for the reply.
@@ -217,17 +217,17 @@ fn people(g: Game) -> (Vec<f32>, Vec<inn.people.Person>) {
     let face_player = std.f32.atan2(g.player.x - b.x, g.player.z - b.z)
     let face = if waiting || g.talk.phase is .Showing { face_player } else { 3.1416 + sway * 0.5 }
     if g.view == 4 {
-        inn.people.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, inn.people.brenna_look(), mut persons)
+        inn.people.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, inn.people.brenna_look(), mut characters)
     } else {
-        inn.people.standing(mut out, b.x, b.z + bob, face, sway, gesture, turn, inn.people.brenna_look(), mut persons)
+        inn.people.standing(mut out, b.x, b.z + bob, face, sway, gesture, turn, inn.people.brenna_look(), mut characters)
     }
 
     // The seated guest, with a slow idle sway.
     let s = rules.place.guest()
     if g.view != 4 {
-        inn.people.seated(mut out, s.x, s.z, 3.1416, std.f32.sin(t * 1.3) * 0.015, inn.people.guest_look(), mut persons)
+        inn.people.seated(mut out, s.x, s.z, 3.1416, std.f32.sin(t * 1.3) * 0.015, inn.people.guest_look(), mut characters)
     }
-    (move out, move persons)
+    (move out, move characters)
 }
 
 fn draw(mut g: Game) needs { inn.host.Gl } {
@@ -266,15 +266,15 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     inn.host.Gl.bind_layout(g.static_vao)
     inn.host.Gl.draw(g.static_count)
     if g.view != 3 {
-        let (dyn, persons) = people(g)
+        let (dyn, characters) = build_characters(g)
         inn.host.Gl.bind_layout(g.dyn_vao)
         inn.host.Gl.upload(g.dyn_buf, dyn)
-        for i in 0..persons.len() {
-            let person = persons[i]
-            // People are in the order player, Brenna, guest. The Brenna review draws only Brenna.
+        for i in 0..characters.len() {
+            let character = characters[i]
+            // Characters are in the order player, Brenna, guest. The Brenna review draws only Brenna.
             let id = if g.view == 4 { 1u32 } else { i.to_u32() }
             let opened = if g.talk.keep_moving { rules.blink.openness(g.time, g.seed, id) } else { 1.0 }
-            inn.people.draw(p, person, opened)
+            inn.people.draw(p, character, opened)
         }
         inn.fire.draw(g.fire, cam, vp, fire_time, g.seed)
     }

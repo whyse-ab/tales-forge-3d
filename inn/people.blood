@@ -1,9 +1,9 @@
 // People, generated in code: a body, a head, hair, arms, legs and pre-industrial clothes.
 namespace inn.people
 
-// One person's vertices in the mesh, and the place and direction of their head.
+// One character's vertices in the mesh, and the place and direction of their head.
 @derive(Copy)
-pub struct Person {
+pub struct Character {
     pub start: u32
     pub end: u32
     pub head: inn.mesh.V3
@@ -106,13 +106,13 @@ fn mark(mut out: Vec<f32>, p: inn.mesh.V3, size: inn.mesh.V3, yaw: f32, lean: f3
     inn.mesh.set_material(mut out, start, material)
 }
 
-// A part placed in the person's own frame: x right, y up, z forward.
+// A part placed in the character's own frame: x right, y up, z forward.
 fn part(mut out: Vec<f32>, root: inn.mesh.V3, yaw: f32, local: inn.mesh.V3, size: inn.mesh.V3, lean: f32, colour: u32, material: f32 = 0.0) {
     let p = inn.mesh.place(local, root, yaw, 0.0)
     mark(mut out, p, size, yaw, lean, colour, material)
 }
 
-fn head(mut out: Vec<f32>, mut persons: Vec<Person>, begin: u64, root: inn.mesh.V3, yaw: f32, top: f32, turn: f32, look: Look) {
+fn head(mut out: Vec<f32>, mut characters: Vec<Character>, begin: u64, root: inn.mesh.V3, yaw: f32, top: f32, turn: f32, look: Look) {
     let face = yaw + turn
     let h = inn.mesh.place(inn.mesh.v3(0.0, top + 0.17, 0.0), root, yaw, 0.0)
     mark(mut out, h, inn.mesh.v3(0.3, 0.32, 0.3), face, 0.0, look.skin, inn.mesh.FACE)
@@ -121,7 +121,7 @@ fn head(mut out: Vec<f32>, mut persons: Vec<Person>, begin: u64, root: inn.mesh.
     mark(mut out, cap, inn.mesh.v3(0.34, 0.12, 0.32), face, 0.0, look.hair, inn.mesh.HAIR)
     let back = inn.mesh.place(inn.mesh.v3(0.0, -0.04, -0.15), h, face, 0.0)
     mark(mut out, back, inn.mesh.v3(0.32, 0.3, 0.08), face, 0.0, look.hair, inn.mesh.HAIR)
-    persons.push(Person {
+    characters.push(Character {
         start: (begin / inn.mesh.STRIDE).to_u32(),
         end: (out.len() / inn.mesh.STRIDE).to_u32(),
         head: h,
@@ -130,9 +130,9 @@ fn head(mut out: Vec<f32>, mut persons: Vec<Person>, begin: u64, root: inn.mesh.
     })
 }
 
-// A standing person. stride swings the legs and arms, arm_r lifts the right arm (a gesture),
+// A standing character. stride swings the legs and arms, arm_r lifts the right arm (a gesture),
 // turn turns the head (a glance).
-pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r: f32, turn: f32, look: Look, mut persons: Vec<Person>) {
+pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>) {
     let begin = out.len()
     let root = inn.mesh.v3(x, 0.0, z)
     let boots = inn.mesh.TIMBER
@@ -163,8 +163,8 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
         part(mut out, root, yaw, inn.mesh.v3(0.0, 1.08, 0.15), inn.mesh.v3(0.26, 0.3, 0.03), 0.0, inn.mesh.PARCHMENT)
     } else {
         // A pinned cloak over the shoulders and down the back.
-        part(mut out, root, yaw, inn.mesh.v3(0.0, 1.0, -0.17), inn.mesh.v3(0.52, 0.8, 0.06), 0.0, look.cloak, inn.mesh.PERSON_CLOAK)
-        part(mut out, root, yaw, inn.mesh.v3(0.0, 1.26, 0.0), inn.mesh.v3(0.54, 0.1, 0.34), 0.0, look.cloak, inn.mesh.PERSON_CLOAK)
+        part(mut out, root, yaw, inn.mesh.v3(0.0, 1.0, -0.17), inn.mesh.v3(0.52, 0.8, 0.06), 0.0, look.cloak, inn.mesh.CHARACTER_CLOAK)
+        part(mut out, root, yaw, inn.mesh.v3(0.0, 1.26, 0.0), inn.mesh.v3(0.54, 0.1, 0.34), 0.0, look.cloak, inn.mesh.CHARACTER_CLOAK)
     }
     // Arms.
     for side in [-1.0f32, 1.0] {
@@ -175,11 +175,11 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
         let hand = inn.mesh.place(inn.mesh.v3(0.0, -0.52, 0.0), shoulder, 0.0, swing)
         part(mut out, root, yaw, hand, inn.mesh.v3(0.11, 0.1, 0.11), swing, look.skin, inn.mesh.SKIN)
     }
-    head(mut out, mut persons, begin, root, yaw, 1.28, turn, look)
+    head(mut out, mut characters, begin, root, yaw, 1.28, turn, look)
 }
 
-// A seated person on a bench, facing yaw. sway moves the shoulders a little.
-pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look, mut persons: Vec<Person>) {
+// A seated character on a bench, facing yaw. sway moves the shoulders a little.
+pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look, mut characters: Vec<Character>) {
     let begin = out.len()
     let root = inn.mesh.v3(x, 0.0, z)
     for side in [-1.0f32, 1.0] {
@@ -189,12 +189,12 @@ pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look
     }
     part(mut out, root, yaw, inn.mesh.v3(0.0, 0.78 + sway, 0.0), inn.mesh.v3(0.46, 0.56, 0.28), 0.0, look.dress, inn.mesh.DRESS)
     part(mut out, root, yaw, inn.mesh.v3(0.0, 0.56, 0.0), inn.mesh.v3(0.48, 0.07, 0.3), 0.0, inn.mesh.TIMBER)
-    part(mut out, root, yaw, inn.mesh.v3(0.0, 0.8 + sway, -0.17), inn.mesh.v3(0.52, 0.6, 0.06), 0.0, look.cloak, inn.mesh.PERSON_CLOAK)
-    part(mut out, root, yaw, inn.mesh.v3(0.0, 1.04 + sway, 0.0), inn.mesh.v3(0.54, 0.1, 0.34), 0.0, look.cloak, inn.mesh.PERSON_CLOAK)
+    part(mut out, root, yaw, inn.mesh.v3(0.0, 0.8 + sway, -0.17), inn.mesh.v3(0.52, 0.6, 0.06), 0.0, look.cloak, inn.mesh.CHARACTER_CLOAK)
+    part(mut out, root, yaw, inn.mesh.v3(0.0, 1.04 + sway, 0.0), inn.mesh.v3(0.54, 0.1, 0.34), 0.0, look.cloak, inn.mesh.CHARACTER_CLOAK)
     for side in [-1.0f32, 1.0] {
         part(mut out, root, yaw, inn.mesh.v3(0.28 * side, 0.8 + sway, 0.12), inn.mesh.v3(0.13, 0.14, 0.42), 0.0, look.sleeves, inn.mesh.SLEEVES)
     }
-    head(mut out, mut persons, begin, root, yaw, 1.06 + sway, 0.0, look)
+    head(mut out, mut characters, begin, root, yaw, 1.06 + sway, 0.0, look)
 }
 
 priv fn colour(p: u32, name: str, value: u32) needs { inn.host.Gl } {
@@ -202,16 +202,16 @@ priv fn colour(p: u32, name: str, value: u32) needs { inn.host.Gl } {
     inn.host.Gl.set(p, std.bytes.of_str(name), c.x, c.y, c.z, 1.0)
 }
 
-// Draws one person with the colours of their Look and the coordinates of their head.
-pub fn draw(p: u32, person: Person, opened: f32) needs { inn.host.Gl } {
-    colour(p, "u_skin", person.look.skin)
-    colour(p, "u_hair", person.look.hair)
-    colour(p, "u_dress", person.look.dress)
-    colour(p, "u_sleeves", person.look.sleeves)
-    colour(p, "u_cloak", person.look.cloak)
-    let h = person.head
-    let f = person.facing
+// Draws one character with the colours of their Look and the coordinates of their head.
+pub fn draw(p: u32, character: Character, opened: f32) needs { inn.host.Gl } {
+    colour(p, "u_skin", character.look.skin)
+    colour(p, "u_hair", character.look.hair)
+    colour(p, "u_dress", character.look.dress)
+    colour(p, "u_sleeves", character.look.sleeves)
+    colour(p, "u_cloak", character.look.cloak)
+    let h = character.head
+    let f = character.facing
     inn.host.Gl.set(p, std.bytes.of_str("u_head"), h.x, h.y, h.z, opened)
     inn.host.Gl.set(p, std.bytes.of_str("u_head_facing"), f.x, f.y, f.z, 0.0)
-    inn.host.Gl.draw_range(person.start, person.end - person.start)
+    inn.host.Gl.draw_range(character.start, character.end - character.start)
 }

@@ -38,12 +38,12 @@ pub const WOOD_X: f32 = 3.0
 pub const WOOD_Y: f32 = 4.0
 pub const WOOD_Z: f32 = 5.0
 
-// Person materials. The shader takes their colours from the person's uniform values.
+// Character materials. The shader takes their colours from the character's uniform values.
 pub const SKIN: f32 = 6.0
 pub const HAIR: f32 = 7.0
 pub const DRESS: f32 = 8.0
 pub const SLEEVES: f32 = 9.0
-pub const PERSON_CLOAK: f32 = 10.0
+pub const CHARACTER_CLOAK: f32 = 10.0
 pub const FACE: f32 = 11.0
 
 // Sets the material of every vertex added since start.
