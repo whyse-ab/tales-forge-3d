@@ -187,14 +187,10 @@ fn prepare(mut g: Game) needs { inn.host.Gl } {
     g.ready = true
 }
 
-// keys: bit 1 = W (up the screen), 2 = S, 4 = A (left), 8 = D (right).
 fn step_move(mut g: Game, dt: f32) {
-    let k = g.keys
-    let fwd: f32 = (if k & 1 != 0 { 1.0 } else { 0.0 }) - (if k & 2 != 0 { 1.0 } else { 0.0 })
-    let side: f32 = (if k & 8 != 0 { 1.0 } else { 0.0 }) - (if k & 4 != 0 { 1.0 } else { 0.0 })
-    if fwd != 0.0 || side != 0.0 {
+    let d = rules.camera.walk_direction(current_camera(g), g.keys)
+    if d.x != 0.0 || d.z != 0.0 {
         rules.walk.cancel(mut g.player)
-        let d = rules.camera.walk_direction(current_camera(g), k)
         let dx = d.x
         let dz = d.z
         g.player.spot = rules.collision.walk(g.place, g.player.spot, dx * SPEED * dt, dz * SPEED * dt)
