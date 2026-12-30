@@ -41,6 +41,93 @@ pub fn turned(outline: [f32], sides: u64) -> Vec<Point> {
     move out
 }
 
+// A point of a turned shape and the smooth normal at that point.
+@derive(Copy, Eq)
+pub struct SmoothVertex {
+    pub position: Point
+    pub normal: Point
+}
+
+// The outward normal of one segment of an outline, in radius and height.
+priv fn segment_normal(outline: [f32], j: u64) -> Point {
+    let dr = outline[(j + 1) * 2] - outline[j * 2]
+    let dy = outline[(j + 1) * 2 + 1] - outline[j * 2 + 1]
+    unit(point(dy, -dr, 0.0))
+}
+
+// The unique vertices of a smooth turned shape, one ring of sides for each outline point.
+pub fn turned_grid(outline: [f32], sides: u64) -> Vec<SmoothVertex> {
+    let count = outline.len() / 2
+    let cosines: Vec<f32> = []
+    let sines: Vec<f32> = []
+    for i in 0..sides {
+        let a = std.f32.TAU * i.to_f32() / sides.to_f32()
+        cosines.push(std.f32.cos(a))
+        sines.push(std.f32.sin(a))
+    }
+    let segments: Vec<Point> = []
+    for j in 0..(count - 1) {
+        segments.push(segment_normal(outline, j))
+    }
+    let out: Vec<SmoothVertex> = Vec.with_capacity<SmoothVertex>(count * sides)
+    for j in 0..count {
+        let n = if j == 0 && outline[0] == 0.0 {
+            point(0.0, -1.0, 0.0)
+        } else if j == count - 1 && outline[j * 2] == 0.0 {
+            point(0.0, 1.0, 0.0)
+        } else if j == 0 {
+            segments[0]
+        } else if j == count - 1 {
+            segments[j - 1]
+        } else {
+            let a = segments[j - 1]
+            let b = segments[j]
+            unit(point(a.x + b.x, a.y + b.y, 0.0))
+        }
+        for i in 0..sides {
+            out.push(ring_vertex(outline[j * 2], outline[j * 2 + 1], n, cosines[i], sines[i]))
+        }
+    }
+    move out
+}
+
+// Spins the same outline as turned, with a smooth normal at every vertex.
+// Neighbouring segments share the average of their normals.
+pub fn turned_smooth(outline: [f32], sides: u64) -> Vec<SmoothVertex> {
+    let grid = turned_grid(outline, sides)
+    let count = outline.len() / 2
+    let out: Vec<SmoothVertex> = []
+    for j in 1..count {
+        let r0 = outline[(j - 1) * 2]
+        let r1 = outline[j * 2]
+        for i in 0..sides {
+            let next = (i + 1) % sides
+            let b0 = grid[(j - 1) * sides + i]
+            let b1 = grid[(j - 1) * sides + next]
+            let t0 = grid[j * sides + i]
+            let t1 = grid[j * sides + next]
+            if r1 > 0.0 {
+                out.push(b0)
+                out.push(t0)
+                out.push(t1)
+            }
+            if r0 > 0.0 {
+                out.push(b0)
+                out.push(t1)
+                out.push(b1)
+            }
+        }
+    }
+    move out
+}
+
+priv fn ring_vertex(r: f32, y: f32, n: Point, c: f32, s: f32) -> SmoothVertex {
+    SmoothVertex {
+        position: point(r * c, y, r * s),
+        normal: unit(point(n.x * c, n.y, n.x * s)),
+    }
+}
+
 // A board centred in a horizontal surface. Its length runs along x.
 @derive(Copy, Eq)
 pub struct Plank {

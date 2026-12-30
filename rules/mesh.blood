@@ -1,5 +1,5 @@
 // Triangle meshes built in code. Each vertex has a position, a normal, a colour and a material id.
-namespace inn.mesh
+namespace rules.mesh
 
 @derive(Copy)
 pub struct V3 { x: f32, y: f32, z: f32 }
@@ -175,5 +175,60 @@ pub fn shaped(mut out: Vec<f32>, shape: [rules.shapes.Point], spot: V3, size: V3
     for i in 0..(shape.len() / 3) {
         tri(mut out, shape_point(shape[i * 3], spot, size), shape_point(shape[i * 3 + 1], spot, size),
             shape_point(shape[i * 3 + 2], spot, size), colour)
+    }
+}
+
+// Adds a smooth turned shape, scaled on each axis, turned by yaw and lean, and moved to the spot.
+// The size is positive on every axis. Each ring vertex is transformed once.
+pub fn smooth_turned(mut out: Vec<f32>, outline: [f32], sides: u64, spot: V3, size: V3, yaw: f32, lean: f32, colour: V3) {
+    let grid = rules.shapes.turned_grid(outline, sides)
+    let cl = std.f32.cos(lean)
+    let sl = std.f32.sin(lean)
+    let cy = std.f32.cos(yaw)
+    let sy = std.f32.sin(yaw)
+    let placed: Vec<(V3, V3)> = Vec.with_capacity<(V3, V3)>(grid.len())
+    for v in grid {
+        let x = v.position.x * size.x
+        let y = v.position.y * size.y
+        let z = v.position.z * size.z
+        let py = y * cl - z * sl
+        let pz = y * sl + z * cl
+        let p = v3(spot.x + x * cy + pz * sy, spot.y + py, spot.z - x * sy + pz * cy)
+
+        // Normals use the inverse scale, so they stay perpendicular to a stretched surface.
+        let nx = v.normal.x / size.x
+        let ny = v.normal.y / size.y
+        let nz = v.normal.z / size.z
+        let len = std.f32.sqrt(nx * nx + ny * ny + nz * nz)
+        let ux = nx / len
+        let uy = ny / len
+        let uz = nz / len
+        let ry = uy * cl - uz * sl
+        let rz = uy * sl + uz * cl
+        let n = v3(ux * cy + rz * sy, ry, -ux * sy + rz * cy)
+        placed.push((p, n))
+    }
+    let count = outline.len() / 2
+    out.reserve(count * sides * 2 * STRIDE)
+    for j in 1..count {
+        let r0 = outline[(j - 1) * 2]
+        let r1 = outline[j * 2]
+        for i in 0..sides {
+            let next = (i + 1) % sides
+            let b0 = placed[(j - 1) * sides + i]
+            let b1 = placed[(j - 1) * sides + next]
+            let t0 = placed[j * sides + i]
+            let t1 = placed[j * sides + next]
+            if r1 > 0.0 {
+                push_v(mut out, b0.0, b0.1, colour)
+                push_v(mut out, t0.0, t0.1, colour)
+                push_v(mut out, t1.0, t1.1, colour)
+            }
+            if r0 > 0.0 {
+                push_v(mut out, b0.0, b0.1, colour)
+                push_v(mut out, t1.0, t1.1, colour)
+                push_v(mut out, b1.0, b1.1, colour)
+            }
+        }
     }
 }

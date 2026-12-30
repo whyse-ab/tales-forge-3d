@@ -33,7 +33,7 @@ pub fn leaves(mut out: Vec<f32>, clearing: rules.stress.Clearing) {
             let around = random(i, 2, t.seed) * std.f32.TAU
             let ring = std.f32.sqrt(1.0 - u * u)
             let depth = 0.45 + 0.55 * random(i, 3, t.seed)
-            let centre = inn.mesh.v3(
+            let centre = rules.mesh.v3(
                 t.x + ring * std.f32.cos(around) * t.crown * 0.78 * depth,
                 t.height * 0.73 + u * t.height * 0.19 * depth,
                 t.z + ring * std.f32.sin(around) * t.crown * 0.78 * depth)
@@ -42,15 +42,15 @@ pub fn leaves(mut out: Vec<f32>, clearing: rules.stress.Clearing) {
             let size = 0.85 + random(i, 6, t.seed) * 0.45
             let h = size * 0.5
             let tone = random(i, 7, t.seed)
-            let c = inn.mesh.v3(0.25 + tone * 0.16, 0.39 + tone * 0.19, 0.13 + tone * 0.07)
-            inn.mesh.quad(mut out,
-                inn.mesh.place(inn.mesh.v3(-h, 0.0, -h), centre, turn, tilt),
-                inn.mesh.place(inn.mesh.v3(h, 0.0, -h), centre, turn, tilt),
-                inn.mesh.place(inn.mesh.v3(h, 0.0, h), centre, turn, tilt),
-                inn.mesh.place(inn.mesh.v3(-h, 0.0, h), centre, turn, tilt), c)
+            let c = rules.mesh.v3(0.25 + tone * 0.16, 0.39 + tone * 0.19, 0.13 + tone * 0.07)
+            rules.mesh.quad(mut out,
+                rules.mesh.place(rules.mesh.v3(-h, 0.0, -h), centre, turn, tilt),
+                rules.mesh.place(rules.mesh.v3(h, 0.0, -h), centre, turn, tilt),
+                rules.mesh.place(rules.mesh.v3(h, 0.0, h), centre, turn, tilt),
+                rules.mesh.place(rules.mesh.v3(-h, 0.0, h), centre, turn, tilt), c)
         }
     }
-    inn.mesh.set_material(mut out, start, inn.mesh.LEAVES)
+    rules.mesh.set_material(mut out, start, rules.mesh.LEAVES)
 }
 
 pub fn trunks(mut out: Vec<f32>, clearing: rules.stress.Clearing) {
@@ -59,8 +59,8 @@ pub fn trunks(mut out: Vec<f32>, clearing: rules.stress.Clearing) {
     let trunk = rules.shapes.turned(outline, 8)
     for t in clearing.trees {
         let tone = random(0, 8, t.seed)
-        inn.mesh.shaped(mut out, trunk, inn.mesh.v3(t.x, 0.0, t.z),
-            inn.mesh.v3(t.radius, t.height, t.radius), inn.props.shade(inn.mesh.OAK, 0.65 + tone * 0.25))
+        rules.mesh.shaped(mut out, trunk, rules.mesh.v3(t.x, 0.0, t.z),
+            rules.mesh.v3(t.radius, t.height, t.radius), inn.props.shade(rules.mesh.OAK, 0.65 + tone * 0.25))
     }
-    inn.mesh.set_material(mut out, start, inn.mesh.WOOD_Y)
+    rules.mesh.set_material(mut out, start, rules.mesh.WOOD_Y)
 }

@@ -45,6 +45,13 @@ The shadow cost is the difference between shadows on and shadows off at the same
 | iPhone | Default | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
 | iPhone | Double | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
 
+### Rounded characters (#42)
+
+| Device | Density | Shadows | FPS | CPU ms | GPU scene ms | GPU shadow ms | GPU glow ms | Triangles | Draw calls |
+|---|---|---|---|---|---|---|---|---|---|
+| Mac | Default | On | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
+| iPhone | Default | On | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
+
 ## Why
 
 - Leaves cause overdraw, and shadows draw the scene twice. These two parts are the main performance risks.

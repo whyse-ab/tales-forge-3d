@@ -85,7 +85,7 @@ pub fn create() -> Fire needs { inn.host.Gl } {
     }
 }
 
-pub fn draw(f: Fire, c: rules.camera.Cam, vp: [f32], time: f32, seed: u32, pos: inn.mesh.V3) needs { inn.host.Gl } {
+pub fn draw(f: Fire, c: rules.camera.Cam, vp: [f32], time: f32, seed: u32, pos: rules.mesh.V3) needs { inn.host.Gl } {
     let p = f.program
     inn.host.Gl.use_program(p)
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
@@ -94,8 +94,8 @@ pub fn draw(f: Fire, c: rules.camera.Cam, vp: [f32], time: f32, seed: u32, pos: 
     inn.host.Gl.set(p, std.bytes.of_str("u_right"), c.right.x, c.right.y, c.right.z, 0.0)
     inn.host.Gl.set(p, std.bytes.of_str("u_up"), c.up.x, c.up.y, c.up.z, 0.0)
     inn.host.Gl.set(p, std.bytes.of_str("u_fire"), time, 0.0, (seed % 65536).to_f32(), (seed / 65536).to_f32())
-    let ember = inn.mesh.rgb(inn.mesh.EMBER)
-    let amber = inn.mesh.rgb(inn.mesh.HEARTH)
+    let ember = rules.mesh.rgb(rules.mesh.EMBER)
+    let amber = rules.mesh.rgb(rules.mesh.HEARTH)
     inn.host.Gl.set(p, std.bytes.of_str("u_ember"), ember.x, ember.y, ember.z, 0.0)
     inn.host.Gl.set(p, std.bytes.of_str("u_amber"), amber.x, amber.y, amber.z, 0.0)
     inn.host.Gl.bind_layout(f.layout)
