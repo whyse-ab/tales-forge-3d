@@ -1,5 +1,5 @@
-// Click-to-go: a breadth-first search on a grid finds a path around furniture.
-namespace rules.path
+// Click-to-go: a breadth-first search on a grid finds a walk around furniture.
+namespace rules.walk
 
 const CELL: f32 = 0.25
 
@@ -20,8 +20,8 @@ fn open(c: u64, r: u64) -> bool {
     !rules.collision.blocked(p.x, p.z)
 }
 
-// The path from the player to the tapped spot, as points to walk through in order.
-// No path: the result is empty and found is false.
+// The walk from the player to the tapped spot, as points to walk through in order.
+// No walk: the result is empty and found is false.
 // The spot where the player already stands: the result is empty and found is true.
 pub struct Route { found: bool, points: Vec<rules.place.Spot> }
 

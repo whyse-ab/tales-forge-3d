@@ -25,12 +25,12 @@ test "a step that slides along a wall moves only along the wall" {
     assert same(p, at(6.3, 0.35))
 }
 
-// Click-to-go path
+// Click-to-go walk
 
-test "a tap on open floor gives a path that reaches it around furniture" {
+test "a tap on open floor gives a walk that reaches it around furniture" {
     let from = at(5.7, 2.0)
     let to = at(5.7, 5.8)
-    let r = rules.path.route(from, to)
+    let r = rules.walk.route(from, to)
     assert r.found
     assert !r.points.is_empty()
     let last = r.points[r.points.len() - 1]
@@ -41,7 +41,7 @@ test "a tap on open floor gives a path that reaches it around furniture" {
         p = q
     }
     assert same(p, to)
-    // The straight line crosses the table, so the path must go around it.
+    // The straight line crosses the table, so the walk must go around it.
     let around = false
     for q in r.points {
         if q.x < 4.3 || q.x > 7.1 { around = true }
@@ -49,17 +49,17 @@ test "a tap on open floor gives a path that reaches it around furniture" {
     assert around
 }
 
-test "a tap on a wall or furniture gives no path, and the player stays put" {
+test "a tap on a wall or furniture gives no walk, and the player stays put" {
     let from = at(6.0, 1.2)
-    let wall = rules.path.route(from, at(6.0, 8.95))
+    let wall = rules.walk.route(from, at(6.0, 8.95))
     assert !wall.found && wall.points.is_empty()
-    let table = rules.path.route(from, at(5.7, 3.8))
+    let table = rules.walk.route(from, at(5.7, 3.8))
     assert !table.found && table.points.is_empty()
 }
 
-test "a tap on the spot where the player already stands gives an empty path" {
+test "a tap on the spot where the player already stands gives an empty walk" {
     let from = at(6.0, 1.2)
-    let r = rules.path.route(from, at(6.05, 1.25))
+    let r = rules.walk.route(from, at(6.05, 1.25))
     assert r.found && r.points.is_empty()
 }
 

@@ -28,13 +28,13 @@ pub fn new() -> Cam {
 }
 
 pub fn fire() -> Cam {
-    let h = inn.room.hearth()
+    let h = inn.space.hearth()
     let target = inn.mesh.v3(h.x + 1.2, h.y + 1.05, h.z)
     looking(target, inn.mesh.v3(target.x + 12.0, target.y + 4.0, target.z - 1.0), 1.85, 1.85)
 }
 
 pub fn stone() -> Cam {
-    let h = inn.room.hearth()
+    let h = inn.space.hearth()
     let target = inn.mesh.v3(h.x + 1.2, h.y + 1.35, h.z)
     looking(target, inn.mesh.v3(target.x + 8.0, target.y + 3.0, target.z - 3.0), 1.75, 1.75)
 }
@@ -58,7 +58,7 @@ fn looking(target: inn.mesh.V3, eye: inn.mesh.V3, half_h: f32, min_half_w: f32) 
 }
 
 // Column-major view-projection for WebGL.
-// On a tall phone screen, zoom out so the room still fits across.
+// On a tall phone screen, zoom out so the space still fits across.
 fn half_height(c: Cam, aspect: f32) -> f32 {
     if aspect < 1.0 { c.min_half_w / aspect } else { c.half_h }
 }

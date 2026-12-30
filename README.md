@@ -60,8 +60,8 @@ The script writes `contact-sheet.png` in the repository root. It shows the inn, 
 
 ## Layout
 
-- `rules/`: the place, collision, click-to-go paths, Brenna's talk, blinking, the surface texture and the prop shapes, with unit tests.
-- `inn/`: the browser build. It builds the room and the people in code and draws them with WebGL2.
+- `rules/`: the place, collision, click-to-go walks, Brenna's talk, blinking, the surface texture and the prop shapes, with unit tests.
+- `inn/`: the browser build. It builds the space and the characters in code and draws them with WebGL2.
 - `web/`: the static page and the JavaScript host that connects Blood to WebGL2.
 
 ## Docs
