@@ -11,8 +11,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = join(root, "web");
 const output = join(root, "contact-sheet.png");
-const assets = process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood"];
+const assets = process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
 const seeds = [1, 2, 3, 4];
+// Brenna's seeds include a closed blink (6) and a half-closed blink (17).
+const seedsFor = (asset) => asset === "brenna" ? [1, 2, 6, 17] : seeds;
 const lights = ["dusk", "day"];
 const width = 640;
 const height = 480;
@@ -188,7 +190,7 @@ try {
   const tiles = [];
   for (const asset of assets) {
     for (const light of lights) {
-      for (const seed of seeds) {
+      for (const seed of seedsFor(asset)) {
         const url = base + "/?" + new URLSearchParams({ asset, seed: String(seed), light });
         await send("Page.navigate", { url });
         await until(async () => {

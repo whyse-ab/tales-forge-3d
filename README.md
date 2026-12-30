@@ -33,7 +33,7 @@ Open http://localhost:8123/.
 - Desktop: walk with WASD or the arrow keys. Click to go to a spot.
 - Phone: tap to go to a spot.
 - Walk up to the bar to talk to Brenna.
-- Add `?freeze=1` to the address to see Brenna stand still while she waits for the reply. The hearth fire and its light also stay at a fixed moment.
+- Add `?freeze=1` to the address to see Brenna stand still while she waits for the reply. The hearth fire and its light also stay at a fixed moment, and the characters keep their eyes open.
 
 ## Reviewing assets
 
@@ -43,7 +43,8 @@ Open `?asset=inn&seed=2&light=day` to see one asset from a fixed camera at a fix
 - `asset=fire` shows the hearth close up.
 - `asset=stone` shows the hearth rocks close up.
 - `asset=wood` shows the barrels, mugs and planks close up.
-- `seed` takes a whole number from 0 to 4294967295. The seed changes the shape of the flame, the surface texture, the planks and the hearth rocks.
+- `asset=brenna` shows Brenna's face and upper body close up.
+- `seed` takes a whole number from 0 to 4294967295. The seed changes the shape of the flame, the surface texture, the planks, the hearth rocks and the blink timing.
 - `light=dusk` uses the normal lighting and is the default. `light=day` uses brighter, cooler light for review.
 
 An unknown asset or a missing seed shows the normal game.
@@ -55,11 +56,11 @@ To make a sheet locally, use Node 24 and Chrome or Chromium:
 node tools/contact_sheet.mjs
 ```
 
-The script writes `contact-sheet.png` in the repository root. It shows the inn, the fire, the stone and the wood. Add the name of one asset, such as `node tools/contact_sheet.mjs fire`, to show only that asset. Pull requests that change assets or their tools run the **Contact sheet** workflow. Open the workflow run's summary and download the `contact-sheet` artifact.
+The script writes `contact-sheet.png` in the repository root. It shows the inn, the fire, the stone, the wood and Brenna. Add the name of one asset, such as `node tools/contact_sheet.mjs fire`, to show only that asset. Pull requests that change assets or their tools run the **Contact sheet** workflow. Open the workflow run's summary and download the `contact-sheet` artifact.
 
 ## Layout
 
-- `rules/`: the place, collision, click-to-go paths, Brenna's talk, the surface texture and the prop shapes, with unit tests.
+- `rules/`: the place, collision, click-to-go paths, Brenna's talk, blinking, the surface texture and the prop shapes, with unit tests.
 - `inn/`: the browser build. It builds the room and the people in code and draws them with WebGL2.
 - `web/`: the static page and the JavaScript host that connects Blood to WebGL2.
 

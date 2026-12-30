@@ -1,0 +1,52 @@
+// Blinking: each window of a few seconds has one short blink at a varied moment.
+namespace rules.blink
+
+priv const WINDOW: f32 = 3.6
+
+priv fn centre(cycle: u32, seed: u32, character: u32) -> f32 {
+    0.7 + 2.2 * rules.surface_noise.hash(cycle + 1, character + 1, seed ^ 0x6b43a9b5)
+}
+
+// Returns 1 for open eyes and 0 for closed eyes.
+pub fn openness(time: f32, seed: u32, character: u32) -> f32 {
+    let cycle = (time / WINDOW).to_u32()
+    let local = time - cycle.to_f32() * WINDOW
+    let distance = std.f32.abs(local - centre(cycle, seed, character))
+    std.f32.clamp((distance - 0.025) / 0.095, 0.0, 1.0)
+}
+
+test "eyes close briefly and the time between blinks varies" {
+    let starts: Vec<f32> = []
+    let was_closed = false
+    let closed: u32 = 0
+    for i in 0..3000 {
+        let t = i.to_f32() * 0.01
+        let opened = openness(t, 0, 1)
+        assert opened >= 0.0 && opened <= 1.0
+        let is_closed = opened < 0.5
+        if is_closed {
+            closed += 1
+            if !was_closed { starts.push(t) }
+        }
+        was_closed = is_closed
+    }
+    assert starts.len() >= 6 && starts.len() <= 10
+    assert closed < 300
+    let first_gap = starts[1] - starts[0]
+    let varied = false
+    for i in 1..starts.len() {
+        let gap = starts[i] - starts[i - 1]
+        assert gap > 1.5 && gap < 5.9
+        if std.f32.abs(gap - first_gap) > 0.1 { varied = true }
+    }
+    assert varied
+}
+
+test "the seed changes when the eyes blink" {
+    let different = false
+    for i in 0..720 {
+        let t = i.to_f32() * 0.01
+        if openness(t, 1, 1) != openness(t, 2, 1) { different = true }
+    }
+    assert different
+}

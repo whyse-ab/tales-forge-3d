@@ -44,6 +44,12 @@ pub fn wood() -> Cam {
     looking(target, inn.mesh.v3(target.x + 0.6, target.y + 4.0, target.z - 8.0), 1.4, 1.85)
 }
 
+pub fn brenna() -> Cam {
+    let b = rules.place.brenna()
+    let target = inn.mesh.v3(b.x, 1.32, b.z)
+    looking(target, inn.mesh.v3(target.x + 1.2, target.y + 0.8, target.z - 4.0), 0.43, 0.43)
+}
+
 fn looking(target: inn.mesh.V3, eye: inn.mesh.V3, half_h: f32, min_half_w: f32) -> Cam {
     let fwd = norm(inn.mesh.v3(target.x - eye.x, target.y - eye.y, target.z - eye.z))
     let right = norm(cross(fwd, inn.mesh.v3(0.0, 1.0, 0.0)))

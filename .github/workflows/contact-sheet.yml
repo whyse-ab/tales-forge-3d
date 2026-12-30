@@ -6,6 +6,7 @@ on:
       - 'inn/**'
       - 'rules/surface_noise.blood'
       - 'rules/shapes.blood'
+      - 'rules/blink.blood'
       - 'web/**'
       - 'tools/**'
       - 'build.sh'
