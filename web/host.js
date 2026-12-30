@@ -4,7 +4,7 @@ import { Socket } from "./phoenix.js";
 const params = new URLSearchParams(location.search);
 // Later assets add their review drawing function here.
 const reviewView = (view) => (exports, game, seed, light) =>
-  exports.inn_review(game, seed, light === "day" ? 1 : 0, view);
+  exports.inn_review(game, seed, light === "neutral" ? 1 : 0, view);
 const assets = new Map([
   ["inn", reviewView(0)],
   ["inn-generated", reviewView(5)],
@@ -19,8 +19,9 @@ const assetKey = assetName === "inn" && layout === "generated" ? "inn-generated"
 const rawSeedText = params.get("seed") ?? "";
 const seedText = rawSeedText === "" && assetKey === "inn-generated" ? "1" : rawSeedText;
 const seed = Number(seedText);
-const light = params.get("light") === "day" ? "day" : "dusk";
-const review = /^\d+$/.test(seedText) && seed <= 4294967295 ? assets.get(assetKey) : null;
+const light = params.get("light") ?? "dusk";
+const knownLight = light === "dusk" || light === "neutral";
+const review = knownLight && /^\d+$/.test(seedText) && seed <= 4294967295 ? assets.get(assetKey) : null;
 
 if (review) {
   for (const id of ["scroll", "chat", "access", "hint", "fps"]) {

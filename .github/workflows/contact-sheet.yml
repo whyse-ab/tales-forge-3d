@@ -12,7 +12,13 @@ on:
       - 'rules/blink.blood'
       - 'web/**'
       - 'tools/**'
+      - 'docs/art/moodboard.png'
+      - '.github/workflows/contact-sheet.yml'
       - 'build.sh'
+
+concurrency:
+  group: contact-sheet-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -21,6 +27,9 @@ jobs:
   contact-sheet:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
       - name: Install clang and wasm-ld
@@ -45,3 +54,71 @@ jobs:
           if-no-files-found: error
       - name: Link to the contact sheet
         run: echo "Download the contact-sheet artifact from [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Show the contact sheet on the pull request
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "The pull request has a newer commit. Its workflow will update the contact sheet."
+            exit 0
+          fi
+
+          branch=contact-sheets
+          file="pr-$PR_NUMBER.png"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/contact-sheets.index"
+          blob=$(git hash-object -w contact-sheet.png)
+          pushed=false
+          for attempt in 1 2 3 4 5; do
+            rm -f "$GIT_INDEX_FILE"
+            status=0
+            git ls-remote --exit-code --heads origin "refs/heads/$branch" > /dev/null || status=$?
+            parents=()
+            if [ "$status" -eq 0 ]; then
+              git fetch --no-tags --depth=1 origin "refs/heads/$branch"
+              parent=$(git rev-parse FETCH_HEAD)
+              git read-tree "$parent"
+              parents=(-p "$parent")
+            elif [ "$status" -eq 2 ]; then
+              git read-tree --empty
+            else
+              exit "$status"
+            fi
+            git update-index --add --cacheinfo "100644,$blob,$file"
+            tree=$(git write-tree)
+            commit=$(git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit-tree "$tree" "${parents[@]}" -m "Update contact sheet for pull request #$PR_NUMBER")
+            if git push origin "$commit:refs/heads/$branch"; then
+              pushed=true
+              break
+            fi
+            sleep "$attempt"
+          done
+          if [ "$pushed" != true ]; then
+            echo "The contact sheet could not be saved to the $branch branch." >&2
+            exit 1
+          fi
+
+          image="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$commit/$file"
+          cat > "$RUNNER_TEMP/contact-sheet-comment.md" <<EOF
+          <!-- contact-sheet -->
+          **Contact sheet** for [$HEAD_SHA]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$HEAD_SHA)
+
+          ![Contact sheet]($image)
+          EOF
+
+          comment=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- contact-sheet -->"))) | .id' | sed -n '1p')
+          if [ -n "$comment" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment" \
+              -F "body=@$RUNNER_TEMP/contact-sheet-comment.md" > /dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+              -F "body=@$RUNNER_TEMP/contact-sheet-comment.md" > /dev/null
+          fi

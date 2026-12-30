@@ -37,7 +37,7 @@ Open http://localhost:8123/.
 
 ## Reviewing assets
 
-Open `?asset=inn&seed=2&light=day` to see one asset from a fixed camera at a fixed time.
+Open `?asset=inn&seed=2&light=neutral` to see one asset from a fixed camera at a fixed time.
 
 - `asset=inn` shows the whole inn.
 - `asset=inn&layout=generated` shows the inn generated from `places/valley_inn.json`.
@@ -46,9 +46,9 @@ Open `?asset=inn&seed=2&light=day` to see one asset from a fixed camera at a fix
 - `asset=wood` shows the barrels, mugs and planks close up.
 - `asset=brenna` shows Brenna's face and upper body close up.
 - `seed` takes a whole number from 0 to 4294967295. The seed changes the shape of the flame, the surface texture, the planks, the hearth rocks and the blink timing.
-- `light=dusk` uses the normal lighting and is the default. `light=day` uses brighter, cooler light for review.
+- `light=dusk` uses the normal lighting and is the default when `light` is absent. `light=neutral` uses neutral white light for review only, so each asset keeps its own colours.
 
-An unknown asset or a missing seed shows the normal game.
+An unknown asset, an unknown light or a missing seed shows the normal game.
 
 To make a sheet locally, use Node 24 and Chrome or Chromium:
 
@@ -57,7 +57,9 @@ To make a sheet locally, use Node 24 and Chrome or Chromium:
 node tools/contact_sheet.mjs
 ```
 
-The script writes `contact-sheet.png` in the repository root. It shows the inn, the fire, the stone, the wood and Brenna. Add the name of one asset, such as `node tools/contact_sheet.mjs fire`, to show only that asset. Pull requests that change assets or their tools run the **Contact sheet** workflow. Open the workflow run's summary and download the `contact-sheet` artifact.
+The script writes `contact-sheet.png` in the repository root. It shows the inn, the generated inn, the fire, the stone, the wood and Brenna, at dusk and in neutral light. Each asset has four seeds. One tile is labelled **extreme** and uses a seed that pushes the variation. The seed definitions are in `rules/surface_noise.blood`. You can open each extreme seed in the browser like any other seed. The strip above the tiles shows the [mood board](docs/art/moodboard.png) and its palette as a reference. Add the name of one asset, such as `node tools/contact_sheet.mjs fire`, to show only that asset.
+
+Pull requests that change assets, the mood board or their tools run the **Contact sheet** workflow. For pull requests from this repository, the workflow stores the image on the `contact-sheets` branch and shows it in one pull request comment. Each new push updates that comment. Pull requests from forks provide their sheet as a downloadable `contact-sheet` artifact, which is also available for every run.
 
 ## Layout
 

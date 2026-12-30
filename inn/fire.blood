@@ -70,8 +70,13 @@ void main() {
     float n = 0.64 * noise(p) + 0.36 * noise(p * 2.1 + 3.7);
     float bend = (noise(vec2(y * 1.8 - u_fire.x * speed * 0.6, 2.3) + offset) - 0.5) * 0.9 * y;
     float width = pow(max(1.0 - y, 0.0), 0.85) * (0.72 + 0.28 * smoothstep(0.0, 0.16, y));
+    float contrast = 1.0;
+    if (u_fire.y > 0.5) {
+        bend = bend * 2.2 + 0.45 * y * y;
+        contrast = 1.8;
+    }
     float heat = 1.0 - abs(x - bend) / max(width, 0.001);
-    heat += (n - 0.5) * (0.45 + 1.05 * y) - 0.30 * y;
+    heat += (n - 0.5) * (0.45 + 1.05 * y) * contrast - 0.30 * y;
     float mask = smoothstep(0.0, 0.22, heat)
         * smoothstep(0.0, 0.12, y)
         * (1.0 - smoothstep(0.78, 1.0, y))
@@ -91,12 +96,12 @@ pub fn create() -> Fire needs { inn.host.Gl } {
     }
 }
 
-pub fn draw(f: Fire, c: inn.camera.Cam, vp: [f32], time: f32, seed: u32) needs { inn.host.Gl } {
+pub fn draw(f: Fire, c: inn.camera.Cam, vp: [f32], time: f32, seed: u32, extreme: bool = false) needs { inn.host.Gl } {
     let h = inn.space.hearth()
-    draw_at(f, c, vp, time, seed, inn.mesh.v3(h.x + 1.40, h.y + 0.20, h.z), h.x + 1.48)
+    draw_at(f, c, vp, time, seed, inn.mesh.v3(h.x + 1.40, h.y + 0.20, h.z), h.x + 1.48, extreme)
 }
 
-pub fn draw_at(f: Fire, c: inn.camera.Cam, vp: [f32], time: f32, seed: u32, pos: inn.mesh.V3, depth_x: f32) needs { inn.host.Gl } {
+pub fn draw_at(f: Fire, c: inn.camera.Cam, vp: [f32], time: f32, seed: u32, pos: inn.mesh.V3, depth_x: f32, extreme: bool = false) needs { inn.host.Gl } {
     let p = f.program
     inn.host.Gl.use_program(p)
     inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
@@ -105,7 +110,8 @@ pub fn draw_at(f: Fire, c: inn.camera.Cam, vp: [f32], time: f32, seed: u32, pos:
     inn.host.Gl.set(p, std.bytes.of_str("u_right"), c.right.x, c.right.y, c.right.z, 0.0)
     inn.host.Gl.set(p, std.bytes.of_str("u_up"), c.up.x, c.up.y, c.up.z, 0.0)
     inn.host.Gl.set(p, std.bytes.of_str("u_forward"), c.fwd.x, c.fwd.y, c.fwd.z, 0.0)
-    inn.host.Gl.set(p, std.bytes.of_str("u_fire"), time, 0.0, (seed % 65536).to_f32(), (seed / 65536).to_f32())
+    let variation = if extreme { 1.0 } else { 0.0 }
+    inn.host.Gl.set(p, std.bytes.of_str("u_fire"), time, variation, (seed % 65536).to_f32(), (seed / 65536).to_f32())
     let ember = inn.mesh.rgb(inn.mesh.EMBER)
     let amber = inn.mesh.rgb(inn.mesh.HEARTH)
     inn.host.Gl.set(p, std.bytes.of_str("u_ember"), ember.x, ember.y, ember.z, 0.0)

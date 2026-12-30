@@ -61,11 +61,14 @@ priv fn wood_tone(tone: u32) -> u32 {
 }
 
 // Neighbouring boards share their long edges. Each board stays inside the surface.
-pub fn planks(length: f32, width: f32, count: u64, seed: u32) -> Vec<Plank> {
+pub fn planks(length: f32, width: f32, count: u64, seed: u32, extreme: bool = false) -> Vec<Plank> {
     let weights: Vec<f32> = []
     let total: f32 = 0.0
     for i in 0..count {
-        let w = 0.9 + 0.2 * random(i, 1, seed)
+        let spread = random(i, 1, seed)
+        let w = if extreme {
+            if i % 2 == 0 { 0.45 + 0.2 * spread } else { 1.4 + 0.3 * spread }
+        } else { 0.9 + 0.2 * spread }
         weights.push(w)
         total += w
     }
@@ -74,8 +77,9 @@ pub fn planks(length: f32, width: f32, count: u64, seed: u32) -> Vec<Plank> {
     let tone = (random(0, 4, seed) * 3.0).to_u32() % 3
     for i in 0..count {
         let w = width * weights[i] / total
-        let left = length * 0.012 * random(i, 2, seed)
-        let right = length * 0.012 * random(i, 3, seed)
+        let ends = if extreme { 0.10 } else { 0.012 }
+        let left = length * ends * random(i, 2, seed)
+        let right = length * ends * random(i, 3, seed)
         if i > 0 {
             tone = (tone + 1 + (random(i, 4, seed) * 2.0).to_u32() % 2) % 3
         }
@@ -193,7 +197,7 @@ priv fn order_cap(move cap: Vec<Point>, n: Point) -> Vec<Point> {
 }
 
 // Cuts a ball with random planes. The rock fits inside -0.5 to 0.5 on each axis.
-pub fn rock(seed: u32) -> Vec<Point> {
+pub fn rock(seed: u32, extreme: bool = false) -> Vec<Point> {
     let outline: Vec<f32> = [0.0f32, -1.0]
     let rings: u64 = 6
     for j in 1..rings {
@@ -225,7 +229,7 @@ pub fn rock(seed: u32) -> Vec<Point> {
         let a = std.f32.TAU * (i.to_f32() * 0.381966 + 0.25 * random(i, 7, seed) + random(0, 8, seed))
         let r = std.f32.sqrt(1.0 - y * y)
         let n = point(r * std.f32.cos(a), y, r * std.f32.sin(a))
-        let d = 0.62 + 0.16 * random(i, 9, seed)
+        let d = if extreme { 0.35 + 0.20 * random(i, 9, seed) } else { 0.62 + 0.16 * random(i, 9, seed) }
         faces = cut(move faces, n, d)
     }
     let out: Vec<Point> = []
