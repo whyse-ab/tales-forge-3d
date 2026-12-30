@@ -57,9 +57,9 @@ To make a sheet locally, use Node 24 and Chrome or Chromium:
 node tools/contact_sheet.mjs
 ```
 
-The script writes `contact-sheet.png` in the repository root. It shows the inn, the generated inn, the fire, the stone, the wood and Brenna, at dusk and in neutral light. Each asset has four seeds. One tile is labelled **extreme** and uses a seed that pushes the variation. The seed definitions are in `rules/surface_noise.blood`. You can open each extreme seed in the browser like any other seed. The strip above the tiles shows the [mood board](docs/art/moodboard.png) and its palette as a reference. Add the name of one asset, such as `node tools/contact_sheet.mjs fire`, to show only that asset.
+The script writes `contact-sheet.png` in the repository root. It shows the inn, the generated inn, the fire, the stone, the wood and Brenna, at dusk and in neutral light. Each asset has four seeds. One tile is labelled **extreme** and uses an existing seed at the edge of the asset's range. The seed definitions are in `tools/contact_sheet.mjs`. You can open each extreme seed in the browser like any other seed. The strip above the tiles shows the [mood board](docs/art/moodboard.png) and its palette as a reference. The palette comes from `docs/vision.md`. Add the name of one asset, such as `node tools/contact_sheet.mjs fire`, to show only that asset.
 
-Pull requests that change assets, the mood board or their tools run the **Contact sheet** workflow. For pull requests from this repository, the workflow stores the image on the `contact-sheets` branch and shows it in one pull request comment. Each new push updates that comment. Pull requests from forks provide their sheet as a downloadable `contact-sheet` artifact, which is also available for every run.
+Pull requests that change assets, the mood board, its palette or their tools run the **Contact sheet** workflow. For pull requests from this repository, the workflow stores the image on the `contact-sheets` branch and shows it in one pull request comment. Each new push updates that comment. Pull requests from forks provide their sheet as a downloadable `contact-sheet` artifact, which is also available for every run.
 
 ## Layout
 

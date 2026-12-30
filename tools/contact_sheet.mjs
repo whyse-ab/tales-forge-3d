@@ -1,7 +1,7 @@
 // Builds a contact sheet of the assets for four seeds, at dusk and in neutral white light.
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, extname, join, resolve, sep } from "node:path";
@@ -13,11 +13,16 @@ const web = join(root, "web");
 const output = join(root, "contact-sheet.png");
 const assets = process.argv[2] ? [process.argv[2]] : ["inn", "inn-generated", "fire", "stone", "wood", "brenna"];
 const seeds = [1, 2, 3, 4];
-// The review seeds are defined once, in the Blood rules.
-const rules = readFileSync(join(root, "rules", "surface_noise.blood"), "utf8");
-const extremeSeeds = new Map([...rules.matchAll(/pub const EXTREME_(\w+): u32 = (\d+)/g)]
-  .map((match) => [match[1], Number(match[2])]));
-const extremeFor = (asset) => extremeSeeds.get(asset === "inn-generated" ? "GENERATED" : asset.toUpperCase());
+// Each asset uses an existing seed at the edge of its range for shapes, texture, offsets or blinking.
+const extremeSeeds = new Map([
+  ["inn", 162],
+  ["inn-generated", 19],
+  ["fire", 720],
+  ["stone", 233],
+  ["wood", 2711],
+  ["brenna", 31],
+]);
+const extremeFor = (asset) => extremeSeeds.get(asset);
 // Brenna keeps a fully open view and a half-closed blink (17). Her extreme seed closes her eyes.
 const seedsFor = (asset) => {
   const extreme = extremeFor(asset);
@@ -333,6 +338,11 @@ try {
   }
 
   const moodboard = "data:image/png;base64," + (await readFile(join(root, "docs", "art", "moodboard.png"))).toString("base64");
+  const vision = await readFile(join(root, "docs", "vision.md"), "utf8");
+  const paletteSection = vision.split(/^### Palette\s*$/m)[1]?.split(/^#{1,3} /m)[0] ?? "";
+  const palette = [...paletteSection.matchAll(/^\|\s*([^|]+?)\s*\|\s*`(#[0-9a-fA-F]{6})`\s*\|\s*$/gm)]
+    .map((match) => ({ name: match[1], colour: match[2] }));
+  if (palette.length === 0) throw new Error("The palette table in docs/vision.md is missing or empty.");
   await send("Page.navigate", { url: base + "/__contact_sheet" });
   await until(() => evaluate(`location.pathname === "/__contact_sheet" && document.readyState === "complete"`), "the contact sheet page");
 
@@ -381,17 +391,10 @@ try {
     }
 
     const paletteTop = 46 + scale + 16;
-    const sample = document.createElement("canvas");
-    sample.width = mood.width;
-    sample.height = mood.height;
-    const sampleCtx = sample.getContext("2d");
-    sampleCtx.drawImage(mood, 0, 0);
-    const names = ["Hearth amber", "Ember orange", "Firelit oak", "Dark timber", "Smoke grey", "Snow",
-      "Dusk blue", "Night blue", "Forest cloak", "Parchment", "Ink", "Rubric red"];
-    const paletteWidth = (canvas.width - 32) / names.length;
-    for (let i = 0; i < names.length; i++) {
-      const rgb = sampleCtx.getImageData(Math.floor((210 + i * 118) * sx), Math.floor(905 * sy), 1, 1).data;
-      const colour = "#" + [...rgb.slice(0, 3)].map((v) => v.toString(16).padStart(2, "0")).join("");
+    const palette = ${JSON.stringify(palette)};
+    const paletteWidth = (canvas.width - 32) / palette.length;
+    for (let i = 0; i < palette.length; i++) {
+      const { name, colour } = palette[i];
       const x = 16 + i * paletteWidth;
       ctx.fillStyle = colour;
       ctx.fillRect(x, paletteTop, paletteWidth - 10, 48);
@@ -400,7 +403,7 @@ try {
       ctx.strokeRect(x, paletteTop, paletteWidth - 10, 48);
       ctx.fillStyle = "#efe4c9";
       ctx.font = "20px sans-serif";
-      ctx.fillText(names[i], x, paletteTop + 66);
+      ctx.fillText(name, x, paletteTop + 66);
       ctx.fillText(colour, x, paletteTop + 90);
     }
     for (let i = 0; i < tiles.length; i++) {

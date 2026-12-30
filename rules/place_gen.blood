@@ -145,13 +145,8 @@ priv fn is_fixture(cell: CellKind, kind: FixtureKind) -> bool {
     cell == .Fixture(kind)
 }
 
-priv fn signed_noise(a: u32, b: u32, seed: u32, extreme: bool) -> f32 {
-    let v = rules.surface_noise.hash(a, b, seed) * 2.0 - 1.0
-    if extreme {
-        if v < 0.0 { return -3.0 }
-        return 3.0
-    }
-    v
+priv fn signed_noise(a: u32, b: u32, seed: u32) -> f32 {
+    rules.surface_noise.hash(a, b, seed) * 2.0 - 1.0
 }
 
 pub fn fixture_box(f: Fixture) -> rules.place.Box2 {
@@ -442,8 +437,6 @@ priv fn add_rect_group(
 }
 
 pub fn generate(desc: PlaceDesc, seed: u32, include_fixtures: bool) -> GeneratedPlace {
-    // The generated inn's extreme review seed moves fixtures and chairs to larger offsets.
-    let extreme = seed == rules.surface_noise.EXTREME_GENERATED
     let cols = desc.cols
     let rows = desc.rows
     let cell_m = desc.cell_m
@@ -484,17 +477,17 @@ pub fn generate(desc: PlaceDesc, seed: u32, include_fixtures: bool) -> Generated
                 let fseed = seed ^ ((c * 31 + r * 97 + 1).to_u32() * 7919u32)
                 if is_fixture(ch, .Barrel) {
                     let rad = 0.35 + rules.surface_noise.hash(c.to_u32(), r.to_u32(), seed ^ 0x3001) * 0.06
-                    let ox = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x3002, extreme) * 0.09
-                    let oz = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x3003, extreme) * 0.09
+                    let ox = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x3002) * 0.09
+                    let oz = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x3003) * 0.09
                     let (fx, fz) = keep_clear(base_x + ox, base_z + oz, rad, rad, width, depth, walls, openings)
                     fixtures.push(Fixture {
                         kind: FixtureKind.Barrel, cx: fx, cz: fz, half_x: rad, half_z: rad,
                         height: 0.96, yaw: 0.0, seed: fseed, material: mats.fixture,
                     })
                 } else if is_fixture(ch, .Table) {
-                    let ox = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x4001, extreme) * 0.14
-                    let oz = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x4002, extreme) * 0.14
-                    let yaw = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x4003, extreme) * 0.11
+                    let ox = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x4001) * 0.14
+                    let oz = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x4002) * 0.14
+                    let yaw = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x4003) * 0.11
                     let hx: f32 = 0.78
                     let hz: f32 = 0.52
                     let ca = std.f32.abs(std.f32.cos(yaw))
@@ -508,8 +501,8 @@ pub fn generate(desc: PlaceDesc, seed: u32, include_fixtures: bool) -> Generated
                     })
                     table_spots.push(rules.place.Spot { x: fx, z: fz })
                 } else if is_fixture(ch, .Store) {
-                    let ox = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x5001, extreme) * 0.10
-                    let oz = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x5002, extreme) * 0.10
+                    let ox = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x5001) * 0.10
+                    let oz = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x5002) * 0.10
                     let hx: f32 = 0.65
                     let hz: f32 = 0.55
                     let (fx, fz) = keep_clear(base_x + ox, base_z + oz, hx, hz, width, depth, walls, openings)
@@ -527,8 +520,8 @@ pub fn generate(desc: PlaceDesc, seed: u32, include_fixtures: bool) -> Generated
                 if cell_at(cells, cols, rows, c.to_i64(), r.to_i64()) == .Chair {
                     let base_x = (c.to_f32() + 0.5) * cell_m
                     let base_z = (rows.to_f32() - 0.5 - r.to_f32()) * cell_m
-                    let ox = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x6001, extreme) * 0.09
-                    let oz = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x6002, extreme) * 0.09
+                    let ox = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x6001) * 0.09
+                    let oz = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x6002) * 0.09
                     let (cx, cz) = keep_clear(base_x + ox, base_z + oz, 0.28, 0.28, width, depth, walls, openings)
                     let tx = cx
                     let tz = cz + 1.0
@@ -543,7 +536,7 @@ pub fn generate(desc: PlaceDesc, seed: u32, include_fixtures: bool) -> Generated
                             tz = t.z
                         }
                     }
-                    let jitter = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x6003, extreme) * 0.10
+                    let jitter = signed_noise(c.to_u32(), r.to_u32(), seed ^ 0x6003) * 0.10
                     let yaw = std.f32.atan2(tx - cx, tz - cz) + jitter
                     chairs.push(Chair { cx: cx, cz: cz, yaw: yaw, table_x: tx, table_z: tz, material: mats.fixture })
                 }

@@ -3,26 +3,6 @@ namespace rules.surface_noise
 
 pub const SIZE: u64 = 256
 
-// Each asset has one seed that pushes its variation during review.
-pub const EXTREME_INN: u32 = 162
-pub const EXTREME_FIRE: u32 = 720
-pub const EXTREME_STONE: u32 = 232
-pub const EXTREME_WOOD: u32 = 2711
-pub const EXTREME_BRENNA: u32 = 31
-pub const EXTREME_GENERATED: u32 = 19
-
-// The view numbers follow inn review: inn, fire, stone, wood, Brenna, generated inn.
-pub fn is_extreme(seed: u32, view: u32) -> bool {
-    let extreme = if view == 0 { EXTREME_INN }
-    else if view == 1 { EXTREME_FIRE }
-    else if view == 2 { EXTREME_STONE }
-    else if view == 3 { EXTREME_WOOD }
-    else if view == 4 { EXTREME_BRENNA }
-    else if view == 5 { EXTREME_GENERATED }
-    else { 0u32 }
-    seed == extreme
-}
-
 @overflow(wrap)
 pub fn hash(x: u32, y: u32, seed: u32) -> f32 {
     let h = seed ^ (x * 0x9e3779b9) ^ (y * 0x85ebca6b)

@@ -26,7 +26,6 @@ pub struct Game {
     ready: bool
     seed: u32
     neutral: bool
-    extreme: bool
     // Review view: 0 = the inn, 1 = fire, 2 = stone, 3 = wood, 4 = Brenna, 5 = generated inn.
     view: u32
     hearth_pos: inn.mesh.V3
@@ -121,11 +120,7 @@ void main() {
         light = vec3(0.62 + 0.18 * sky + 0.20 * key);
     }
     vec3 base = surface_colour(v_c, v_w, n, pixel, v_material);
-    float detail = surface_detail(v_w, n);
-    if (u_neutral.y > 0.5) {
-        detail = clamp(1.0 + (detail - 1.0) * 1.8, 0.45, 1.35);
-    }
-    vec3 c = base * detail * light;
+    vec3 c = base * surface_detail(v_w, n) * light;
     o = vec4(pow(c, vec3(0.85)), 1.0);
 }
 """
@@ -144,13 +139,13 @@ fn prepare(mut g: Game) needs { inn.host.Gl } {
     if g.ready { return }
     g.program = inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FS))
     let mesh = if g.view == 3 {
-        inn.space.wood_review(g.seed, g.extreme)
+        inn.space.wood_review(g.seed)
     } else if g.view == 5 {
         let gen = rules.place_gen.generate(rules.valley_inn_data.description(), g.seed, true)
         g.hearth_pos = inn.generated_space.hearth_fire_pos(gen)
-        inn.generated_space.build(gen, g.extreme)
+        inn.generated_space.build(gen)
     } else {
-        inn.space.build(g.seed, g.extreme)
+        inn.space.build(g.seed)
     }
     g.static_count = (mesh.len() / inn.mesh.STRIDE).to_u32()
     g.static_buf = inn.host.Gl.buffer()
@@ -284,12 +279,11 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)
     inn.host.Gl.set(p, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)
     let neutral = if g.neutral { 1.0 } else { 0.0 }
-    let extreme = if g.extreme { 1.0 } else { 0.0 }
-    inn.host.Gl.set(p, std.bytes.of_str("u_neutral"), neutral, extreme, 0.0, 0.0)
+    inn.host.Gl.set(p, std.bytes.of_str("u_neutral"), neutral, 0.0, 0.0, 0.0)
     inn.host.Gl.bind_layout(g.static_vao)
     inn.host.Gl.draw(g.static_count)
     if g.view == 5 {
-        inn.fire.draw_at(g.fire, cam, vp, fire_time, g.seed, g.hearth_pos, -100.0, g.extreme)
+        inn.fire.draw_at(g.fire, cam, vp, fire_time, g.seed, g.hearth_pos, -100.0)
     } else if g.view != 3 {
         let (dyn, characters) = build_characters(g)
         inn.host.Gl.bind_layout(g.dyn_vao)
@@ -301,7 +295,7 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
             let opened = if g.talk.keep_moving { rules.blink.openness(g.time, g.seed, id) } else { 1.0 }
             inn.characters.draw(p, character, opened)
         }
-        inn.fire.draw(g.fire, cam, vp, fire_time, g.seed, g.extreme)
+        inn.fire.draw(g.fire, cam, vp, fire_time, g.seed)
     }
     if hdr { inn.glow.finish(g.glow, g.width, g.height, flicker) }
 }
@@ -331,7 +325,6 @@ pub fn inn_new(keep_moving: u32) -> u64 {
         ready: false,
         seed: 0,
         neutral: false,
-        extreme: false,
         view: 0,
         hearth_pos: inn.mesh.v3(0.0, 0.0, 0.0),
         fire: inn.fire.Fire { program: 0, layout: 0 },
@@ -346,7 +339,6 @@ pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
     let g = std.hot.box_take<Game>(h)
     g.view = view
     g.seed = seed
-    g.extreme = rules.surface_noise.is_extreme(seed, view)
     g.neutral = neutral != 0
     g.time = 1.0
     provide { inn.host.Gl } { draw(mut g) }

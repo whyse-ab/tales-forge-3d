@@ -10,7 +10,7 @@
 - CI also uploads the contact sheet as a workflow artifact named `contact-sheet`. The job summary links to the run.
 - The contact sheet script uses Chrome or Chromium, either on the CI runner or on the local computer, with software WebGL2.
 - Review uses `light=neutral`, a neutral white light, in place of the former `day` preset. The neutral light applies only to review. An unknown light opens the normal game.
-- Each asset shows one labelled extreme seed among its four seeds. The extreme seed increases the variation for review. Each sheet has a strip above the tiles with the mood board and its palette.
+- Each asset shows one labelled extreme seed among its four seeds. The extreme seed is an existing seed at the edge of the asset's range of variation. Each sheet has a strip above the tiles with the mood board and the palette from `docs/vision.md`.
 
 ## Why
 

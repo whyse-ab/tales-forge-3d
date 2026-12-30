@@ -1,7 +1,7 @@
 // Draws a generated place from rules.place_gen.GeneratedPlace using the #8 texture and #9 shapes.
 namespace inn.generated_space
 
-priv fn build_floor(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace, extreme: bool) {
+priv fn build_floor(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) {
     let tiles_x: u64 = 16
     let tiles_z: u64 = 16
     let base_hex = match place.materials.floor {
@@ -18,7 +18,7 @@ priv fn build_floor(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace, ex
             let z0 = place.depth * j.to_f32() / tiles_z.to_f32()
             let z1 = place.depth * (j + 1).to_f32() / tiles_z.to_f32()
             let h = rules.surface_noise.hash(i.to_u32(), j.to_u32(), place.seed ^ 0x7001)
-            let k = if extreme { 0.68 + h * 0.40 } else { 0.80 + h * 0.18 }
+            let k = 0.80 + h * 0.18
             let c = inn.props.shade(base_hex, k)
             inn.mesh.quad(mut out,
                 inn.mesh.v3(x0, 0.0, z0), inn.mesh.v3(x0, 0.0, z1),
@@ -29,7 +29,7 @@ priv fn build_floor(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace, ex
 }
 
 // Draws a continuous wall run with subtle uneven plaster bays, stone plinth, timber posts and sagging beams.
-priv fn build_wall(mut out: Vec<f32>, w: rules.place_gen.WallSeg, seed: u32, beam_mat: rules.place_gen.Material, extreme: bool) {
+priv fn build_wall(mut out: Vec<f32>, w: rules.place_gen.WallSeg, seed: u32, beam_mat: rules.place_gen.Material) {
     let wall_mat = inn.props.surface_id(w.material)
     let beam_id = inn.props.surface_id(beam_mat)
     let plinth_h: f32 = if w.low { 0.18 } else { 0.28 }
@@ -51,8 +51,7 @@ priv fn build_wall(mut out: Vec<f32>, w: rules.place_gen.WallSeg, seed: u32, bea
         let t0 = s.to_f32() / segs.to_f32()
         let t1 = (s + 1).to_f32() / segs.to_f32()
         let mid = (t0 + t1) * 0.5
-        let variation = rules.surface_noise.hash(s.to_u32(), (span * 10.0).to_u32(), seed ^ 0x8101)
-        let tone = if extreme { 0.85 + variation * 0.30 } else { 0.96 + variation * 0.08 }
+        let tone = 0.96 + rules.surface_noise.hash(s.to_u32(), (span * 10.0).to_u32(), seed ^ 0x8101) * 0.08
         let bulge = (rules.surface_noise.hash(s.to_u32(), 17u32, seed ^ 0x8102) - 0.5) * 0.025
         let start = out.len()
         if w.horizontal {
@@ -185,7 +184,7 @@ priv fn build_stairs(mut out: Vec<f32>, op: rules.place_gen.Opening) {
     }
 }
 
-priv fn build_rock_row(mut out: Vec<f32>, x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, count: u64, seed: u32, extreme: bool) {
+priv fn build_rock_row(mut out: Vec<f32>, x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, count: u64, seed: u32) {
     let start = out.len()
     let n = count.to_f32()
     for i in 0..count {
@@ -194,12 +193,12 @@ priv fn build_rock_row(mut out: Vec<f32>, x0: f32, x1: f32, y0: f32, y1: f32, z0
         let size = inn.mesh.v3((x1 - x0) / n, y1 - y0, z1 - z0)
         let rseed = seed ^ ((i + 1).to_u32() * 7919u32)
         let k = 0.88 + 0.05 * (i % 4).to_f32()
-        inn.mesh.shaped(mut out, rules.shapes.rock(rseed, extreme), centre, size, inn.props.shade(inn.mesh.SMOKE, k))
+        inn.mesh.shaped(mut out, rules.shapes.rock(rseed), centre, size, inn.props.shade(inn.mesh.SMOKE, k))
     }
     inn.mesh.set_material(mut out, start, inn.mesh.STONE)
 }
 
-priv fn build_bar(mut out: Vec<f32>, f: rules.place_gen.Fixture, extreme: bool) {
+priv fn build_bar(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     let x0 = f.cx - f.half_x
     let x1 = f.cx + f.half_x
     let z0 = f.cz - f.half_z
@@ -209,7 +208,7 @@ priv fn build_bar(mut out: Vec<f32>, f: rules.place_gen.Fixture, extreme: bool) 
 
     inn.mesh.block(mut out, x0, z0 + 0.06, x1, z1, 0.0, f.height - 0.10, body_hex, mat)
     // Upright planks along the customer-facing south front of the bar.
-    let planks = rules.shapes.planks(f.height - 0.10, x1 - x0, 12, f.seed, extreme)
+    let planks = rules.shapes.planks(f.height - 0.10, x1 - x0, 12, f.seed)
     for p in planks {
         let start = out.len()
         inn.mesh.cube(mut out,
@@ -226,12 +225,12 @@ priv fn build_bar(mut out: Vec<f32>, f: rules.place_gen.Fixture, extreme: bool) 
     inn.props.candle(mut out, x1 - 0.35, f.height, f.cz)
 }
 
-priv fn build_table(mut out: Vec<f32>, f: rules.place_gen.Fixture, extreme: bool) {
+priv fn build_table(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     let body_hex = inn.props.surface_colour(f.material, inn.mesh.OAK)
     let mat = inn.props.surface_id(f.material)
     let top_y = f.height - 0.09
     // Plank tabletop rotated by seeded yaw.
-    for p in rules.shapes.planks(f.half_x * 2.0, f.half_z * 2.0, 4, f.seed, extreme) {
+    for p in rules.shapes.planks(f.half_x * 2.0, f.half_z * 2.0, 4, f.seed) {
         let spot = inn.mesh.place(inn.mesh.v3(p.x, top_y + 0.045, p.z), inn.mesh.v3(f.cx, 0.0, f.cz), f.yaw, 0.0)
         let tone = if f.material == .Wood { p.tone } else { body_hex }
         let start = out.len()
@@ -250,7 +249,7 @@ priv fn build_table(mut out: Vec<f32>, f: rules.place_gen.Fixture, extreme: bool
     inn.props.mug(mut out, mp.x, mp.y, mp.z)
 }
 
-priv fn build_hearth_brickwork(mut out: Vec<f32>, f: rules.place_gen.Fixture, extreme: bool) {
+priv fn build_hearth_brickwork(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     let x0 = f.cx - f.half_x
     let x1 = f.cx + f.half_x
     let z0 = f.cz - f.half_z
@@ -258,11 +257,11 @@ priv fn build_hearth_brickwork(mut out: Vec<f32>, f: rules.place_gen.Fixture, ex
     inn.mesh.block(mut out, x0, z0, x1, z1, 0.0, f.height, inn.mesh.SMOKE, inn.props.surface_id(f.material))
     // Tapered chimney cap.
     inn.mesh.block(mut out, x0 + 0.35, z0 + 0.08, x1 - 0.35, z1 - 0.08, f.height, f.height + 0.55, inn.mesh.SMOKE, inn.props.surface_id(f.material))
-    build_rock_row(mut out, x0, x1, 0.0, 0.45, z1 - 0.05, z1 + 0.14, 6, f.seed ^ 0x101, extreme)
-    build_rock_row(mut out, x0, x1, 1.85, 2.25, z1 - 0.05, z1 + 0.14, 6, f.seed ^ 0x102, extreme)
+    build_rock_row(mut out, x0, x1, 0.0, 0.45, z1 - 0.05, z1 + 0.14, 6, f.seed ^ 0x101)
+    build_rock_row(mut out, x0, x1, 1.85, 2.25, z1 - 0.05, z1 + 0.14, 6, f.seed ^ 0x102)
 }
 
-priv fn build_open_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture, extreme: bool) {
+priv fn build_open_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     let x0 = f.cx - f.half_x
     let x1 = f.cx + f.half_x
     let z0 = f.cz - f.half_z
@@ -270,7 +269,7 @@ priv fn build_open_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture, extreme
     let mat = inn.props.surface_id(f.material)
     // Raised stone hearth apron.
     inn.mesh.block(mut out, x0, z0, x1, z1, 0.0, 0.22, 0x6b645c, mat)
-    build_rock_row(mut out, x0, x1, 0.0, 0.24, z1 - 0.24, z1 + 0.08, 6, f.seed ^ 0x201, extreme)
+    build_rock_row(mut out, x0, x1, 0.0, 0.24, z1 - 0.24, z1 + 0.08, 6, f.seed ^ 0x201)
     // Stone cheek walls on west and east sides of the firebox.
     inn.mesh.block(mut out, x0, z0, x0 + 0.55, z0 + 1.35, 0.22, 1.75, inn.mesh.SMOKE, mat)
     inn.mesh.block(mut out, x1 - 0.55, z0, x1, z0 + 1.35, 0.22, 1.75, inn.mesh.SMOKE, mat)
@@ -281,14 +280,14 @@ priv fn build_open_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture, extreme
     inn.mesh.cube(mut out, inn.mesh.v3(f.cx, 0.27, z0 + 0.62), inn.mesh.v3(1.0, 0.10, 0.35), -0.1, 0.0, inn.mesh.rgb(inn.mesh.EMBER))
 }
 
-priv fn build_kitchen_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture, extreme: bool) {
+priv fn build_kitchen_hearth(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     let x0 = f.cx - f.half_x
     let x1 = f.cx + f.half_x
     let z0 = f.cz - f.half_z
     let z1 = f.cz + f.half_z
     let mat = inn.props.surface_id(f.material)
     inn.mesh.block(mut out, x0, z0, x1, z1, 0.0, f.height, inn.mesh.SMOKE, mat)
-    build_rock_row(mut out, x0, x1, 0.0, 0.38, z0 - 0.10, z0 + 0.12, 5, f.seed ^ 0x301, extreme)
+    build_rock_row(mut out, x0, x1, 0.0, 0.38, z0 - 0.10, z0 + 0.12, 5, f.seed ^ 0x301)
     // Dark stove recess + iron grate + stew pot.
     inn.mesh.block(mut out, x0 + 0.45, z0 - 0.02, x1 - 0.45, z0 + 0.35, 0.22, 0.85, inn.mesh.EMBER, inn.mesh.PLAIN)
     let pot_outline = [0.0f32, 0.0, 0.24, 0.0, 0.30, 0.18, 0.26, 0.36, 0.22, 0.36, 0.20, 0.06, 0.0, 0.06]
@@ -315,11 +314,11 @@ pub fn hearth_fire_pos(place: rules.place_gen.GeneratedPlace) -> inn.mesh.V3 {
 }
 
 // Builds the full static mesh for a generated place.
-pub fn build(place: rules.place_gen.GeneratedPlace, extreme: bool = false) -> Vec<f32> {
+pub fn build(place: rules.place_gen.GeneratedPlace) -> Vec<f32> {
     let out: Vec<f32> = []
-    build_floor(mut out, place, extreme)
+    build_floor(mut out, place)
     for w in place.walls {
-        build_wall(mut out, w, place.seed, place.materials.beam, extreme)
+        build_wall(mut out, w, place.seed, place.materials.beam)
     }
     for op in place.openings {
         match op.kind {
@@ -330,12 +329,12 @@ pub fn build(place: rules.place_gen.GeneratedPlace, extreme: bool = false) -> Ve
     }
     for f in place.fixtures {
         match f.kind {
-            .Bar => build_bar(mut out, f, extreme)
+            .Bar => build_bar(mut out, f)
             .Barrel => inn.props.barrel(mut out, rules.place_gen.fixture_box(f), f.height, f.material)
-            .Table => build_table(mut out, f, extreme)
-            .OpenHearth => build_open_hearth(mut out, f, extreme)
-            .HearthBrickwork => build_hearth_brickwork(mut out, f, extreme)
-            .KitchenHearth => build_kitchen_hearth(mut out, f, extreme)
+            .Table => build_table(mut out, f)
+            .OpenHearth => build_open_hearth(mut out, f)
+            .HearthBrickwork => build_hearth_brickwork(mut out, f)
+            .KitchenHearth => build_kitchen_hearth(mut out, f)
             .Store => build_store(mut out, f)
         }
     }
