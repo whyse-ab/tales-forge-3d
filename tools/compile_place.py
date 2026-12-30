@@ -14,6 +14,71 @@ MATERIAL_MAP = {
 }
 
 
+def opening(kind: str) -> str:
+    return f"rules.place_gen.CellKind.Opening(rules.place_gen.OpeningKind.{kind})"
+
+
+def fixture(kind: str) -> str:
+    return f"rules.place_gen.CellKind.Fixture(rules.place_gen.FixtureKind.{kind})"
+
+
+ITEM_MAP = {
+    "floor": "rules.place_gen.CellKind.Floor",
+    "wall": "rules.place_gen.CellKind.Wall",
+    "inner door": opening("InnerDoor"),
+    "bar desk": fixture("Bar"),
+    "barrels": fixture("Barrel"),
+    "table": fixture("Table"),
+    "chair": "rules.place_gen.CellKind.Chair",
+    "open hearth": fixture("OpenHearth"),
+    "hearth brickwork": fixture("HearthBrickwork"),
+    "kitchen hearth": fixture("KitchenHearth"),
+    "store": fixture("Store"),
+}
+
+EXIT_MAP = {
+    "main_door": "MainDoor",
+    "kitchen_back_door": "BackDoor",
+    "stairs_up": "StairsUp",
+    "stairs_down": "StairsDown",
+}
+
+
+def literal(symbol: str) -> str:
+    if len(symbol) != 1 or not symbol.isascii() or not symbol.isprintable():
+        raise ValueError(f"Symbol {symbol!r} must be one printable ASCII character.")
+    if symbol in ("'", "\\"):
+        return "'\\" + symbol + "'"
+    return "'" + symbol + "'"
+
+
+def compile_legend(data: dict) -> dict:
+    legend = data["grid"]["legend"]
+    cells = {}
+    for exit_ in data.get("exits", []):
+        symbol = exit_["symbol"]
+        kind = exit_["kind"]
+        if symbol not in legend:
+            raise ValueError(f"Exit symbol {symbol!r} is missing from the legend.")
+        if symbol in cells:
+            raise ValueError(f"Duplicate exit symbol {symbol!r}.")
+        if kind not in EXIT_MAP:
+            raise ValueError(f"Unknown exit kind: {kind}")
+        cells[symbol] = opening(EXIT_MAP[kind])
+
+    result = {}
+    for symbol, entry in legend.items():
+        literal(symbol)
+        if symbol in cells:
+            result[symbol] = cells[symbol]
+        else:
+            item = entry["item"]
+            if item not in ITEM_MAP:
+                raise ValueError(f"Unknown legend item {item!r} for symbol {symbol!r}.")
+            result[symbol] = ITEM_MAP[item]
+    return result
+
+
 def mat(name: str) -> str:
     if name not in MATERIAL_MAP:
         raise ValueError(f"Unknown material: {name}")
@@ -35,6 +100,7 @@ def main() -> None:
             if ch not in legend:
                 raise ValueError(f"Unknown symbol {ch!r} at ({c_idx}, {r_idx}).")
 
+    cells = compile_legend(data)
     mats = data["materials"]
     cell_m = float(grid["cell_m"])
     seed = int(data["seed"])
@@ -48,6 +114,10 @@ def main() -> None:
     ]
     for row in rows:
         lines.append(f'        "{row}",')
+    lines.append("    ]")
+    lines.append("    let legend: Vec<rules.place_gen.LegendEntry> = [")
+    for symbol, kind in cells.items():
+        lines.append(f"        rules.place_gen.LegendEntry {{ symbol: {literal(symbol)}, kind: {kind} }},")
     lines.extend([
         "    ]",
         "    rules.place_gen.PlaceDesc {",
@@ -65,6 +135,7 @@ def main() -> None:
         f'            stair: {mat(mats["stair"])},',
         "        },",
         "        grid: move rows,",
+        "        legend: move legend,",
         "    }",
         "}",
         "",

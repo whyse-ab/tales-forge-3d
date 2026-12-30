@@ -9,6 +9,8 @@
 - **How the description reaches Blood:** `build.sh` runs `tools/compile_place.py` to convert `places/valley_inn.json` into Blood data (`rules/valley_inn_data.blood`). There is no JSON parser in the browser, and `blood test` reads the data directly.
 - **How openings snap to walls:** an opening takes its wall from the grid cell it sits on (north, east, south, west, or floor for stairs), and the generator cuts the wall run to fit.
 - **One source for geometry and collisions:** `rules/place_gen.blood` generates continuous wall runs, openings, sized fixtures with seeded offsets and chairs facing their tables, and builds collision shapes directly from those drawn shapes. `inn/generated_space.blood` draws that output using the #8 surface texture and #9 shape helpers.
+- **Legend and exits define the symbols:** the compiler converts the legend and the exits into a map from each symbol to a cell kind in `PlaceDesc`. An exit sets the kind for its symbol. The generator reads this map.
+- **Shared props:** `inn/props.blood` draws the barrels, mugs, candles and chairs for both the hand-built and the generated inn.
 
 ## Why
 

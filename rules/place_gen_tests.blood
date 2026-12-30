@@ -120,6 +120,7 @@ test "edge case: opening in a wall with a fixture against it keeps both with no 
         default_seed: 1u32,
         materials: rules.valley_inn_data.description().materials,
         grid: move rows,
+        legend: rules.valley_inn_data.description().legend,
     }
     let g = rules.place_gen.generate(desc, 5, true)
     assert g.openings.len() == 1
@@ -213,4 +214,59 @@ test "valley inn has all doors, stairs and low near walls" {
     assert inner_doors == 3
     assert stairs_up == 1
     assert stairs_down == 1
+}
+
+priv fn legend_place(wall: u8, door: u8, table: u8, grid: Vec<str>) -> rules.place_gen.GeneratedPlace {
+    let legend: Vec<rules.place_gen.LegendEntry> = [
+        rules.place_gen.LegendEntry { symbol: wall, kind: .Wall },
+        rules.place_gen.LegendEntry { symbol: door, kind: .Opening(.MainDoor) },
+        rules.place_gen.LegendEntry { symbol: table, kind: .Fixture(.Table) },
+        rules.place_gen.LegendEntry { symbol: '.', kind: .Floor },
+    ]
+    let desc = rules.place_gen.PlaceDesc {
+        cols: 8u64,
+        rows: 6u64,
+        cell_m: 1.0,
+        default_seed: 1u32,
+        materials: rules.valley_inn_data.description().materials,
+        grid: grid.clone(),
+        legend: move legend,
+    }
+    rules.place_gen.generate(desc, 5, true)
+}
+
+test "the legend decides which symbols make walls, doors and tables" {
+    let a = legend_place('#', 'D', 'T', [
+        "###D####",
+        "#......#",
+        "#......#",
+        "#......#",
+        "#...T..#",
+        "########",
+    ])
+    // The alternate legend reuses T for walls and D for tables.
+    let b = legend_place('T', 'G', 'D', [
+        "TTTGTTTT",
+        "T......T",
+        "T......T",
+        "T......T",
+        "T...D..T",
+        "TTTTTTTT",
+    ])
+    assert a.walls.len() > 0
+    assert a.walls.len() == b.walls.len()
+    for i in 0..a.colliders.len() {
+        assert b.colliders.len() == a.colliders.len()
+        assert same_box(a.colliders[i], b.colliders[i])
+    }
+    assert a.openings.len() == 1 && b.openings.len() == 1
+    let x = a.openings[0]
+    let y = b.openings[0]
+    assert y.kind == .MainDoor && x.kind == y.kind
+    assert x.side == .North && y.side == x.side
+    assert near(x.x, y.x) && near(x.z, y.z) && near(x.width, y.width) && near(x.height, y.height)
+    assert a.fixtures.len() == 1 && b.fixtures.len() == 1
+    assert b.fixtures[0].kind == .Table && a.fixtures[0].kind == b.fixtures[0].kind
+    assert near(a.fixtures[0].cx, b.fixtures[0].cx) && near(a.fixtures[0].cz, b.fixtures[0].cz)
+    assert near(a.fixtures[0].yaw, b.fixtures[0].yaw)
 }
