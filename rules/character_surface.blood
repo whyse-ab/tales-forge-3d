@@ -2,11 +2,13 @@
 namespace rules.character_surface
 
 // Half the width of the torso, for a body of width 1.
-pub const TORSO_HALF: f32 = 0.23
-pub const SHOULDER_X: f32 = 0.29
-pub const SHOULDER_Y: f32 = 1.22
-pub const BELT_Y: f32 = 0.80
-pub const SEATED_BELT_Y: f32 = 0.56
+pub const TORSO_HALF: f32 = 0.26
+pub const SHOULDER_X: f32 = 0.32
+pub const SHOULDER_Y: f32 = 1.27
+pub const BELT_Y: f32 = 0.69
+pub const SEATED_BELT_Y: f32 = 0.54
+pub const BODY_TOP: f32 = 1.33
+pub const SEATED_TOP: f32 = 1.16
 
 @derive(Copy)
 pub struct Frame {
