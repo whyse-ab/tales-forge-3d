@@ -29,72 +29,133 @@ priv fn build_floor(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) {
     inn.mesh.keep_whole(mut out, start)
 }
 
-// Draws a continuous wall run with subtle uneven plaster bays, stone plinth, timber posts and sagging beams.
-priv fn build_wall(mut out: Vec<f32>, w: rules.place_gen.WallSeg, seed: u32, beam_mat: rules.place_gen.Material) {
-    let wall_mat = inn.props.surface_id(w.material)
-    let beam_id = inn.props.surface_id(beam_mat)
-    let plinth_h: f32 = if w.low { 0.18 } else { 0.28 }
-    inn.mesh.block(mut out, w.x0, w.z0, w.x1, w.z1, 0.0, plinth_h, 0x6b645c, inn.mesh.STONE)
+priv fn plaster_colour(tone: f32) -> inn.mesh.V3 {
+    let p = inn.mesh.rgb(inn.mesh.PARCHMENT)
+    let h = inn.mesh.rgb(inn.mesh.HEARTH)
+    let k = tone * 0.12
+    inn.mesh.v3(p.x + (h.x - p.x) * k, p.y + (h.y - p.y) * k, p.z + (h.z - p.z) * k)
+}
 
-    let base_hex = if w.low { 0x7d746a } else if w.horizontal { 0x9a8f80 } else { 0x8e8478 }
-    let hex = inn.props.surface_colour(w.material, base_hex)
+priv fn wall_point(w: rules.place_gen.WallSeg, a: f32, y: f32, across: f32) -> inn.mesh.V3 {
+    if w.horizontal { inn.mesh.v3(a, y, across) } else { inn.mesh.v3(across, y, a) }
+}
 
-    if w.low {
-        inn.mesh.block(mut out, w.x0, w.z0, w.x1, w.z1, plinth_h, w.height - 0.06, hex, wall_mat)
-        inn.mesh.block(mut out, w.x0, w.z0, w.x1, w.z1, w.height - 0.06, w.height, inn.mesh.TIMBER, beam_id)
-        return
+priv fn wall_quad(mut out: Vec<f32>, w: rules.place_gen.WallSeg, a: inn.mesh.V3, b: inn.mesh.V3,
+    c: inn.mesh.V3, d: inn.mesh.V3, colour: inn.mesh.V3) {
+    if w.horizontal {
+        inn.mesh.quad(mut out, a, b, c, d, colour)
+    } else {
+        // Swapping x and z reverses the direction of each face.
+        inn.mesh.quad(mut out, a, d, c, b, colour)
     }
+}
 
-    // Continuous wall run with gentle seeded unevenness and sagging timber beam along the span.
-    let span = if w.horizontal { w.x1 - w.x0 } else { w.z1 - w.z0 }
-    let segs: u64 = if span > 6.0 { 4 } else if span > 3.0 { 3 } else { 2 }
-    for s in 0..segs {
-        let t0 = s.to_f32() / segs.to_f32()
-        let t1 = (s + 1).to_f32() / segs.to_f32()
-        let mid = (t0 + t1) * 0.5
-        let tone = 0.96 + rules.surface_noise.hash(s.to_u32(), (span * 10.0).to_u32(), seed ^ 0x8101) * 0.08
-        let bulge = (rules.surface_noise.hash(s.to_u32(), 17u32, seed ^ 0x8102) - 0.5) * 0.025
-        let start = out.len()
-        if w.horizontal {
-            let sx0 = w.x0 + span * t0
-            let sx1 = w.x0 + span * t1
-            inn.mesh.cube(mut out,
-                inn.mesh.v3((sx0 + sx1) * 0.5, (plinth_h + w.height) * 0.5, (w.z0 + w.z1) * 0.5),
-                inn.mesh.v3(sx1 - sx0, w.height - plinth_h, (w.z1 - w.z0) + bulge),
-                0.0, 0.0, inn.props.shade(hex, tone))
-            // Sagging horizontal beam near top of wall.
-            let sag = 0.045 * 4.0 * mid * (1.0 - mid)
-            let by = w.height - 0.28 - sag
-            inn.mesh.wood_block(mut out, sx0, w.z0 - 0.03, sx1, w.z1 + 0.03, by, by + 0.16, inn.mesh.TIMBER)
-        } else {
-            let sz0 = w.z0 + span * t0
-            let sz1 = w.z0 + span * t1
-            inn.mesh.cube(mut out,
-                inn.mesh.v3((w.x0 + w.x1) * 0.5, (plinth_h + w.height) * 0.5, (sz0 + sz1) * 0.5),
-                inn.mesh.v3((w.x1 - w.x0) + bulge, w.height - plinth_h, sz1 - sz0),
-                0.0, 0.0, inn.props.shade(hex, tone))
-            let sag = 0.045 * 4.0 * mid * (1.0 - mid)
-            let by = w.height - 0.28 - sag
-            inn.mesh.wood_block(mut out, w.x0 - 0.03, sz0, w.x1 + 0.03, sz1, by, by + 0.16, inn.mesh.TIMBER)
+// Draws a brace whose ends are cut vertically, so that it stays between its two ends.
+priv fn wall_brace(mut out: Vec<f32>, w: rules.place_gen.WallSeg, p: rules.wall_layout.Piece, depth: f32) {
+    let start = out.len()
+    let c0 = (if w.horizontal { w.z0 } else { w.x0 }) - depth
+    let c1 = (if w.horizontal { w.z1 } else { w.x1 }) + depth
+    let q = [
+        wall_point(w, p.a0, p.bottom0, c0), wall_point(w, p.a1, p.bottom1, c0),
+        wall_point(w, p.a1, p.top1, c0), wall_point(w, p.a0, p.top0, c0),
+        wall_point(w, p.a0, p.bottom0, c1), wall_point(w, p.a1, p.bottom1, c1),
+        wall_point(w, p.a1, p.top1, c1), wall_point(w, p.a0, p.top0, c1),
+    ]
+    let colour = inn.mesh.rgb(inn.mesh.TIMBER)
+    wall_quad(mut out, w, q[4], q[5], q[6], q[7], colour)
+    wall_quad(mut out, w, q[1], q[0], q[3], q[2], colour)
+    wall_quad(mut out, w, q[5], q[1], q[2], q[6], colour)
+    wall_quad(mut out, w, q[0], q[4], q[7], q[3], colour)
+    wall_quad(mut out, w, q[7], q[6], q[2], q[3], colour)
+    wall_quad(mut out, w, q[0], q[1], q[5], q[4], colour)
+    inn.mesh.set_material(mut out, start, inn.mesh.WOOD_Y)
+}
+
+// Draws one wall segment: seeded bays on a Smoke plinth, timber framing on plaster, and a thin top plate.
+priv fn build_wall(mut out: Vec<f32>, w: rules.place_gen.WallSeg, walls: [rules.place_gen.WallSeg], seed: u32) {
+    let along = if w.horizontal { inn.mesh.WOOD_X } else { inn.mesh.WOOD_Z }
+    let wall_mat = if w.material == .Wood { along } else { inn.props.surface_id(w.material) }
+    for p in rules.wall_layout.layout(w, walls, seed) {
+        let depth: f32 = match p.part {
+            .Plinth => 0.015
+            .Bay => 0.0
+            .Post => 0.045
+            .Beam => 0.035
+            .Rail => 0.03
+            .Brace => 0.025
+            .Cap => 0.05
         }
-        inn.mesh.set_material(mut out, start, wall_mat)
-    }
-
-    // Timber posts along the wall run.
-    let posts = (span / 2.0 + 0.5).to_u64()
-    for i in 0..=posts {
-        let f = if posts == 0 { 0.5 } else { i.to_f32() / posts.to_f32() }
-        if w.horizontal {
-            let px = w.x0 + span * f
-            inn.mesh.wood_block(mut out, px - 0.09, w.z0 - 0.04, px + 0.09, w.z1 + 0.04, 0.0, w.height, inn.mesh.TIMBER)
+        if p.part == .Brace {
+            wall_brace(mut out, w, p, depth)
         } else {
-            let pz = w.z0 + span * f
-            inn.mesh.wood_block(mut out, w.x0 - 0.04, pz - 0.09, w.x1 + 0.04, pz + 0.09, 0.0, w.height, inn.mesh.TIMBER)
+            let c0 = (if w.horizontal { w.z0 } else { w.x0 }) - depth
+            let c1 = (if w.horizontal { w.z1 } else { w.x1 }) + depth
+            let centre = wall_point(w, (p.a0 + p.a1) * 0.5, (p.bottom0 + p.top0) * 0.5, (c0 + c1) * 0.5)
+            let size = wall_point(w, p.a1 - p.a0, p.top0 - p.bottom0, c1 - c0)
+            let colour = match p.part {
+                .Plinth => inn.mesh.rgb(inn.mesh.SMOKE)
+                .Bay => if w.material == .Plaster {
+                    plaster_colour(p.tone)
+                } else {
+                    inn.props.shade(inn.props.surface_colour(w.material, inn.mesh.PARCHMENT), 0.94 + p.tone * 0.12)
+                }
+                _ => inn.mesh.rgb(inn.mesh.TIMBER)
+            }
+            let material = match p.part {
+                .Plinth => inn.mesh.STONE
+                .Bay => wall_mat
+                .Post => inn.mesh.WOOD_Y
+                _ => along
+            }
+            let start = out.len()
+            inn.mesh.cube(mut out, centre, size, 0.0, 0.0, colour)
+            inn.mesh.set_material(mut out, start, material)
         }
     }
 }
 
-priv fn build_door(mut out: Vec<f32>, op: rules.place_gen.Opening, wall_mat: rules.place_gen.Material) {
+// The wall above a tall doorway continues the neighbouring walls and their top plates.
+priv fn build_above_door(mut out: Vec<f32>, op: rules.place_gen.Opening, material: rules.place_gen.Material,
+    bottom: f32, top: f32, seed: u32) {
+    let horiz = op.side == .North || op.side == .South
+    let hw = op.width * 0.5
+    let half = rules.place_gen.WALL_T * 0.5
+    let a = if horiz { op.x } else { op.z }
+    let c = if horiz { op.z } else { op.x }
+    let w = rules.place_gen.WallSeg {
+        x0: if horiz { a - hw } else { c - half },
+        z0: if horiz { c - half } else { a - hw },
+        x1: if horiz { a + hw } else { c + half },
+        z1: if horiz { c + half } else { a + hw },
+        height: top, low: false, horizontal: horiz, material: material,
+    }
+    let tone = rules.surface_noise.hash(0, 3, rules.wall_layout.wall_seed(op.x, op.z, seed))
+    let colour = if material == .Plaster {
+        plaster_colour(tone)
+    } else {
+        inn.props.shade(inn.props.surface_colour(material, inn.mesh.PARCHMENT), 0.94 + tone * 0.12)
+    }
+    let along = if horiz { inn.mesh.WOOD_X } else { inn.mesh.WOOD_Z }
+    let mat = if material == .Wood { along } else { inn.props.surface_id(material) }
+    let cap = top - rules.wall_layout.CAP
+    let start = out.len()
+    inn.mesh.cube(mut out, wall_point(w, a, (bottom + cap) * 0.5, c),
+        wall_point(w, op.width, cap - bottom, half * 2.0), 0.0, 0.0, colour)
+    inn.mesh.set_material(mut out, start, mat)
+    if material == .Plaster {
+        let beam = std.f32.max(bottom, cap - 0.16)
+        let beam_start = out.len()
+        inn.mesh.cube(mut out, wall_point(w, a, (beam + cap) * 0.5, c),
+            wall_point(w, op.width, cap - beam, half * 2.0 + 0.07), 0.0, 0.0, inn.mesh.rgb(inn.mesh.TIMBER))
+        inn.mesh.set_material(mut out, beam_start, along)
+    }
+    let cap_start = out.len()
+    inn.mesh.cube(mut out, wall_point(w, a, (cap + top) * 0.5, c),
+        wall_point(w, op.width, top - cap, half * 2.0 + 0.10), 0.0, 0.0, inn.mesh.rgb(inn.mesh.TIMBER))
+    inn.mesh.set_material(mut out, cap_start, along)
+}
+
+priv fn build_door(mut out: Vec<f32>, op: rules.place_gen.Opening, wall_mat: rules.place_gen.Material, seed: u32) {
     let hw = op.width * 0.5
     let ht = rules.place_gen.WALL_T * 0.5 + 0.04
     let horiz = op.side == .North || op.side == .South
@@ -113,8 +174,7 @@ priv fn build_door(mut out: Vec<f32>, op: rules.place_gen.Opening, wall_mat: rul
         if !op.low {
             inn.mesh.wood_block(mut out, op.x - hw, op.z - ht, op.x + hw, op.z + ht, door_h - 0.12, door_h + 0.04, inn.mesh.TIMBER)
             if wall_top > door_h + 0.04 {
-                inn.mesh.block(mut out, op.x - hw, op.z - rules.place_gen.WALL_T * 0.5, op.x + hw, op.z + rules.place_gen.WALL_T * 0.5,
-                    door_h + 0.04, wall_top, inn.props.surface_colour(wall_mat, 0x9a8f80), inn.props.surface_id(wall_mat))
+                build_above_door(mut out, op, wall_mat, door_h + 0.04, wall_top, seed)
             }
         }
         // Wooden door leaf, slightly ajar on inner doors and closed/recessed on outer doors.
@@ -132,8 +192,7 @@ priv fn build_door(mut out: Vec<f32>, op: rules.place_gen.Opening, wall_mat: rul
         if !op.low {
             inn.mesh.wood_block(mut out, op.x - ht, op.z - hw, op.x + ht, op.z + hw, door_h - 0.12, door_h + 0.04, inn.mesh.TIMBER)
             if wall_top > door_h + 0.04 {
-                inn.mesh.block(mut out, op.x - rules.place_gen.WALL_T * 0.5, op.z - hw, op.x + rules.place_gen.WALL_T * 0.5, op.z + hw,
-                    door_h + 0.04, wall_top, inn.props.surface_colour(wall_mat, 0x8e8478), inn.props.surface_id(wall_mat))
+                build_above_door(mut out, op, wall_mat, door_h + 0.04, wall_top, seed)
             }
         }
         let leaf_yaw: f32 = if op.kind == .InnerDoor { 0.45 } else { 0.0 }
@@ -380,13 +439,13 @@ pub fn build(place: rules.place_gen.GeneratedPlace) -> Vec<f32> {
     let out: Vec<f32> = []
     build_floor(mut out, place)
     for w in place.walls {
-        build_wall(mut out, w, place.seed, place.materials.beam)
+        build_wall(mut out, w, place.walls, place.seed)
     }
     for op in place.openings {
         match op.kind {
             .StairsUp => build_stairs(mut out, op)
             .StairsDown => build_stairs(mut out, op)
-            _ => build_door(mut out, op, place.materials.wall)
+            _ => build_door(mut out, op, place.materials.wall, place.seed)
         }
     }
     for f in place.fixtures {
