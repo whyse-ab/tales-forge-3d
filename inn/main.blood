@@ -5,10 +5,8 @@ const SPEED: f32 = 2.6
 
 pub struct Game {
     place: rules.place_gen.GeneratedPlace
-    player: rules.place.Spot
-    yaw: f32
-    walk: Vec<rules.place.Spot>
-    next: u64
+    player: rules.walk.FixtureWalk
+    keeper: rules.walk.FixtureWalk
     talk: rules.talk.Talk
     time: f32
     walk_phase: f32
@@ -155,48 +153,24 @@ fn prepare(mut g: Game) needs { inn.host.Gl } {
     g.ready = true
 }
 
-// Walks along the click-to-go walk. Returns the time left in this frame.
-fn walk_to(mut g: Game, dt: f32) -> f32 {
-    if g.next >= g.walk.len() || dt <= 0.0 { return 0.0 }
-    let target = g.walk[g.next]
-    let dx = target.x - g.player.x
-    let dz = target.z - g.player.z
-    let dist = std.f32.sqrt(dx * dx + dz * dz)
-    let step = SPEED * dt
-    g.walking = true
-    if dist <= step {
-        if !rules.collision.blocked(g.place, target.x, target.z) { g.player = target }
-        g.next += 1
-        if dist > 0.001 { g.yaw = std.f32.atan2(dx, dz) }
-        return walk_to(mut g, dt - dist / SPEED)
-    }
-    let before = g.player
-    g.player = rules.collision.walk(g.place, g.player, dx / dist * step, dz / dist * step)
-    g.yaw = std.f32.atan2(dx, dz)
-    let moved_x = g.player.x - before.x
-    let moved_z = g.player.z - before.z
-    if std.f32.abs(moved_x) < 0.0001 && std.f32.abs(moved_z) < 0.0001 { g.next = g.walk.len() }
-    0.0
-}
-
 // keys: bit 1 = W (up the screen), 2 = S, 4 = A (left), 8 = D (right).
 fn step_move(mut g: Game, dt: f32) {
     let k = g.keys
     let fwd: f32 = (if k & 1 != 0 { 1.0 } else { 0.0 }) - (if k & 2 != 0 { 1.0 } else { 0.0 })
     let side: f32 = (if k & 8 != 0 { 1.0 } else { 0.0 }) - (if k & 4 != 0 { 1.0 } else { 0.0 })
     if fwd != 0.0 || side != 0.0 {
-        g.walk.clear()
-        g.next = 0
+        rules.walk.cancel(mut g.player)
         let (up, right) = inn.camera.ground_axes(inn.camera.new(g.place))
         let dx = up.x * fwd + right.x * side
         let dz = up.z * fwd + right.z * side
         let len = std.f32.sqrt(dx * dx + dz * dz)
-        g.player = rules.collision.walk(g.place, g.player, dx / len * SPEED * dt, dz / len * SPEED * dt)
-        g.yaw = std.f32.atan2(dx, dz)
+        g.player.spot = rules.collision.walk(g.place, g.player.spot, dx / len * SPEED * dt, dz / len * SPEED * dt)
+        g.player.yaw = std.f32.atan2(dx, dz)
         g.walking = true
         return
     }
-    let _ = walk_to(mut g, dt)
+    if g.player.phase == .Walking && dt > 0.0 { g.walking = true }
+    rules.walk.step(mut g.player, g.place, SPEED * dt)
 }
 
 fn build_characters(g: Game) -> (Vec<f32>, Vec<inn.characters.Character>) {
@@ -206,18 +180,35 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<inn.characters.Character>) {
     let stride = if g.walking { std.f32.sin(g.walk_phase) * 0.55 } else { 0.0 }
     let bob = std.f32.sin(t * 1.6) * 0.02
     if g.view != 4 {
-        inn.characters.standing(mut out, g.player.x, g.player.z, g.yaw, stride, 0.0, 0.0, inn.characters.player_look(), mut characters)
+        inn.characters.standing(mut out, g.player.spot.x, g.player.spot.z, g.player.yaw, stride, 0.0, 0.0, inn.characters.player_look(), mut characters)
     }
 
     // Brenna: idle loop, or a glance and a gesture while she waits for the reply.
-    let b = rules.place.brenna(g.place)
+    let start = rules.place.brenna(g.place)
+    let b = if g.view == 4 { start } else { g.keeper.spot }
     let frozen = rules.talk.frozen(g.talk)
     let waiting = g.talk.phase is .Waiting
+    let away = g.view != 4 && g.keeper.phase != .Standing
     let sway = if frozen { 0.0 } else { std.f32.sin(t * 1.8) * 0.12 }
     let turn = if frozen { 0.0 } else if waiting { std.f32.sin(t * 2.4) * 0.6 } else { std.f32.sin(t * 0.7) * 0.35 }
-    let gesture = if waiting && !frozen { 0.9 + std.f32.sin(t * 3.0) * 0.35 } else { 0.0 }
-    let face_player = std.f32.atan2(g.player.x - b.x, g.player.z - b.z)
-    let face = if waiting || g.talk.phase is .Showing { face_player } else { 3.1416 + sway * 0.5 }
+    let gesture = if frozen {
+        0.0f32
+    } else if waiting {
+        0.9 + std.f32.sin(t * 3.0) * 0.35
+    } else if away {
+        std.f32.max(0.0, std.f32.sin(t * 1.1)) * 0.35
+    } else {
+        0.0f32
+    }
+    let face_player = std.f32.atan2(g.player.spot.x - b.x, g.player.spot.z - b.z)
+    let rest = if away { g.keeper.yaw + sway * 0.5 } else { 3.1416 + sway * 0.5 }
+    let face = if g.keeper.phase == .Walking {
+        rest
+    } else if waiting || g.talk.phase is .Showing {
+        face_player
+    } else {
+        rest
+    }
     if g.view == 4 {
         inn.characters.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, inn.characters.brenna_look(), mut characters)
     } else {
@@ -287,14 +278,13 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
 pub fn inn_new(keep_moving: u32) -> u64 {
     let place = rules.place.default_inn()
     let start = rules.place.player_start(place)
+    let keeper = rules.fixture_walk.keeper(place)
     let seed = place.seed
     let g = Game {
         place: move place,
-        player: start,
+        player: rules.walk.new(start, 0.0),
+        keeper: move keeper,
         seed: seed,
-        yaw: 0.0,
-        walk: [],
-        next: 0,
         talk: rules.talk.new(keep_moving != 0),
         time: 0.0,
         walk_phase: 0.0,
@@ -350,13 +340,42 @@ pub fn inn_keys(h: u64, keys: u32) {
     std.hot.box_put<Game>(h, move g)
 }
 
+// The drawn fixture under the tap. The search starts at the top, nearest to the camera.
+fn tapped_fixture(g: Game, ndc_x: f32, ndc_y: f32) -> rules.walk.Target {
+    let cam = inn.camera.new(g.place)
+    for i in 0..=28 {
+        let y = (28 - i).to_f32() * 0.1
+        let p = inn.camera.plane_point(cam, ndc_x, ndc_y, g.aspect, y)
+        for f in g.place.fixtures {
+            if y <= f.height && rules.fixture_walk.gap(f, p) <= 0.0 {
+                if f.kind == .OpenHearth { return .Hearth }
+                if f.kind == .Bar { return .BarCounter }
+            }
+        }
+    }
+    .None
+}
+
 @export("inn_tap")
 pub fn inn_tap(h: u64, ndc_x: f32, ndc_y: f32) {
     let g = std.hot.box_take<Game>(h)
     let to = inn.camera.floor_point(inn.camera.new(g.place), ndc_x, ndc_y, g.aspect)
-    let r = rules.walk.steps(g.place, g.player, to)
-    g.walk = if r.found { r.points } else { [] }
-    g.next = 0
+    let fixture: rules.walk.Target = if g.talk.live { tapped_fixture(g, ndc_x, ndc_y) } else { .None }
+    let r = if fixture != .None {
+        rules.fixture_walk.plan(g.place, g.player.spot, fixture)
+    } else {
+        rules.walk.steps(g.place, g.player.spot, to)
+    }
+    let target: rules.walk.Target = if !g.talk.live {
+        .None
+    } else if fixture != .None {
+        fixture
+    } else if rules.fixture_walk.near_opening(g.place, to) {
+        .None
+    } else {
+        rules.fixture_walk.beside(g.place, to)
+    }
+    rules.walk.begin(mut g.player, g.place, move r, target)
     std.hot.box_put<Game>(h, move g)
 }
 
@@ -365,13 +384,14 @@ pub fn inn_frame(h: u64, dt_in: f32) {
     let g = std.hot.box_take<Game>(h)
     let dt = std.f32.clamp(dt_in, 0.0, 0.1)
     g.time += dt
-    let before = g.player
+    let before = g.player.spot
     g.walking = false
     step_move(mut g, dt)
+    rules.walk.step(mut g.keeper, g.place, SPEED * dt)
     if g.walking { g.walk_phase += dt * 9.0 }
-    let moved = std.f32.abs(g.player.x - before.x) + std.f32.abs(g.player.z - before.z)
+    let moved = std.f32.abs(g.player.spot.x - before.x) + std.f32.abs(g.player.spot.z - before.z)
     if moved < 0.0001 { g.walking = false }
-    let near = rules.place.near_brenna(g.place, g.player)
+    let near = near_keeper(g)
     let delay = 1.0 + (g.talks % 3).to_f32() * 0.9
     let was_idle = g.talk.phase is .Idle
     g.talk = rules.talk.step(g.talk, near, dt, delay)
@@ -403,7 +423,7 @@ pub fn inn_phase(h: u64) -> u32 {
 @export("inn_x")
 pub fn inn_x(h: u64) -> f32 {
     let g = std.hot.box_take<Game>(h)
-    let x = g.player.x
+    let x = g.player.spot.x
     std.hot.box_put<Game>(h, move g)
     x
 }
@@ -411,15 +431,46 @@ pub fn inn_x(h: u64) -> f32 {
 @export("inn_z")
 pub fn inn_z(h: u64) -> f32 {
     let g = std.hot.box_take<Game>(h)
-    let z = g.player.z
+    let z = g.player.spot.z
     std.hot.box_put<Game>(h, move g)
     z
+}
+
+// The player talks to Brenna at the bar, or beside her after she leaves the bar.
+fn near_keeper(g: Game) -> bool {
+    if rules.place.near_brenna(g.place, g.player.spot) { return true }
+    g.talk.live && g.keeper.phase != .Standing && rules.fixture_walk.distance(g.player.spot, g.keeper.spot) <= 2.0
+}
+
+@export("inn_command")
+pub fn inn_command(h: u64, character: [u8], command: [u8]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let who = std.text.from_utf8_lossy(character)
+    let line = std.text.from_utf8_lossy(command)
+    let started = g.talk.live && rules.fixture_walk.receive(mut g.keeper, g.place, who, line)
+    std.hot.box_put<Game>(h, move g)
+    if started { 1 } else { 0 }
+}
+
+// Returns the fixture of an arrival once: 0 = no arrival, 1 = hearth, 2 = bar counter.
+// who: 0 = the player, 1 = the keeper.
+@export("inn_take_arrival")
+pub fn inn_take_arrival(h: u64, who: u32) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let target: rules.walk.Target = if who == 1 {
+        rules.walk.take_arrival(mut g.keeper)
+    } else {
+        rules.walk.take_arrival(mut g.player)
+    }
+    let live = g.talk.live
+    std.hot.box_put<Game>(h, move g)
+    if live { rules.fixture_walk.code(target) } else { 0 }
 }
 
 @export("inn_near_brenna")
 pub fn inn_near_brenna(h: u64) -> u32 {
     let g = std.hot.box_take<Game>(h)
-    let near = if rules.place.near_brenna(g.place, g.player) { 1 } else { 0 }
+    let near = if near_keeper(g) { 1 } else { 0 }
     std.hot.box_put<Game>(h, move g)
     near
 }
@@ -435,7 +486,7 @@ pub fn inn_set_live(h: u64, live: u32) {
 pub fn inn_talk_start(h: u64) -> u32 {
     let g = std.hot.box_take<Game>(h)
     let before = g.talk.phase
-    g.talk.near = rules.place.near_brenna(g.place, g.player)
+    g.talk.near = near_keeper(g)
     g.talk = rules.talk.start_live(g.talk)
     let started = if !(before is .Waiting) && g.talk.phase is .Waiting { 1 } else { 0 }
     std.hot.box_put<Game>(h, move g)
@@ -456,7 +507,7 @@ pub fn inn_talk_fail(h: u64) -> u32 {
 fn finish_talk(h: u64, fallback: bool) -> u32 {
     let g = std.hot.box_take<Game>(h)
     let waiting = g.talk.phase is .Waiting
-    g.talk.near = rules.place.near_brenna(g.place, g.player)
+    g.talk.near = near_keeper(g)
     g.talk = if fallback { rules.talk.receive_fallback(g.talk) } else { rules.talk.receive_reply(g.talk) }
     let shown = if waiting && g.talk.phase is .Showing { 1 } else { 0 }
     std.hot.box_put<Game>(h, move g)

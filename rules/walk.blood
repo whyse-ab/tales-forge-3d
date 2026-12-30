@@ -1,4 +1,4 @@
-// Click-to-go: a breadth-first search on a grid finds a walk around furniture.
+// Finds walks around furniture, follows their points and records arrivals.
 namespace rules.walk
 
 const CELL: f32 = 0.25
@@ -86,4 +86,104 @@ pub fn steps(inn: rules.place_gen.GeneratedPlace, from: rules.place.Spot, to: ru
     }
     if points.is_empty() { points.push(to) } else { points[points.len() - 1] = to }
     Steps { found: true, points: move points }
+}
+
+@derive(Copy, Eq)
+pub enum Target { None, Hearth, BarCounter }
+
+@derive(Copy, Eq)
+pub enum Phase { Standing, Walking, Arrived, Stopped }
+
+// The walk of one character and the arrival that the host has yet to read.
+pub struct FixtureWalk {
+    pub spot: rules.place.Spot
+    pub yaw: f32
+    pub target: Target
+    pub phase: Phase
+    pub points: Vec<rules.place.Spot>
+    pub next: u64
+    pub pending: Target
+}
+
+pub fn new(spot: rules.place.Spot, yaw: f32) -> FixtureWalk {
+    FixtureWalk { spot: spot, yaw: yaw, target: .None, phase: .Standing, points: [], next: 0, pending: .None }
+}
+
+pub fn kind(target: Target) -> rules.place_gen.FixtureKind {
+    match target {
+        .BarCounter => .Bar
+        .Hearth | .None => .OpenHearth
+    }
+}
+
+pub fn cancel(mut w: FixtureWalk) {
+    if w.phase == .Walking { w.phase = .Stopped }
+    w.points.clear()
+    w.next = 0
+    w.target = .None
+}
+
+// Replaces the current walk. A walk with no points arrives at once.
+pub fn begin(mut w: FixtureWalk, inn: rules.place_gen.GeneratedPlace, move r: Steps, target: Target) {
+    cancel(mut w)
+    if !r.found { return }
+    w.points = r.points
+    w.target = target
+    w.phase = .Walking
+    if w.points.is_empty() { arrive(mut w, inn) }
+}
+
+fn arrive(mut w: FixtureWalk, inn: rules.place_gen.GeneratedPlace) {
+    w.phase = .Arrived
+    w.points.clear()
+    w.next = 0
+    if w.target != .None {
+        w.pending = w.target
+        for f in inn.fixtures {
+            if f.kind == kind(w.target) {
+                w.yaw = std.f32.atan2(f.cx - w.spot.x, f.cz - w.spot.z)
+            }
+        }
+    }
+}
+
+// Follows the points of a walk. A wall or furniture makes the character slide along it.
+pub fn step(mut w: FixtureWalk, inn: rules.place_gen.GeneratedPlace, travel: f32) {
+    if w.phase != .Walking || travel <= 0.0 { return }
+    let left = travel
+    while w.next < w.points.len() {
+        if left <= 0.0 { return }
+        let to = w.points[w.next]
+        let dx = to.x - w.spot.x
+        let dz = to.z - w.spot.z
+        let dist = std.f32.sqrt(dx * dx + dz * dz)
+        // Small steps keep the character out of walls and furniture between the points.
+        let amount = std.f32.min(left, std.f32.min(dist, 0.05))
+        if dist <= amount {
+            if rules.collision.blocked(inn, to.x, to.z) {
+                cancel(mut w)
+                return
+            }
+            if dist > 0.00001 { w.yaw = std.f32.atan2(dx, dz) }
+            w.spot = to
+            w.next += 1
+        } else {
+            let before = w.spot
+            w.spot = rules.collision.walk(inn, w.spot, dx / dist * amount, dz / dist * amount)
+            w.yaw = std.f32.atan2(dx, dz)
+            if w.spot.x == before.x && w.spot.z == before.z {
+                cancel(mut w)
+                return
+            }
+        }
+        left -= amount
+    }
+    arrive(mut w, inn)
+}
+
+// Gives the arrival once. The host sends it or drops it when the server is offline.
+pub fn take_arrival(mut w: FixtureWalk) -> Target {
+    let target = w.pending
+    w.pending = .None
+    target
 }
