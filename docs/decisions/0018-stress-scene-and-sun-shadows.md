@@ -11,7 +11,7 @@
 - One sun casts shadows with one depth pass. The shadows apply to the clearing, and the inn keeps its light.
 - The sight cut (#29) applies to the camera view. The shadow pass keeps the full leaf shapes, so camera movement leaves the shadows unchanged.
 - Measure on GitHub Pages. After #43, open the same URLs and add a second set of rows.
-- Targets: at least 60 fps on the Mac and at least 30 fps on the iPhone.
+- Targets: at least 60 fps on the Mac. We build the full version and scale down for weaker devices only when needed (Fredrik, 2026-12-30). The iPhone is measured and recorded, and a separate issue follows if it drops below 30 fps.
 
 ## Results
 
@@ -23,14 +23,14 @@ Shadows off: [`?scene=stress&shadows=0`](https://whyse-ab.github.io/tales-forge-
 
 | Device | Density | Shadows | FPS | CPU ms | GPU scene ms | GPU shadow ms | GPU glow ms | Triangles | Draw calls |
 |---|---|---|---|---|---|---|---|---|---|
-| Mac | Default | On | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
-| Mac | Default | Off | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
-| Mac | Double | On | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
-| Mac | Double | Off | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
-| iPhone | Default | On | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
-| iPhone | Default | Off | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
-| iPhone | Double | On | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
-| iPhone | Double | Off | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
+| Mac | Default | On | 120 (refresh cap) | 1.1 | 2.6 | 2.1 | 3.3 | 17,315 | 16 |
+| Mac | Default | Off | not measured | not measured | not measured | not measured | not measured | not measured | not measured |
+| Mac | Double | On | not measured | not measured | not measured | not measured | not measured | not measured | not measured |
+| Mac | Double | Off | not measured | not measured | not measured | not measured | not measured | not measured | not measured |
+| iPhone | Default | On | 50 | 1.3 | GPU n/a | GPU n/a | GPU n/a | 17,315 | 16 |
+| iPhone | Default | Off | 60 | 1.9 | GPU n/a | GPU n/a | GPU n/a | 9,059 | 14 |
+| iPhone | Double | On | not measured | not measured | not measured | not measured | not measured | not measured | not measured |
+| iPhone | Double | Off | not measured | not measured | not measured | not measured | not measured | not measured | not measured |
 
 Write **GPU n/a** when the browser has no timer queries.
 
@@ -40,17 +40,27 @@ The shadow cost is the difference between shadows on and shadows off at the same
 
 | Device | Density | Shadow cost in FPS | Shadow cost in CPU ms | Shadow cost in GPU ms |
 |---|---|---|---|---|
-| Mac | Default | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
-| Mac | Double | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
-| iPhone | Default | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
-| iPhone | Double | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
+| Mac | Default | not measured | not measured | not measured |
+| Mac | Double | not measured | not measured | not measured |
+| iPhone | Default | 10 fps (50 vs 60) | -0.2 | GPU n/a |
+| iPhone | Double | not measured | not measured | not measured |
 
 ### Rounded characters (#42)
 
 | Device | Density | Shadows | FPS | CPU ms | GPU scene ms | GPU shadow ms | GPU glow ms | Triangles | Draw calls |
 |---|---|---|---|---|---|---|---|---|---|
-| Mac | Default | On | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
-| iPhone | Default | On | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik | to be measured by Fredrik |
+| Mac | Default | On | 120 (refresh cap) | 1.7 | 1.9 | 2.4 | 2.8 | 43,915 | 16 |
+| iPhone | Default | On | 60 (same view as before #42; also 60 zoomed in) | 3.5 | GPU n/a | GPU n/a | GPU n/a | 43,915 | 16 |
+
+Measured by Fredrik on 2026-12-30. The first table is the box characters before #42 (about 180 triangles each). With rounded characters, each character has about 1,500 triangles, and the shadow pass draws each one a second time. The iPhone went from 50 to 60 fps with more triangles, so triangles are not what limits it; the 50 was probably the phone warming up or other load, and the next run should confirm it.
+
+### Clothes and hair as shells (#43)
+
+| Device | Density | Shadows | FPS | CPU ms | GPU scene ms | GPU shadow ms | GPU glow ms | Triangles | Draw calls |
+|---|---|---|---|---|---|---|---|---|---|
+| Mac | Default | On | 120 (refresh cap) | 1.8 | 1.5 | 1.6 | 2.3 | 58,115 | 16 |
+
+From #43 on, the stress scene is measured on the Mac only (Fredrik, 2026-12-30).
 
 ## Why
 
