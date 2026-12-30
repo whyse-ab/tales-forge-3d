@@ -157,6 +157,18 @@ pub fn fixture_box(f: Fixture) -> rules.place.Box2 {
     rules.place.Box2 { x0: f.cx - ex, z0: f.cz - ez, x1: f.cx + ex, z1: f.cz + ez }
 }
 
+// The chair seat and its backrest, turned by the chair's yaw.
+pub fn chair_box(ch: Chair) -> rules.place.Box2 {
+    let ca = std.f32.cos(ch.yaw)
+    let sa = std.f32.sin(ch.yaw)
+    let back: f32 = -0.0025
+    let cx = ch.cx + back * sa
+    let cz = ch.cz + back * ca
+    let ex = 0.25 * std.f32.abs(ca) + 0.2525 * std.f32.abs(sa)
+    let ez = 0.25 * std.f32.abs(sa) + 0.2525 * std.f32.abs(ca)
+    rules.place.Box2 { x0: cx - ex, z0: cz - ez, x1: cx + ex, z1: cz + ez }
+}
+
 priv fn opening_clearance(op: Opening) -> rules.place.Box2 {
     let pad = match op.kind {
         .StairsUp => 0.55
@@ -544,13 +556,28 @@ pub fn generate(desc: PlaceDesc, seed: u32, include_fixtures: bool) -> Generated
         }
     }
 
-    // Colliders follow the exact generated walls and solid fixtures.
+    // Colliders follow the drawn walls, fixtures, chairs and doors to other places.
     let colliders: Vec<rules.place.Box2> = []
     for w in walls {
         colliders.push(rules.place.Box2 { x0: w.x0, z0: w.z0, x1: w.x1, z1: w.z1 })
     }
     for f in fixtures {
         colliders.push(fixture_box(f))
+    }
+
+    for ch in chairs {
+        colliders.push(chair_box(ch))
+    }
+    for op in openings {
+        if op.kind is .MainDoor | .BackDoor {
+            let hw = op.width * 0.5
+            let ht = WALL_T * 0.5
+            if op.side == .North || op.side == .South {
+                colliders.push(rules.place.Box2 { x0: op.x - hw, z0: op.z - ht, x1: op.x + hw, z1: op.z + ht })
+            } else {
+                colliders.push(rules.place.Box2 { x0: op.x - ht, z0: op.z - hw, x1: op.x + ht, z1: op.z + hw })
+            }
+        }
     }
 
     GeneratedPlace {
@@ -564,17 +591,4 @@ pub fn generate(desc: PlaceDesc, seed: u32, include_fixtures: bool) -> Generated
         chairs: move chairs,
         colliders: move colliders,
     }
-}
-
-pub fn blocked_in(place: GeneratedPlace, x: f32, z: f32) -> bool {
-    let r = rules.place.RADIUS
-    if x < r || z < r || x > place.width - r || z > place.depth - r { return true }
-    for b in place.colliders {
-        let cx = std.f32.clamp(x, b.x0, b.x1)
-        let cz = std.f32.clamp(z, b.z0, b.z1)
-        let dx = x - cx
-        let dz = z - cz
-        if dx * dx + dz * dz < r * r { return true }
-    }
-    false
 }

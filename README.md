@@ -39,8 +39,7 @@ Open http://localhost:8123/.
 
 Open `?asset=inn&seed=2&light=day` to see one asset from a fixed camera at a fixed time.
 
-- `asset=inn` shows the whole inn.
-- `asset=inn&layout=generated` shows the inn generated from `places/valley_inn.json`.
+- `asset=inn` shows the whole inn, generated from `places/valley_inn.json`.
 - `asset=fire` shows the hearth close up.
 - `asset=stone` shows the hearth rocks close up.
 - `asset=wood` shows the barrels, mugs and planks close up.

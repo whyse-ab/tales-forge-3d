@@ -11,7 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = join(root, "web");
 const output = join(root, "contact-sheet.png");
-const assets = process.argv[2] ? [process.argv[2]] : ["inn", "inn-generated", "fire", "stone", "wood", "brenna"];
+const assets = process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
 const seeds = [1, 2, 3, 4];
 // Brenna's seeds include a closed blink (6) and a half-closed blink (17).
 const seedsFor = (asset) => asset === "brenna" ? [1, 2, 6, 17] : seeds;
@@ -191,9 +191,7 @@ try {
   for (const asset of assets) {
     for (const light of lights) {
       for (const seed of seedsFor(asset)) {
-        const query = asset === "inn-generated"
-          ? { asset: "inn", layout: "generated", seed: String(seed), light }
-          : { asset, seed: String(seed), light };
+        const query = { asset, seed: String(seed), light };
         const url = base + "/?" + new URLSearchParams(query);
         await send("Page.navigate", { url });
         await until(async () => {
@@ -241,7 +239,7 @@ try {
       }, url);
     }
 
-    // The hearth is on the right side of the normal view. Characters outside this area continue to move.
+    // The hearth is near the centre of the normal view. This area holds the fire and excludes characters.
     async function hearthFrames() {
       const result = await evaluate(`(async () => {
         const canvas = document.getElementById("view");
@@ -251,7 +249,7 @@ try {
         const ctx = copy.getContext("2d");
         const read = () => {
           ctx.drawImage(canvas, 0, 0);
-          return ctx.getImageData(440, 40, 140, 180).data;
+          return ctx.getImageData(281, 185, 22, 34).data;
         };
         const first = read();
         const start = window.innStats.frames;

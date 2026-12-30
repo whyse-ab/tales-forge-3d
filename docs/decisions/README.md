@@ -16,3 +16,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0010](0010-vocabulary-for-space-characters-and-walk.md) | Vocabulary for space, characters and walk |
 | [0011](0011-mind-in-elixir-body-in-blood.md) | Mind in Elixir, body in Blood |
 | [0012](0012-generated-place-from-description.md) | Generated place from a place description |
+| [0013](0013-playable-inn-follows-generated-grid.md) | Playable inn follows the generated grid |

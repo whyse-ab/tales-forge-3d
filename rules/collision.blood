@@ -2,10 +2,10 @@
 // A blocked axis keeps its old value, so the player slides along walls.
 namespace rules.collision
 
-pub fn blocked(x: f32, z: f32) -> bool {
+pub fn blocked(inn: rules.place_gen.GeneratedPlace, x: f32, z: f32) -> bool {
     let r = rules.place.RADIUS
-    if x < r || z < r || x > rules.place.WIDTH - r || z > rules.place.DEPTH - r { return true }
-    for b in rules.place.solids() {
+    if x < r || z < r || x > inn.width - r || z > inn.depth - r { return true }
+    for b in inn.colliders {
         let cx = std.f32.clamp(x, b.x0, b.x1)
         let cz = std.f32.clamp(z, b.z0, b.z1)
         let dx = x - cx
@@ -15,9 +15,9 @@ pub fn blocked(x: f32, z: f32) -> bool {
     false
 }
 
-pub fn walk(p: rules.place.Spot, dx: f32, dz: f32) -> rules.place.Spot {
+pub fn walk(inn: rules.place_gen.GeneratedPlace, p: rules.place.Spot, dx: f32, dz: f32) -> rules.place.Spot {
     let out = p
-    if !blocked(out.x + dx, out.z) { out.x += dx }
-    if !blocked(out.x, out.z + dz) { out.z += dz }
+    if !blocked(inn, out.x + dx, out.z) { out.x += dx }
+    if !blocked(inn, out.x, out.z + dz) { out.z += dz }
     out
 }
