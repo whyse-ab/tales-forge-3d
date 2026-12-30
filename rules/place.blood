@@ -12,7 +12,8 @@ pub struct Spot { x: f32, z: f32 }
 
 pub fn create(seed: u32) -> rules.place_gen.GeneratedPlace {
     let inn = rules.place_gen.generate(rules.valley_inn_data.description(), seed, true)
-    for p in rules.patrons.choose(inn) {
+    inn.patrons = rules.patrons.choose(inn)
+    for p in inn.patrons {
         inn.colliders.push(rules.patrons.footprint(inn.chairs[p.chair]))
     }
     move inn
