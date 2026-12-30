@@ -250,3 +250,72 @@ test "roof beams follow the generated size and direction of the space" {
         }
     }
 }
+
+test "the roof leaves the player and Brenna fully visible at every camera angle" {
+    let inn = rules.place.default_inn()
+    let spots = [rules.place.player_start(inn), rules.place.brenna(inn)]
+    let looks = [rules.characters.player_look(), rules.characters.brenna_look(1)]
+    for who in 0..2 {
+        let c = spots[who]
+        let covered: u64 = 0
+        for angle in 0..8 {
+            let a = angle.to_f32() * 0.7853982
+            let pose = rules.camera_control.Pose { c: std.f32.cos(a), s: std.f32.sin(a), zoom: rules.camera_control.MIDDLE }
+            for zoom in [rules.camera_control.WHOLE, rules.camera_control.MIDDLE, rules.camera_control.CLOSE] {
+                if zoom != rules.camera_control.MIDDLE && angle % 2 == 1 { continue }
+                let zpose = rules.camera_control.Pose { c: pose.c, s: pose.s, zoom: zoom }
+                let focus = rules.camera.follow(inn.width, inn.depth, c, c, 1.3333334, 0.0, true, zpose)
+                let cam = rules.camera.play(inn.width, inn.depth, focus, 1.3333334, zpose)
+                let e = rules.camera.sight_point(cam, c)
+                let mesh: Vec<f32> = []
+                let cs: Vec<rules.characters.Character> = []
+                rules.characters.standing(mut mesh, c.x, c.z, a + zoom.to_f32(), 0.5, 0.0, 0.0, looks[who], mut cs)
+                for i in 0..(mesh.len() / rules.mesh.STRIDE) {
+                    if i % 7 == 0 {
+                        let k = i * rules.mesh.STRIDE
+                        for y in [rules.place_gen.WALL_H, rules.place_gen.WALL_H + 1.2] {
+                            let d = (y - mesh[k + 1]) / -cam.fwd.y
+                            let x = mesh[k] - cam.fwd.x * d
+                            let z = mesh[k + 2] - cam.fwd.z * d
+                            let cut = rules.sight_cut.roof(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, true)
+                            if cut < 0.9999 { covered += 1 }
+                            assert rules.sight_cut.roof(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, false) == 0.0
+                        }
+                    }
+                }
+            }
+        }
+        assert covered == 0
+    }
+}
+
+test "the camera-side roof fades around the player and the far roof stays" {
+    let inn = rules.place.default_inn()
+    let c = rules.place.player_start(inn)
+    for q in 0..4 {
+        let pose = rules.camera_control.fixed(q.to_u32(), rules.camera_control.MIDDLE)
+        let cam = rules.camera.play(inn.width, inn.depth, c, 1.3333334, pose)
+        let e = rules.camera.sight_point(cam, c)
+        // A roof point beside and below the player on the screen, and one beside and above the player.
+        for side in [-1.0f32, 1.0] {
+            for vertical in [-1.0f32, 1.0] {
+                let sx = side * 0.85
+                let sy = if vertical < 0.0 { -1.0f32 } else { 1.4f32 }
+                let y = rules.place_gen.WALL_H
+                let ox = cam.right.x * sx + cam.up.x * sy
+                let oy = rules.camera.CHEST + cam.right.y * sx + cam.up.y * sy
+                let oz = cam.right.z * sx + cam.up.z * sy
+                let d = (y - oy) / -cam.fwd.y
+                let x = c.x + ox - cam.fwd.x * d
+                let z = c.z + oz - cam.fwd.z * d
+                let fade = rules.sight_cut.roof_fade(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, true)
+                if vertical < 0.0 {
+                    assert fade == 1.0
+                } else {
+                    assert fade == 0.0
+                }
+                assert rules.sight_cut.roof_fade(x, y, z, c.x, rules.camera.CHEST, c.z, e.x, e.y, e.z, false) == 0.0
+            }
+        }
+    }
+}

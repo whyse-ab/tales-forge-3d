@@ -7,8 +7,28 @@ pub const ENTRY_END: f32 = 1.5
 pub const RADIUS_START: f32 = 0.5
 pub const RADIUS_END: f32 = 1.0
 
+// The roof is cut along the whole body, from near the feet to near the head, relative to the chest.
+pub const BODY_LOW: f32 = -0.9
+pub const BODY_HIGH: f32 = 0.4
+pub const ROOF_RADIUS_START: f32 = 0.7
+pub const ROOF_RADIUS_END: f32 = 1.1
+
+// A wider opening in the camera-side roof around the player, in metres on the screen.
+pub const ROOF_FADE_CENTER: f32 = -0.5
+pub const ROOF_FADE_START: f32 = 1.0
+pub const ROOF_FADE_END: f32 = 1.55
+
 // How much of a surface point is cut: 0 keeps it, 1 cuts it fully.
 pub fn amount(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, ey: f32, ez: f32, enabled: bool) -> f32 {
+    tube(px, py, pz, cx, cy, cz, ex, ey, ez, enabled, false)
+}
+
+// The same tube, extended along the body so that the roof leaves the whole character visible.
+pub fn roof(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, ey: f32, ez: f32, enabled: bool) -> f32 {
+    tube(px, py, pz, cx, cy, cz, ex, ey, ez, enabled, true)
+}
+
+priv fn tube(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, ey: f32, ez: f32, enabled: bool, roof: bool) -> f32 {
     if !enabled { return 0.0 }
     let ax = ex - cx
     let ay = ey - cy
@@ -26,10 +46,44 @@ pub fn amount(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, ey:
     let ox = rx - dx * along
     let oy = ry - dy * along
     let oz = rz - dz * along
+    let start: f32 = RADIUS_START
+    let end: f32 = RADIUS_END
+    if roof {
+        // The vertical direction of the body, as the camera sees it.
+        let bx = -dx * dy
+        let by = 1.0 - dy * dy
+        let bz = -dz * dy
+        let t = std.f32.clamp((ox * bx + oy * by + oz * bz) / std.f32.max(by, 0.00001), BODY_LOW, BODY_HIGH)
+        ox -= bx * t
+        oy -= by * t
+        oz -= bz * t
+        start = ROOF_RADIUS_START
+        end = ROOF_RADIUS_END
+    }
     let radial = std.f32.sqrt(ox * ox + oy * oy + oz * oz)
-    let edge = 1.0 - smooth(RADIUS_START, RADIUS_END, radial)
+    let edge = 1.0 - smooth(start, end, radial)
     let near = smooth(SOLID, ENTRY_END, along)
     edge * near
+}
+
+// The camera-side roof fades around the player, while the roof at the edges frames the view.
+pub fn roof_fade(px: f32, py: f32, pz: f32, cx: f32, cy: f32, cz: f32, ex: f32, ey: f32, ez: f32, enabled: bool) -> f32 {
+    if !enabled { return 0.0 }
+    let ax = ex - cx
+    let ay = ey - cy
+    let az = ez - cz
+    let len = std.f32.max(std.f32.sqrt(ax * ax + ay * ay + az * az), 0.00001)
+    let dx = ax / len
+    let dy = ay / len
+    let dz = az / len
+    let h = std.f32.max(std.f32.sqrt(dx * dx + dz * dz), 0.00001)
+    let rx = px - cx
+    let ry = py - cy
+    let rz = pz - cz
+    let screen_x = (rx * dz - rz * dx) / h
+    let screen_y = -(rx * dx + rz * dz) * dy / h + ry * h - ROOF_FADE_CENTER
+    let radial = std.f32.sqrt(screen_x * screen_x + screen_y * screen_y)
+    1.0 - smooth(ROOF_FADE_START, ROOF_FADE_END, radial)
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {

@@ -50,6 +50,7 @@ layout(location=3) in float a_material;
 uniform mat4 u_view_proj;
 flat out int v_material;
 flat out int v_floor;
+flat out int v_roof;
 out vec3 v_n;
 out vec3 v_c;
 out vec3 v_w;
@@ -63,6 +64,8 @@ void main() {
     v_c = a_colour;
     v_w = a_pos;
     int material = int(floor(a_material + 0.5));
+    v_roof = material >= 32 ? 1 : 0;
+    if (material >= 32) material -= 32;
     v_floor = material >= 16 ? 1 : 0;
     v_material = material >= 16 ? material - 16 : material;
     gl_Position = u_view_proj * vec4(a_pos, 1.0);
@@ -92,6 +95,7 @@ uniform vec4 u_player;
 uniform sampler2D u_surface;
 flat in int v_material;
 flat in int v_floor;
+flat in int v_roof;
 in vec2 v_uv;
 out vec4 o;
 ${inn.forest.LEAF_MASK}
@@ -106,13 +110,33 @@ float cut_amount(vec3 p, vec4 character, vec3 camera) {
     vec3 rel = p - character.xyz;
     float along = dot(rel, dir);
     if (along <= ${rules.sight_cut.SOLID} || along > span) return 0.0;
-    float radial = length(rel - dir * along);
-    return (1.0 - smoothstep(${rules.sight_cut.RADIUS_START}, ${rules.sight_cut.RADIUS_END}, radial)) * smoothstep(${rules.sight_cut.SOLID}, ${rules.sight_cut.ENTRY_END}, along);
+    vec3 off = rel - dir * along;
+    float start = ${rules.sight_cut.RADIUS_START};
+    float end = ${rules.sight_cut.RADIUS_END};
+    if (v_roof == 1) {
+        // The vertical direction of the body, as the camera sees it.
+        vec3 body = vec3(0.0, 1.0, 0.0) - dir * dir.y;
+        float t = clamp(dot(off, body) / max(body.y, 0.00001), ${rules.sight_cut.BODY_LOW}, ${rules.sight_cut.BODY_HIGH});
+        off -= body * t;
+        start = ${rules.sight_cut.ROOF_RADIUS_START};
+        end = ${rules.sight_cut.ROOF_RADIUS_END};
+    }
+    float radial = length(off);
+    return (1.0 - smoothstep(start, end, radial)) * smoothstep(${rules.sight_cut.SOLID}, ${rules.sight_cut.ENTRY_END}, along);
 }
 
 bool sight_cut(vec3 p) {
     if (u_character.w < 0.5 || v_floor == 1) return false;
     float cut = max(cut_amount(p, u_character, u_camera.xyz), cut_amount(p, u_brenna, u_brenna_camera.xyz));
+    if (v_roof == 1) {
+        // The same fade as rules.sight_cut.roof_fade.
+        vec3 dir = normalize(u_camera.xyz - u_character.xyz);
+        vec3 rel = p - u_character.xyz;
+        float h = max(length(dir.xz), 0.00001);
+        float screen_x = (rel.x * dir.z - rel.z * dir.x) / h;
+        float screen_y = -dot(rel.xz, dir.xz) * dir.y / h + rel.y * h - (${rules.sight_cut.ROOF_FADE_CENTER});
+        cut = max(cut, 1.0 - smoothstep(${rules.sight_cut.ROOF_FADE_START}, ${rules.sight_cut.ROOF_FADE_END}, length(vec2(screen_x, screen_y))));
+    }
     const float bayer[16] = float[16](
         0.0, 8.0, 2.0, 10.0,
         12.0, 4.0, 14.0, 6.0,
@@ -230,6 +254,12 @@ void main() {
 
         vec3 ambient = NIGHT_BLUE * (0.65 + 0.35 * sky) * (1.0 - 0.30 * corner);
         light = ambient + HEARTH * warm + DUSK_BLUE * dusk;
+        if (v_roof == 1 && u_hearth_front.z > 0.5) {
+            // Warmth from the hearth and the floor reaches the whole roof, most of all its undersides.
+            float below = 0.45 + 0.35 * (1.0 - max(n.y, 0.0)) + 0.20 * max(-n.y, 0.0);
+            float reach = 1.0 / (1.0 + 0.008 * d * d);
+            light += HEARTH * u_flicker.x * below * (0.8 + 1.2 * reach);
+        }
         light *= 1.0 - 0.65 * cover;
         light += HEARTH * (candle_light * (1.0 - cover));
         light = max(light, NIGHT_BLUE * 0.35);

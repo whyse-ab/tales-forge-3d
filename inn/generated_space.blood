@@ -604,7 +604,8 @@ priv fn build_shelves(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace, 
 
 priv fn build_roof(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) {
     for p in rules.roof_beams.layout(place) {
-        let material = if p.along_x { rules.mesh.WOOD_X } else { rules.mesh.WOOD_Z }
+        let wood = if p.along_x { rules.mesh.WOOD_X } else { rules.mesh.WOOD_Z }
+        let material = wood + rules.mesh.ROOF
         timber(mut out, p.along_x, p.a0, p.a1, p.across - p.width * 0.5, p.across + p.width * 0.5,
             p.bottom0, p.bottom0 + p.height, p.bottom1, p.bottom1 + p.height, material)
     }
