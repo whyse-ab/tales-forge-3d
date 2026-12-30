@@ -25,7 +25,7 @@ pub struct Game {
     dyn_vao: u32
     ready: bool
     seed: u32
-    day: bool
+    neutral: bool
     // Review view: 0 = the inn, 1 = fire, 2 = stone, 3 = wood, 4 = Brenna, 5 = generated inn.
     view: u32
     hearth_pos: inn.mesh.V3
@@ -62,7 +62,7 @@ in vec3 v_w;
 uniform vec4 u_hearth;
 uniform vec4 u_window;
 uniform vec4 u_flicker;
-uniform vec4 u_day;
+uniform vec4 u_neutral;
 uniform sampler2D u_surface;
 flat in int v_material;
 out vec4 o;
@@ -114,9 +114,10 @@ void main() {
     float sky = 0.5 + 0.5 * n.y;
     vec3 light = vec3(0.20, 0.19, 0.22) + vec3(0.10, 0.13, 0.20) * sky
         + vec3(0.949, 0.647, 0.255) * warm + vec3(0.42, 0.55, 0.80) * cool;
-    if (u_day.x > 0.5) {
-        light = vec3(0.95, 1.08, 1.30) + vec3(0.25, 0.30, 0.35) * sky
-            + vec3(0.35, 0.28, 0.18) * warm + vec3(0.30, 0.40, 0.55) * cool;
+    if (u_neutral.x > 0.5) {
+        // White light with soft directional shading shows each surface in its own colour.
+        float key = max(dot(n, normalize(vec3(-0.45, 0.75, 0.50))), 0.0);
+        light = vec3(0.62 + 0.18 * sky + 0.20 * key);
     }
     vec3 base = surface_colour(v_c, v_w, n, pixel, v_material);
     vec3 c = base * surface_detail(v_w, n) * light;
@@ -243,8 +244,8 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     prepare(mut g)
     let hdr = inn.host.Gl.begin(g.width, g.height) != 0
     inn.host.Gl.viewport(g.width, g.height)
-    if g.day {
-        inn.host.Gl.clear(0.55, 0.66, 0.78)
+    if g.neutral {
+        inn.host.Gl.clear(0.55, 0.55, 0.55)
     } else {
         let night = inn.mesh.rgb(inn.mesh.NIGHT)
         inn.host.Gl.clear(night.x, night.y, night.z)
@@ -277,8 +278,8 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     let fire_time = if g.talk.keep_moving { g.time } else { 1.0 }
     let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)
     inn.host.Gl.set(p, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)
-    let day = if g.day { 1.0 } else { 0.0 }
-    inn.host.Gl.set(p, std.bytes.of_str("u_day"), day, 0.0, 0.0, 0.0)
+    let neutral = if g.neutral { 1.0 } else { 0.0 }
+    inn.host.Gl.set(p, std.bytes.of_str("u_neutral"), neutral, 0.0, 0.0, 0.0)
     inn.host.Gl.bind_layout(g.static_vao)
     inn.host.Gl.draw(g.static_count)
     if g.view == 5 {
@@ -323,7 +324,7 @@ pub fn inn_new(keep_moving: u32) -> u64 {
         dyn_vao: 0,
         ready: false,
         seed: 0,
-        day: false,
+        neutral: false,
         view: 0,
         hearth_pos: inn.mesh.v3(0.0, 0.0, 0.0),
         fire: inn.fire.Fire { program: 0, layout: 0 },
@@ -334,11 +335,11 @@ pub fn inn_new(keep_moving: u32) -> u64 {
 
 // Draws a review view at a fixed time. The seed changes the flame, the surface texture and the prop shapes.
 @export("inn_review")
-pub fn inn_review(h: u64, seed: u32, day: u32, view: u32) {
+pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
     let g = std.hot.box_take<Game>(h)
     g.view = view
     g.seed = seed
-    g.day = day != 0
+    g.neutral = neutral != 0
     g.time = 1.0
     provide { inn.host.Gl } { draw(mut g) }
     std.hot.box_put<Game>(h, move g)
