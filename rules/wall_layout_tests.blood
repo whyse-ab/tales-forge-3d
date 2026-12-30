@@ -1,0 +1,160 @@
+// Wall bays and timber stay within each wall segment and vary slightly with the seed.
+namespace rules.wall_layout_tests
+
+priv fn wall(horizontal: bool, span: f32, low: bool, material: rules.place_gen.Material) -> rules.place_gen.WallSeg {
+    rules.place_gen.WallSeg {
+        x0: 2.0,
+        z0: 3.0,
+        x1: if horizontal { 2.0 + span } else { 2.36 },
+        z1: if horizontal { 3.36 } else { 3.0 + span },
+        height: if low { rules.place_gen.WALL_H_LOW } else { rules.place_gen.WALL_H },
+        low: low,
+        horizontal: horizontal,
+        material: material,
+    }
+}
+
+priv fn check(w: rules.place_gen.WallSeg, pieces: [rules.wall_layout.Piece]) {
+    let a = if w.horizontal { w.x0 } else { w.z0 }
+    let b = if w.horizontal { w.x1 } else { w.z1 }
+    assert pieces.len() > 0
+    let covered = a
+    let caps: u64 = 0
+    for p in pieces {
+        assert p.a0 >= a && p.a1 <= b
+        assert p.a1 > p.a0
+        assert p.bottom0 >= 0.0 && p.bottom1 >= 0.0
+        assert p.top0 <= w.height && p.top1 <= w.height
+        assert p.top0 > p.bottom0 && p.top1 > p.bottom1
+        if p.part == .Bay {
+            // Each bay starts where the previous bay ends.
+            assert std.f32.abs(p.a0 - covered) < 0.0001
+            covered = p.a1
+            assert p.tone >= 0.0 && p.tone <= 1.0
+        }
+        if p.part == .Cap {
+            caps += 1
+            assert p.a0 == a && p.a1 == b
+            assert p.top0 == w.height
+            assert p.top0 - p.bottom0 < 0.0501
+        }
+        if w.material != .Plaster {
+            assert p.part is .Plinth | .Bay | .Cap
+        }
+        if w.low {
+            assert p.part != .Brace
+        }
+    }
+    assert covered == b
+    assert caps == 1
+}
+
+test "wall pieces stay inside every generated wall segment" {
+    for seed in [0u32, 1u32, 2u32, 162u32, 4294967295u32] {
+        let place = rules.place.create(seed)
+        assert place.walls.len() > 0
+        for w in place.walls {
+            let pieces = rules.wall_layout.layout(w, place.walls, seed)
+            check(w, pieces)
+        }
+    }
+}
+
+test "short and long walls in both directions keep their framing inside their ends" {
+    let none: Vec<rules.place_gen.WallSeg> = []
+    for horizontal in [true, false] {
+        for low in [true, false] {
+            for span in [0.1f32, 0.4, 0.75, 1.0, 2.0, 3.5, 8.0, 15.0] {
+                let w = wall(horizontal, span, low, .Plaster)
+                let pieces = rules.wall_layout.layout(w, none, 162)
+                check(w, pieces)
+                let a = if horizontal { w.x0 } else { w.z0 }
+                let b = if horizontal { w.x1 } else { w.z1 }
+                let first = false
+                let last = false
+                let beams: u64 = 0
+                let rails: u64 = 0
+                let braces: u64 = 0
+                for p in pieces {
+                    if p.part == .Post && p.a0 == a { first = true }
+                    if p.part == .Post && p.a1 == b { last = true }
+                    if p.part == .Beam {
+                        beams += 1
+                        assert p.a0 == a && p.a1 == b
+                    }
+                    if p.part == .Rail {
+                        rails += 1
+                        assert p.a0 == a && p.a1 == b
+                    }
+                    if p.part == .Brace { braces += 1 }
+                }
+                assert first && last
+                if low {
+                    assert beams == 0 && rails == 0 && braces == 0
+                } else {
+                    assert beams == 1 && rails == 1
+                    if span >= 2.0 { assert braces == 2 }
+                }
+            }
+        }
+    }
+}
+
+test "different seeds vary bay offsets and tones and the same seed repeats them" {
+    let none: Vec<rules.place_gen.WallSeg> = []
+    let w = wall(true, 8.0, false, .Plaster)
+    let a = rules.wall_layout.layout(w, none, 1)
+    let b = rules.wall_layout.layout(w, none, 162)
+    let again = rules.wall_layout.layout(w, none, 1)
+    assert a.len() == b.len()
+    assert a.len() == again.len()
+    let offsets = false
+    let tones = false
+    for i in 0..a.len() {
+        assert a[i] == again[i]
+        if a[i].part == .Bay {
+            assert a[i].a1 - a[i].a0 > 1.0
+            assert a[i].a1 - a[i].a0 < 3.0
+            if a[i].a1 != b[i].a1 { offsets = true }
+            if a[i].tone != b[i].tone { tones = true }
+        }
+    }
+    assert offsets && tones
+}
+
+test "stone and wood walls have seeded bays and no timber framing" {
+    let none: Vec<rules.place_gen.WallSeg> = []
+    for material in [rules.place_gen.Material.Stone, rules.place_gen.Material.Wood] {
+        for low in [true, false] {
+            let w = wall(false, 6.0, low, material)
+            let a = rules.wall_layout.layout(w, none, 1)
+            let b = rules.wall_layout.layout(w, none, 162)
+            check(w, a)
+            check(w, b)
+            let different = false
+            for i in 0..a.len() {
+                if a[i] != b[i] { different = true }
+            }
+            assert different
+        }
+    }
+}
+
+test "corner posts continue past the inner face of the joining wall" {
+    let w = wall(true, 6.0, false, .Plaster)
+    let o = rules.place_gen.WallSeg {
+        x0: 2.0, z0: 3.0, x1: 2.36, z1: 8.0,
+        height: w.height, low: false, horizontal: false, material: .Plaster,
+    }
+    let walls: Vec<rules.place_gen.WallSeg> = [w, o]
+    let pieces = rules.wall_layout.layout(w, walls, 1)
+    check(w, pieces)
+    let corner = false
+    for p in pieces {
+        if p.part == .Post && p.a0 == w.x0 {
+            assert p.a1 > o.x1
+            corner = true
+        }
+    }
+    assert corner
+}

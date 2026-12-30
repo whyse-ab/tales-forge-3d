@@ -212,6 +212,12 @@ void main() {
         }
     }
     vec3 base = surface_colour(v_c, v_w, n, pixel, v_material);
+    if (v_material == 2) {
+        // Plaster in shadow takes a warmer ochre tone.
+        float brightness = max(light.r, max(light.g, light.b));
+        float shadow = 1.0 - smoothstep(0.35, 0.95, brightness);
+        base *= mix(vec3(1.0), vec3(1.0, 0.91, 0.73), shadow);
+    }
     vec3 c = base * surface_detail(v_w, n) * light;
     o = vec4(pow(c, vec3(0.85)), 1.0);
 }

@@ -1,0 +1,146 @@
+// Bays, posts and beams of one wall. Every piece stays between the ends of its wall segment.
+namespace rules.wall_layout
+
+pub const CAP: f32 = 0.05
+priv const POST: f32 = 0.18
+
+@derive(Copy, Eq)
+pub enum Part { Plinth, Bay, Post, Beam, Rail, Brace, Cap }
+
+// A piece in the plane of the wall. a runs along the wall, and y runs up.
+@derive(Copy, Eq)
+pub struct Piece {
+    pub part: Part
+    pub a0: f32
+    pub a1: f32
+    pub bottom0: f32
+    pub top0: f32
+    pub bottom1: f32
+    pub top1: f32
+    pub tone: f32
+}
+
+priv fn add(mut out: Vec<Piece>, w: rules.place_gen.WallSeg, part: Part,
+    a0: f32, a1: f32, bottom0: f32, top0: f32, bottom1: f32, top1: f32, tone: f32) {
+    let start = if w.horizontal { w.x0 } else { w.z0 }
+    let end = if w.horizontal { w.x1 } else { w.z1 }
+    let lo = std.f32.clamp(a0, start, end)
+    let hi = std.f32.clamp(a1, start, end)
+    if hi > lo {
+        out.push(Piece { part: part, a0: lo, a1: hi, bottom0: bottom0, top0: top0, bottom1: bottom1, top1: top1, tone: tone })
+    }
+}
+
+priv fn rect(mut out: Vec<Piece>, w: rules.place_gen.WallSeg, part: Part, a0: f32, a1: f32, y0: f32, y1: f32) {
+    add(mut out, w, part, a0, a1, y0, y1, y0, y1, 0.0)
+}
+
+// The length of an end that a taller or equally tall perpendicular wall covers.
+priv fn join_depth(w: rules.place_gen.WallSeg, walls: [rules.place_gen.WallSeg], at_start: bool) -> f32 {
+    let a = if w.horizontal { w.x0 } else { w.z0 }
+    let b = if w.horizontal { w.x1 } else { w.z1 }
+    let depth: f32 = 0.0
+    for o in walls {
+        if o.horizontal != w.horizontal && o.height >= w.height {
+            let oa = if w.horizontal { o.x0 } else { o.z0 }
+            let ob = if w.horizontal { o.x1 } else { o.z1 }
+            let across = if w.horizontal {
+                w.z0 < o.z1 - 0.001 && o.z0 < w.z1 - 0.001
+            } else {
+                w.x0 < o.x1 - 0.001 && o.x0 < w.x1 - 0.001
+            }
+            if across && oa < b && ob > a {
+                if at_start && oa <= a + 0.001 && ob > a + 0.001 {
+                    depth = std.f32.max(depth, ob - a)
+                }
+                if !at_start && ob >= b - 0.001 && oa < b - 0.001 {
+                    depth = std.f32.max(depth, b - oa)
+                }
+            }
+        }
+    }
+    std.f32.min(depth, b - a)
+}
+
+// Gives each wall its own variation from its place on the grid.
+pub fn wall_seed(x: f32, z: f32, seed: u32) -> u32 {
+    let ix = ((x + 1000.0) * 100.0 + 0.5).to_u32()
+    let iz = ((z + 1000.0) * 100.0 + 0.5).to_u32()
+    let h = rules.surface_noise.hash(ix, iz, seed)
+    (h * 16777215.0).to_u32()
+}
+
+pub fn layout(w: rules.place_gen.WallSeg, walls: [rules.place_gen.WallSeg], seed: u32) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let a = if w.horizontal { w.x0 } else { w.z0 }
+    let b = if w.horizontal { w.x1 } else { w.z1 }
+    let span = b - a
+    if span <= 0.0 { return out }
+    let key = wall_seed(w.x0, w.z0, seed ^ (if w.horizontal { 0x8101u32 } else { 0x8102u32 }))
+    let plaster = w.material == .Plaster
+    let plinth: f32 = if w.low { 0.12 } else { 0.28 }
+    let top = w.height - CAP
+    let beam_y = if plaster && !w.low { top - 0.16 } else { top }
+
+    let join0 = join_depth(w, walls, true)
+    let join1 = join_depth(w, walls, false)
+    let post0 = std.f32.min(join0 + POST, span / 3.0)
+    let post1 = std.f32.min(join1 + POST, span / 3.0)
+
+    let count: u64 = (span / 2.0 + 0.5).to_u64()
+    if count == 0 { count = 1 }
+    let inner = span - post0 - post1
+    while count > 1 && inner / count.to_f32() < 0.6 { count -= 1 }
+
+    let edges: Vec<f32> = [a]
+    let step = inner / count.to_f32()
+    for i in 1..count {
+        let offset = (rules.surface_noise.hash(i.to_u32(), 1, key) - 0.5) * 0.20 * step
+        edges.push(a + post0 + step * i.to_f32() + offset)
+    }
+    edges.push(b)
+
+    rect(mut out, w, .Plinth, a, b, 0.0, plinth)
+    for i in 0..count {
+        let tone = rules.surface_noise.hash(i.to_u32(), 2, key)
+        add(mut out, w, .Bay, edges[i], edges[i + 1], plinth, top, plinth, top, tone)
+    }
+    rect(mut out, w, .Cap, a, b, top, w.height)
+
+    if plaster {
+        rect(mut out, w, .Post, a, a + post0, 0.0, top)
+        rect(mut out, w, .Post, b - post1, b, 0.0, top)
+        let width = std.f32.min(POST, step * 0.4)
+        for i in 1..count {
+            rect(mut out, w, .Post, edges[i] - width * 0.5, edges[i] + width * 0.5, 0.0, top)
+        }
+        if !w.low {
+            let rail = w.height * 0.5
+            rect(mut out, w, .Beam, a, b, beam_y, top)
+            rect(mut out, w, .Rail, a, b, rail - 0.06, rail + 0.06)
+
+            // Braces rise from the ends of the wall toward the top beam.
+            let first_end = if count > 1 { edges[1] - width * 0.5 } else { b - post1 }
+            let last_start = if count > 1 { edges[count - 1] + width * 0.5 } else { a + post0 }
+            let thick: f32 = 0.17
+            let low_y = rail + 0.06
+            let room0 = first_end - (a + post0)
+            let room1 = (b - post1) - last_start
+            if count == 1 {
+                room0 *= 0.5
+                room1 *= 0.5
+            }
+            let run0 = std.f32.min(1.05f32, room0)
+            let run1 = std.f32.min(1.05f32, room1)
+            if run0 > 0.2 && (join0 > 0.0 || join1 == 0.0) {
+                let s = a + post0
+                add(mut out, w, .Brace, s, s + run0, low_y, low_y + thick, beam_y - thick, beam_y, 0.0)
+            }
+            if run1 > 0.2 && (join1 > 0.0 || join0 == 0.0) {
+                let e = b - post1
+                add(mut out, w, .Brace, e - run1, e, beam_y - thick, beam_y, low_y, low_y + thick, 0.0)
+            }
+        }
+    }
+    move out
+}
