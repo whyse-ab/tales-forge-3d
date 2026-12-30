@@ -1,0 +1,124 @@
+// The keeper walks to fixtures and reports each arrival once.
+namespace rules.fixture_walk_tests
+
+fn hearth(inn: rules.place_gen.GeneratedPlace) -> rules.place.Box2 {
+    for f in inn.fixtures {
+        if f.kind == .OpenHearth { return rules.place_gen.fixture_box(f) }
+    }
+    rules.place.Box2 { x0: 0.0, z0: 0.0, x1: 0.0, z1: 0.0 }
+}
+
+test "the keeper starts a walk to the hearth when the server sends /go" {
+    let inn = rules.place.default_inn()
+    let w = rules.fixture_walk.keeper(inn)
+    let start = rules.place.brenna(inn)
+    assert w.phase == .Standing
+    assert rules.fixture_walk.receive(mut w, inn, "innkeep", "/go hearth")
+    assert w.phase == .Walking
+    assert w.target == .Hearth
+    assert !w.points.is_empty()
+    assert rules.fixture_walk.distance(w.spot, start) < 0.001
+    assert rules.fixture_walk.take_arrival(mut w) == .None
+}
+
+test "the keeper walks around furniture and a second command keeps the same walk" {
+    let inn = rules.place.default_inn()
+    let w = rules.fixture_walk.keeper(inn)
+    let start = w.spot
+    assert rules.fixture_walk.receive(mut w, inn, "innkeep", "/go hearth")
+    rules.fixture_walk.step(mut w, inn, 0.5)
+    assert w.phase == .Walking
+    assert rules.fixture_walk.distance(w.spot, start) > 0.4
+    assert !rules.collision.blocked(inn, w.spot.x, w.spot.z)
+
+    let next = w.next
+    let count = w.points.len()
+    let here = w.spot
+    assert !rules.fixture_walk.receive(mut w, inn, "innkeep", "/go hearth")
+    assert !rules.fixture_walk.receive(mut w, inn, "innkeep", "/go bar counter")
+    assert w.next == next && w.points.len() == count
+    assert w.target == .Hearth
+    assert rules.fixture_walk.distance(w.spot, here) < 0.001
+    assert rules.fixture_walk.take_arrival(mut w) == .None
+}
+
+test "the keeper arrives beside the hearth and gives the arrival once" {
+    for seed in [1u32, 2u32, 9u32] {
+        let inn = rules.place.create(seed)
+        let w = rules.fixture_walk.keeper(inn)
+        assert rules.fixture_walk.receive(mut w, inn, "innkeep", "/go hearth")
+        let arrivals: u64 = 0
+        for _ in 0..400 {
+            rules.fixture_walk.step(mut w, inn, 0.13)
+            assert !rules.collision.blocked(inn, w.spot.x, w.spot.z)
+            if rules.fixture_walk.take_arrival(mut w) == .Hearth { arrivals += 1 }
+        }
+        assert w.phase == .Arrived
+        assert arrivals == 1
+        assert rules.fixture_walk.take_arrival(mut w) == .None
+        let h = hearth(inn)
+        let end = w.spot
+        assert end.x < h.x0 || end.x > h.x1 || end.z < h.z0 || end.z > h.z1
+        assert rules.fixture_walk.beside(inn, end) == .Hearth
+    }
+}
+
+test "a command for an unknown fixture or another character does nothing" {
+    let inn = rules.place.default_inn()
+    let w = rules.fixture_walk.keeper(inn)
+    let start = w.spot
+    assert !rules.fixture_walk.receive(mut w, inn, "innkeep", "/go nonexistent")
+    assert !rules.fixture_walk.receive(mut w, inn, "innkeep", "/go main_door")
+    assert !rules.fixture_walk.receive(mut w, inn, "innkeep", "/go tin_valley_village")
+    assert !rules.fixture_walk.receive(mut w, inn, "innkeep", "/look hearth")
+    assert !rules.fixture_walk.receive(mut w, inn, "player", "/go hearth")
+    for _ in 0..20 {
+        rules.fixture_walk.step(mut w, inn, 0.13)
+    }
+    assert w.phase == .Standing
+    assert w.points.is_empty()
+    assert rules.fixture_walk.distance(w.spot, start) < 0.001
+    assert rules.fixture_walk.take_arrival(mut w) == .None
+}
+
+test "furniture between the keeper and the hearth makes her walk around it" {
+    let inn = rules.place.default_inn()
+    let h = hearth(inn)
+    let x = (h.x0 + h.x1) * 0.5
+    let table = rules.place.Box2 { x0: x - 0.6, z0: h.z1 + 1.2, x1: x + 0.6, z1: h.z1 + 1.8 }
+    inn.colliders.push(table)
+    let w = rules.fixture_walk.keeper(inn)
+    w.spot = rules.place.Spot { x: x, z: h.z1 + 2.8 }
+    assert !rules.collision.blocked(inn, w.spot.x, w.spot.z)
+    assert rules.fixture_walk.receive(mut w, inn, "innkeep", "/go hearth")
+    let around = false
+    for _ in 0..200 {
+        rules.fixture_walk.step(mut w, inn, 0.05)
+        assert !rules.collision.blocked(inn, w.spot.x, w.spot.z)
+        if w.spot.x < table.x0 || w.spot.x > table.x1 { around = true }
+    }
+    assert around
+    assert w.phase == .Arrived
+    let end = w.spot
+    assert end.x < h.x0 || end.x > h.x1 || end.z < h.z0 || end.z > h.z1
+    assert rules.fixture_walk.beside(inn, end) == .Hearth
+    assert rules.fixture_walk.take_arrival(mut w) == .Hearth
+    assert rules.fixture_walk.take_arrival(mut w) == .None
+}
+
+test "the player finds a walk beside the hearth and beside the bar counter" {
+    let inn = rules.place.default_inn()
+    let start = rules.place.player_start(inn)
+    for target in [rules.fixture_walk.Target.Hearth, rules.fixture_walk.Target.BarCounter] {
+        let r = rules.fixture_walk.plan(inn, start, target)
+        assert r.found && !r.points.is_empty()
+        let end = r.points[r.points.len() - 1]
+        assert !rules.collision.blocked(inn, end.x, end.z)
+        assert rules.fixture_walk.beside(inn, end) == target
+    }
+    for op in inn.openings {
+        if op.kind is .MainDoor | .BackDoor | .InnerDoor {
+            assert rules.fixture_walk.near_opening(inn, rules.place.Spot { x: op.x, z: op.z })
+        }
+    }
+}

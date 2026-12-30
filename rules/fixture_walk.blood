@@ -1,0 +1,178 @@
+// Walks to the fixtures of the inn, and one arrival for each completed walk.
+namespace rules.fixture_walk
+
+@derive(Copy, Eq)
+pub enum Target { None, Hearth, BarCounter }
+
+@derive(Copy, Eq)
+pub enum Phase { Standing, Walking, Arrived, Stopped }
+
+pub struct FixtureWalk {
+    pub spot: rules.place.Spot
+    pub yaw: f32
+    pub target: Target
+    pub phase: Phase
+    pub points: Vec<rules.place.Spot>
+    pub next: u64
+    pub pending: bool
+}
+
+pub fn keeper(inn: rules.place_gen.GeneratedPlace) -> FixtureWalk {
+    FixtureWalk { spot: rules.place.brenna(inn), yaw: 3.1416, target: .None, phase: .Standing, points: [], next: 0, pending: false }
+}
+
+pub fn distance(a: rules.place.Spot, b: rules.place.Spot) -> f32 {
+    let dx = a.x - b.x
+    let dz = a.z - b.z
+    std.f32.sqrt(dx * dx + dz * dz)
+}
+
+pub fn kind(target: Target) -> rules.place_gen.FixtureKind {
+    match target {
+        .BarCounter => .Bar
+        .Hearth | .None => .OpenHearth
+    }
+}
+
+pub fn code(target: Target) -> u32 {
+    match target {
+        .None => 0
+        .Hearth => 1
+        .BarCounter => 2
+    }
+}
+
+// The fixture names that the server sends in /go commands.
+pub fn named(inn: rules.place_gen.GeneratedPlace, name: str) -> Target {
+    let target: Target = if name == "hearth" {
+        .Hearth
+    } else if name == "bar counter" {
+        .BarCounter
+    } else {
+        .None
+    }
+    if target == .None { return .None }
+    for f in inn.fixtures {
+        if f.kind == kind(target) { return target }
+    }
+    .None
+}
+
+// The walk to the first free spot beside the fixture that the character can reach.
+pub fn plan(inn: rules.place_gen.GeneratedPlace, from: rules.place.Spot, target: Target) -> rules.walk.Steps {
+    if target == .None { return rules.walk.Steps { found: false, points: [] } }
+    for f in inn.fixtures {
+        if f.kind == kind(target) {
+            let gap = rules.place.RADIUS + 0.18
+            let front = if target == .BarCounter { -1.0f32 } else { 1.0f32 }
+            let z = f.half_z + gap
+            let x = f.half_x + gap
+            let local: Vec<rules.place.Spot> = [
+                rules.place.Spot { x: 0.0, z: front * z },
+                rules.place.Spot { x: -f.half_x * 0.6, z: front * z },
+                rules.place.Spot { x: f.half_x * 0.6, z: front * z },
+                rules.place.Spot { x: -x, z: 0.0 },
+                rules.place.Spot { x: x, z: 0.0 },
+                rules.place.Spot { x: 0.0, z: -front * z },
+            ]
+            for p in local {
+                let to = rules.place_gen.fixture_point(f, p.x, p.z)
+                let w = rules.walk.steps(inn, from, to)
+                if w.found { return w }
+            }
+        }
+    }
+    rules.walk.Steps { found: false, points: [] }
+}
+
+// Starts the keeper's walk from a command of the server.
+pub fn receive(mut w: FixtureWalk, inn: rules.place_gen.GeneratedPlace, character: str, command: str) -> bool {
+    if character != "innkeep" { return false }
+    if w.phase == .Walking || w.pending { return false }
+    if !command.starts_with("/go ") { return false }
+    let target = named(inn, command[4..])
+    if target == .None { return false }
+    start(mut w, inn, target)
+}
+
+pub fn start(mut w: FixtureWalk, inn: rules.place_gen.GeneratedPlace, target: Target) -> bool {
+    let r = plan(inn, w.spot, target)
+    if !r.found { return false }
+    w.points = r.points
+    w.next = 0
+    w.target = target
+    w.phase = .Walking
+    true
+}
+
+pub fn step(mut w: FixtureWalk, inn: rules.place_gen.GeneratedPlace, travel: f32) {
+    if w.phase != .Walking { return }
+    let left = travel
+    while w.next < w.points.len() {
+        if left <= 0.0 { return }
+        let to = w.points[w.next]
+        let dx = to.x - w.spot.x
+        let dz = to.z - w.spot.z
+        let dist = std.f32.sqrt(dx * dx + dz * dz)
+        // Small steps keep the character out of walls and furniture between the points.
+        let amount = std.f32.min(left, std.f32.min(dist, 0.05))
+        let p = if dist <= amount {
+            to
+        } else {
+            rules.place.Spot { x: w.spot.x + dx / dist * amount, z: w.spot.z + dz / dist * amount }
+        }
+        if rules.collision.blocked(inn, p.x, p.z) {
+            w.phase = .Stopped
+            w.points.clear()
+            w.next = 0
+            return
+        }
+        if dist > 0.00001 { w.yaw = std.f32.atan2(dx, dz) }
+        w.spot = p
+        left -= amount
+        if dist <= amount { w.next += 1 }
+    }
+    w.phase = .Arrived
+    w.pending = true
+    w.points.clear()
+    w.next = 0
+    for f in inn.fixtures {
+        if f.kind == kind(w.target) {
+            w.yaw = std.f32.atan2(f.cx - w.spot.x, f.cz - w.spot.z)
+        }
+    }
+}
+
+// Gives the arrival once. The host sends it or drops it when the server is offline.
+pub fn take_arrival(mut w: FixtureWalk) -> Target {
+    if !w.pending { return .None }
+    w.pending = false
+    w.target
+}
+
+// The distance from a spot to the edge of a fixture.
+pub fn gap(f: rules.place_gen.Fixture, p: rules.place.Spot) -> f32 {
+    let b = rules.place_gen.fixture_box(f)
+    let cx = std.f32.clamp(p.x, b.x0, b.x1)
+    let cz = std.f32.clamp(p.z, b.z0, b.z1)
+    distance(rules.place.Spot { x: cx, z: cz }, p)
+}
+
+// Taps near doors and stairs keep their previous meaning and send no fixture command.
+pub fn near_opening(inn: rules.place_gen.GeneratedPlace, p: rules.place.Spot) -> bool {
+    for op in inn.openings {
+        if distance(rules.place.Spot { x: op.x, z: op.z }, p) < 1.2 { return true }
+    }
+    false
+}
+
+// The fixture beside a floor spot where the player can stand.
+pub fn beside(inn: rules.place_gen.GeneratedPlace, p: rules.place.Spot) -> Target {
+    for f in inn.fixtures {
+        if f.kind == .OpenHearth && gap(f, p) <= 0.85 && named(inn, "hearth") == .Hearth { return .Hearth }
+        if f.kind == .Bar && p.z < rules.place_gen.fixture_box(f).z0 && gap(f, p) <= 0.85 && named(inn, "bar counter") == .BarCounter {
+            return .BarCounter
+        }
+    }
+    .None
+}

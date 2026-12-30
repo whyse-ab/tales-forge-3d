@@ -326,8 +326,17 @@ const codeKey = "tales-forge-reviewer-code";
 let live = false;
 let channel = null;
 let turn = null;
+let arrivalShownUntil = 0;
+let previousLine = null;
+const scrollName = scroll.querySelector("b");
+const keeperName = scrollName.textContent;
+const fixtureNames = ["", "hearth", "bar counter"];
+let keeperCharacter = "innkeep";
 
 function showLine(line, note = "") {
+  arrivalShownUntil = 0;
+  previousLine = null;
+  scrollName.textContent = keeperName;
   scrollLine.textContent = line;
   scrollNote.textContent = note;
   scrollNote.hidden = !note;
@@ -372,6 +381,69 @@ function complete(reply, reason) {
   }
 }
 
+function showArrival(name, line) {
+  const previous = previousLine || { line: scrollLine.textContent, note: scrollNote.textContent };
+  showLine(line);
+  previousLine = previous;
+  scrollName.textContent = name;
+  arrivalShownUntil = performance.now() + 6000;
+}
+
+let endConnection = null;
+
+function serverUnavailable() {
+  if (endConnection) endConnection();
+}
+
+function sendArrival(fixture, character) {
+  if (!fixture || !live || !channel) return;
+  const ch = channel;
+  ch.push("command", { command: "/go " + fixtureNames[fixture], character })
+    .receive("ok", (data) => {
+      if (!live || channel !== ch) return;
+      if (data && typeof data.reply === "string") {
+        showArrival("Valley Inn", data.reply);
+      }
+    })
+    .receive("error", (err) => {
+      // The character stays where the client draws them. The client does not send the arrival again.
+      if (!live || channel !== ch) return;
+      if (err && err.reason === "unavailable") {
+        serverUnavailable();
+        return;
+      }
+      showArrival("Valley Inn", "The walk to the " + fixtureNames[fixture] + " was refused.");
+    })
+    .receive("timeout", () => {});
+}
+
+function sendArrivals() {
+  const keeper = e.inn_take_arrival(game, 1);
+  const player = e.inn_take_arrival(game, 0);
+  sendArrival(keeper, keeperCharacter);
+  sendArrival(player, "player");
+}
+
+function receiveCommand(data) {
+  if (!live || !data || typeof data.character !== "string" || typeof data.command !== "string") return;
+  const encoder = new TextEncoder();
+  const who = encoder.encode(data.character);
+  const line = encoder.encode(data.command);
+  // The first buffer holds the character, followed by the command.
+  const size = who.length + line.length;
+  if (!who.length || !line.length) return;
+  const ptr = e.blood_alloc(size, 16) >>> 0;
+  if (!ptr) return;
+  try {
+    const memory = new Uint8Array(e.memory.buffer, ptr, size);
+    memory.set(who, 0);
+    memory.set(line, who.length);
+    if (e.inn_command(game, ptr, who.length, ptr + who.length, line.length)) keeperCharacter = data.character;
+  } finally {
+    e.blood_free(ptr, size);
+  }
+}
+
 let connection = null;
 
 function connect(params) {
@@ -394,6 +466,7 @@ function connect(params) {
     ch.leave();
     socket.disconnect();
     connection = null;
+    endConnection = null;
     pause();
     if (params.code) {
       access.hidden = false;
@@ -415,6 +488,12 @@ function connect(params) {
   socket.onClose(lost);
   ch.onClose(() => stop());
   ch.onError(lost);
+
+  endConnection = () => stop();
+
+  ch.on("command", (data) => {
+    if (!stopped && channel === ch) receiveCommand(data);
+  });
 
   ch.join()
     .receive("ok", () => {
@@ -488,6 +567,7 @@ chat.addEventListener("submit", (ev) => {
     })
     .receive("error", (err) => {
       if (active()) complete(null, err && err.reason);
+      if (err && err.reason === "unavailable") serverUnavailable();
     })
     .receive("timeout", () => {
       if (active()) complete(null);
@@ -519,7 +599,15 @@ function frame(now) {
   for (const b of keys) mask |= b;
   e.inn_keys(game, mask);
   e.inn_frame(game, dt);
-  scroll.style.display = e.inn_scroll(game) ? "block" : "none";
+  sendArrivals();
+  if (arrivalShownUntil && now < arrivalShownUntil) {
+    scroll.style.display = "block";
+  } else {
+    if (arrivalShownUntil) {
+      showLine(previousLine.line, previousLine.note);
+    }
+    scroll.style.display = e.inn_scroll(game) ? "block" : "none";
+  }
   renderChat();
   frameTimeSum += performance.now() - frameStart;
   frames++;

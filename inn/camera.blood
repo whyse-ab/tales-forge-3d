@@ -119,6 +119,11 @@ pub fn view_proj(c: Cam, aspect: f32) -> Vec<f32> {
 
 // Where the tap at (ndc_x, ndc_y) meets the floor.
 pub fn floor_point(c: Cam, ndc_x: f32, ndc_y: f32, aspect: f32) -> rules.place.Spot {
+    plane_point(c, ndc_x, ndc_y, aspect, 0.0)
+}
+
+// Where the tap meets a horizontal plane at height y.
+pub fn plane_point(c: Cam, ndc_x: f32, ndc_y: f32, aspect: f32, y: f32) -> rules.place.Spot {
     let half_h = half_height(c, aspect)
     let sx = ndc_x * half_h * aspect
     let sy = ndc_y * half_h
@@ -127,7 +132,7 @@ pub fn floor_point(c: Cam, ndc_x: f32, ndc_y: f32, aspect: f32) -> rules.place.S
         c.eye.y + c.right.y * sx + c.up.y * sy,
         c.eye.z + c.right.z * sx + c.up.z * sy,
     )
-    let t = -o.y / c.fwd.y
+    let t = (y - o.y) / c.fwd.y
     rules.place.Spot { x: o.x + c.fwd.x * t, z: o.z + c.fwd.z * t }
 }
 
