@@ -50,9 +50,9 @@ The shadow cost is the difference between shadows on and shadows off at the same
 | Device | Density | Shadows | FPS | CPU ms | GPU scene ms | GPU shadow ms | GPU glow ms | Triangles | Draw calls |
 |---|---|---|---|---|---|---|---|---|---|
 | Mac | Default | On | 120 (refresh cap) | 1.7 | 1.9 | 2.4 | 2.8 | 43,915 | 16 |
-| iPhone | Default | On | 60 (zoomed in, not the same view as the first row) | 3.5 | GPU n/a | GPU n/a | GPU n/a | 43,915 | 16 |
+| iPhone | Default | On | 60 (same view as before #42; also 60 zoomed in) | 3.5 | GPU n/a | GPU n/a | GPU n/a | 43,915 | 16 |
 
-Measured by Fredrik on 2026-12-30. The first table is the box characters before #42 (about 180 triangles each). With rounded characters, each character has about 1,500 triangles, and the shadow pass draws each one a second time.
+Measured by Fredrik on 2026-12-30. The first table is the box characters before #42 (about 180 triangles each). With rounded characters, each character has about 1,500 triangles, and the shadow pass draws each one a second time. The iPhone went from 50 to 60 fps with more triangles, so triangles are not what limits it; the 50 was probably the phone warming up or other load, and the next run should confirm it.
 
 ## Why
 
