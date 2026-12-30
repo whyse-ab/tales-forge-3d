@@ -151,15 +151,45 @@ pub fn ground_axes(c: Cam) -> (rules.place.Spot, rules.place.Spot) {
     (rules.place.Spot { x: f.x, z: f.z }, rules.place.Spot { x: r.x, z: r.z })
 }
 
-pub const CHEST: f32 = 1.1
-
-// A closer camera with the same three-quarter angle, centred on the chest of a character.
-pub fn at_focus(x: f32, z: f32, half_h: f32, aspect: f32) -> Cam {
-    let t = rules.shapes.point(x, CHEST, z)
-    looking(t, eye_from(t), half_h, half_h * aspect)
+// The unit ground direction for the movement keys, relative to the camera.
+// keys: bit 1 = W, 2 = S, 4 = A, 8 = D.
+pub fn walk_direction(c: Cam, k: u32) -> rules.place.Spot {
+    let fwd: f32 = (if k & 1 != 0 { 1.0 } else { 0.0 }) - (if k & 2 != 0 { 1.0 } else { 0.0 })
+    let side: f32 = (if k & 8 != 0 { 1.0 } else { 0.0 }) - (if k & 4 != 0 { 1.0 } else { 0.0 })
+    let (up, right) = ground_axes(c)
+    let dx = up.x * fwd + right.x * side
+    let dz = up.z * fwd + right.z * side
+    let len = std.f32.sqrt(dx * dx + dz * dz)
+    if len == 0.0 { return rules.place.Spot { x: 0.0, z: 0.0 } }
+    rules.place.Spot { x: dx / len, z: dz / len }
 }
 
-fn focus_basis() -> Cam { at_focus(0.0, 0.0, 1.0, 1.0) }
+pub const CHEST: f32 = 1.1
+
+// Turns a ground vector clockwise, as seen from above, by the camera angle.
+fn rotate(x: f32, z: f32, p: rules.camera_control.Pose) -> rules.place.Spot {
+    rules.place.Spot { x: p.c * x - p.s * z, z: p.s * x + p.c * z }
+}
+
+fn unrotate(x: f32, z: f32, p: rules.camera_control.Pose) -> rules.place.Spot {
+    rules.place.Spot { x: p.c * x + p.s * z, z: -p.s * x + p.c * z }
+}
+
+fn turned_offset(p: rules.camera_control.Pose) -> rules.shapes.Point {
+    let o = eye_offset()
+    let r = rotate(o.x, o.z, p)
+    rules.shapes.point(r.x, o.y, r.z)
+}
+
+fn view_at(t: rules.shapes.Point, p: rules.camera_control.Pose, half_h: f32, aspect: f32) -> Cam {
+    let o = turned_offset(p)
+    looking(t, rules.shapes.point(t.x + o.x, t.y + o.y, t.z + o.z), half_h, half_h * aspect)
+}
+
+fn focus_basis() -> Cam {
+    let t = rules.shapes.point(0.0, CHEST, 0.0)
+    looking(t, eye_from(t), 1.0, 1.0)
+}
 
 // The floor point under a screen corner, relative to the camera focus.
 fn corner_offset(c: Cam, half_h: f32, aspect: f32, i: u64) -> rules.place.Spot {
@@ -172,7 +202,7 @@ fn corner_offset(c: Cam, half_h: f32, aspect: f32, i: u64) -> rules.place.Spot {
     rules.place.Spot { x: x + c.fwd.x * t, z: z + c.fwd.z * t }
 }
 
-// The outline of the floor and the two tall back walls, projected onto the floor.
+// The outline of the floor and the two far walls, projected onto the floor.
 fn outline(i: u64, width: f32, depth: f32) -> rules.place.Spot {
     let o = eye_offset()
     let dx = o.x / o.y * rules.place_gen.WALL_H
@@ -210,7 +240,7 @@ fn anchor(width: f32, depth: f32) -> rules.place.Spot {
     rules.place.Spot { x: width * 0.5, z: depth * 0.56 }
 }
 
-// The size of the play view. It is smaller on very wide or very tall screens,
+// The size of the middle view. It is smaller on very wide or very tall screens,
 // so the view stays inside the space and has room to follow.
 pub fn play_height(width: f32, depth: f32, aspect: f32) -> f32 {
     let size = std.f32.min(width, depth)
@@ -238,36 +268,113 @@ pub fn play_height(width: f32, depth: f32, aspect: f32) -> f32 {
     std.f32.max(h, 0.1)
 }
 
-pub fn play(width: f32, depth: f32, focus: rules.place.Spot, aspect: f32) -> Cam {
-    at_focus(focus.x, focus.z, play_height(width, depth, aspect), aspect)
+// The close view shows the player and Brenna across the bar.
+fn close_height(width: f32, depth: f32, aspect: f32) -> f32 {
+    let h = if aspect < 1.0 { 1.58 / aspect } else { 1.6f32 }
+    std.f32.min(h, play_height(width, depth, aspect) * 0.8)
+}
+
+// The whole space and all of its walls, centred on the screen.
+fn whole(width: f32, depth: f32, aspect: f32, p: rules.camera_control.Pose) -> Cam {
+    let center = rules.shapes.point(width / 2.0, 0.0, depth / 2.0)
+    let c = view_at(center, p, 1.0, aspect)
+    let left: f32 = 100000.0
+    let right: f32 = -100000.0
+    let low: f32 = 100000.0
+    let high: f32 = -100000.0
+    for i in 0..8 {
+        let x = if i % 2 == 0 { 0.0f32 } else { width }
+        let z = if (i / 2) % 2 == 0 { 0.0f32 } else { depth }
+        let y = if i >= 4 { rules.place_gen.WALL_H } else { 0.0f32 }
+        let v = rules.shapes.point(x - center.x, y, z - center.z)
+        let px = dot(v, c.right)
+        let py = dot(v, c.up)
+        left = std.f32.min(left, px)
+        right = std.f32.max(right, px)
+        low = std.f32.min(low, py)
+        high = std.f32.max(high, py)
+    }
+    let mx = (left + right) / 2.0
+    let my = (low + high) / 2.0
+    let target = rules.shapes.point(
+        center.x + c.right.x * mx + c.up.x * my,
+        center.y + c.right.y * mx + c.up.y * my,
+        center.z + c.right.z * mx + c.up.z * my)
+    let h = std.f32.max((high - low) / 2.0 + 0.3, ((right - left) / 2.0 + 0.3) / aspect)
+    view_at(target, p, std.f32.max(h, play_height(width, depth, aspect)), aspect)
+}
+
+// The space in the frame of a turned camera. Its far edges turn with the camera.
+@derive(Copy)
+struct Frame { width: f32, depth: f32 }
+
+fn frame(width: f32, depth: f32, p: rules.camera_control.Pose) -> Frame {
+    let cc = p.c * p.c
+    let ss = p.s * p.s
+    Frame { width: cc * width + ss * depth, depth: ss * width + cc * depth }
+}
+
+fn to_frame(width: f32, depth: f32, point: rules.place.Spot, p: rules.camera_control.Pose) -> rules.place.Spot {
+    if p.c == 1.0 && p.s == 0.0 { return point }
+    let f = frame(width, depth, p)
+    let v = unrotate(point.x - width / 2.0, point.z - depth / 2.0, p)
+    rules.place.Spot { x: v.x + f.width / 2.0, z: v.z + f.depth / 2.0 }
+}
+
+fn from_frame(width: f32, depth: f32, point: rules.place.Spot, p: rules.camera_control.Pose) -> rules.place.Spot {
+    if p.c == 1.0 && p.s == 0.0 { return point }
+    let f = frame(width, depth, p)
+    let v = rotate(point.x - f.width / 2.0, point.z - f.depth / 2.0, p)
+    rules.place.Spot { x: v.x + width / 2.0, z: v.z + depth / 2.0 }
+}
+
+// Turns the focus around the character by the change between two camera angles.
+pub fn orbit(focus: rules.place.Spot, character: rules.place.Spot, before: rules.camera_control.Pose, after: rules.camera_control.Pose) -> rules.place.Spot {
+    let local = unrotate(focus.x - character.x, focus.z - character.z, before)
+    let v = rotate(local.x, local.z, after)
+    rules.place.Spot { x: character.x + v.x, z: character.z + v.z }
+}
+
+pub fn play(width: f32, depth: f32, focus: rules.place.Spot, aspect: f32, p: rules.camera_control.Pose) -> Cam {
+    if p.zoom == rules.camera_control.WHOLE { return whole(width, depth, aspect, p) }
+    let f = frame(width, depth, p)
+    let h = if p.zoom == rules.camera_control.CLOSE {
+        close_height(f.width, f.depth, aspect)
+    } else {
+        play_height(f.width, f.depth, aspect)
+    }
+    view_at(rules.shapes.point(focus.x, CHEST, focus.z), p, h, aspect)
 }
 
 // Stops the camera where a screen edge meets the edge of the space.
-pub fn inside(width: f32, depth: f32, focus: rules.place.Spot, aspect: f32) -> rules.place.Spot {
-    let h = play_height(width, depth, aspect)
-    let p = focus
+pub fn inside(width: f32, depth: f32, focus: rules.place.Spot, aspect: f32, p: rules.camera_control.Pose) -> rules.place.Spot {
+    let f = frame(width, depth, p)
+    let w = f.width
+    let d0 = f.depth
+    let h = play_height(w, d0, aspect)
+    let q = to_frame(width, depth, focus, p)
     for _ in 0..8 {
         for i in 0..6 {
-            let e = edge(i, width, depth, h, aspect)
-            let d = e.x * p.x + e.z * p.z - e.limit
+            let e = edge(i, w, d0, h, aspect)
+            let d = e.x * q.x + e.z * q.z - e.limit
             if d < 0.0 {
-                p.x -= d * e.x
-                p.z -= d * e.z
+                q.x -= d * e.x
+                q.z -= d * e.z
             }
         }
     }
     // Move toward the middle if a remaining part is still outside.
-    let m = anchor(width, depth)
+    let m = anchor(w, d0)
     let keep: f32 = 1.0
     for i in 0..6 {
-        let e = edge(i, width, depth, h, aspect)
-        let d = e.x * p.x + e.z * p.z - e.limit
+        let e = edge(i, w, d0, h, aspect)
+        let d = e.x * q.x + e.z * q.z - e.limit
         if d < 0.0 {
             let dm = e.x * m.x + e.z * m.z - e.limit
             if dm > d { keep = std.f32.min(keep, std.f32.max(0.0, dm / (dm - d))) }
         }
     }
-    rules.place.Spot { x: m.x + (p.x - m.x) * keep, z: m.z + (p.z - m.z) * keep }
+    from_frame(width, depth, rules.place.Spot { x: m.x + (q.x - m.x) * keep, z: m.z + (q.z - m.z) * keep }, p)
 }
 
 // Screen position of the character's chest, from -1 to 1 on each axis.
@@ -279,24 +386,27 @@ pub fn screen(c: Cam, character: rules.place.Spot, aspect: f32) -> (f32, f32) {
 
 // At the outer corners the edge limit would move the character off the screen.
 // Keep the character on the screen, as close to the edge limit as possible.
-fn bounded(width: f32, depth: f32, focus: rules.place.Spot, character: rules.place.Spot, aspect: f32) -> rules.place.Spot {
-    let p = inside(width, depth, focus, aspect)
-    let c = play(width, depth, p, aspect)
+fn bounded(width: f32, depth: f32, focus: rules.place.Spot, character: rules.place.Spot, aspect: f32, p: rules.camera_control.Pose) -> rules.place.Spot {
+    let close = p.zoom == rules.camera_control.CLOSE
+    let q = if close { focus } else { inside(width, depth, focus, aspect, p) }
+    let c = play(width, depth, q, aspect, p)
     let (sx, sy) = screen(c, character, aspect)
     let m = std.f32.max(std.f32.abs(sx), std.f32.abs(sy))
-    let limit: f32 = 0.7
-    if m <= limit { return p }
+    let limit: f32 = if close { 0.3f32 } else { 0.7f32 }
+    if m <= limit { return q }
     let k = limit / m
-    rules.place.Spot { x: character.x + (p.x - character.x) * k, z: character.z + (p.z - character.z) * k }
+    rules.place.Spot { x: character.x + (q.x - character.x) * k, z: character.z + (q.z - character.z) * k }
 }
 
 // Eases the camera after the character. A snap puts the camera at its target at once.
-pub fn follow(width: f32, depth: f32, focus: rules.place.Spot, character: rules.place.Spot, aspect: f32, dt: f32, snap: bool) -> rules.place.Spot {
-    let target = bounded(width, depth, character, character, aspect)
+pub fn follow(width: f32, depth: f32, focus: rules.place.Spot, character: rules.place.Spot, aspect: f32, dt: f32, snap: bool, p: rules.camera_control.Pose) -> rules.place.Spot {
+    // The whole view centres on the space. Its stored focus waits on the character.
+    if p.zoom == rules.camera_control.WHOLE { return character }
+    let target = if p.zoom == rules.camera_control.CLOSE { character } else { bounded(width, depth, character, character, aspect, p) }
     if snap { return target }
     let k = 1.0 - std.f32.exp(-6.0 * dt)
     let next = rules.place.Spot { x: focus.x + (target.x - focus.x) * k, z: focus.z + (target.z - focus.z) * k }
-    bounded(width, depth, next, character, aspect)
+    bounded(width, depth, next, character, aspect, p)
 }
 
 // A point of the camera on the view line through the character's chest.

@@ -15,6 +15,7 @@ pub struct Game {
     keys: u32
     focus: rules.place.Spot
     centre: bool
+    camera: rules.camera_control.Control
     aspect: f32
     width: u32
     height: u32
@@ -29,6 +30,7 @@ pub struct Game {
     neutral: bool
     // Review view: 0 = the inn, 1 = fire, 2 = stone, 3 = wood, 4 = Brenna,
     // 5 = the character behind the kitchen wall, 6 = the character behind the bar.
+    // 7 to 10 = the play view at the middle zoom, from each of the four angles.
     view: u32
     review: bool
     fire: inn.fire.Fire
@@ -192,11 +194,10 @@ fn step_move(mut g: Game, dt: f32) {
     let side: f32 = (if k & 8 != 0 { 1.0 } else { 0.0 }) - (if k & 4 != 0 { 1.0 } else { 0.0 })
     if fwd != 0.0 || side != 0.0 {
         rules.walk.cancel(mut g.player)
-        let (up, right) = rules.camera.ground_axes(current_camera(g))
-        let dx = up.x * fwd + right.x * side
-        let dz = up.z * fwd + right.z * side
-        let len = std.f32.sqrt(dx * dx + dz * dz)
-        g.player.spot = rules.collision.walk(g.place, g.player.spot, dx / len * SPEED * dt, dz / len * SPEED * dt)
+        let d = rules.camera.walk_direction(current_camera(g), k)
+        let dx = d.x
+        let dz = d.z
+        g.player.spot = rules.collision.walk(g.place, g.player.spot, dx * SPEED * dt, dz * SPEED * dt)
         g.player.yaw = std.f32.atan2(dx, dz)
         g.walking = true
         return
@@ -206,13 +207,15 @@ fn step_move(mut g: Game, dt: f32) {
 }
 
 // The camera of the current frame, for drawing, walking and taps.
+fn pose(g: Game) -> rules.camera_control.Pose { rules.camera_control.pose(g.camera) }
+
 fn current_camera(g: Game) -> rules.camera.Cam {
     if g.review && g.view == 0 { return rules.camera.new(g.place) }
-    rules.camera.play(g.place.width, g.place.depth, g.focus, g.aspect)
+    rules.camera.play(g.place.width, g.place.depth, g.focus, g.aspect, pose(g))
 }
 
 fn centre_camera(mut g: Game) {
-    g.focus = rules.camera.follow(g.place.width, g.place.depth, g.focus, g.player.spot, g.aspect, 0.0, true)
+    g.focus = rules.camera.follow(g.place.width, g.place.depth, g.focus, g.player.spot, g.aspect, 0.0, true, pose(g))
 }
 
 // Sets the enabled flag of the cut for the next drawn surfaces.
@@ -335,7 +338,7 @@ pub fn inn_new(keep_moving: u32) -> u64 {
     let start = rules.place.player_start(place)
     let keeper = rules.fixture_walk.keeper(place)
     let seed = place.seed
-    let focus = rules.camera.follow(place.width, place.depth, start, start, 1.5, 0.0, true)
+    let focus = rules.camera.follow(place.width, place.depth, start, start, 1.5, 0.0, true, rules.camera_control.fixed(0, rules.camera_control.MIDDLE))
     let g = Game {
         place: move place,
         player: rules.walk.new(start, 0.0),
@@ -349,6 +352,7 @@ pub fn inn_new(keep_moving: u32) -> u64 {
         keys: 0,
         focus: focus,
         centre: false,
+        camera: rules.camera_control.new(),
         aspect: 1.5,
         width: 1,
         height: 1,
@@ -387,6 +391,12 @@ pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
         g.player.spot = rules.place.Spot { x: back.x - hearth.half_x - 2.6, z: back.z + 0.95 }
         g.player.yaw = 3.1416
         centre_camera(mut g)
+    } else if view >= 7 && view <= 10 {
+        g.camera.quarter = view - 7
+        // Show the middle of the common space.
+        g.player.spot = rules.place.Spot { x: g.place.width * 7.0 / 15.0, z: g.place.depth * 12.5 / 15.0 }
+        g.player.yaw = 3.1416
+        centre_camera(mut g)
     } else if view == 6 {
         // Behind the bar, on its north side.
         let b = rules.place.bar(g.place)
@@ -417,6 +427,23 @@ pub fn inn_resize(h: u64, w: u32, ht: u32) {
 pub fn inn_centre(h: u64) {
     let g = std.hot.box_take<Game>(h)
     g.centre = true
+    std.hot.box_put<Game>(h, move g)
+}
+
+// direction: 1 = clockwise, -1 = counterclockwise. Each turn waits for the turns before it.
+@export("inn_turn")
+pub fn inn_turn(h: u64, direction: i32) {
+    let g = std.hot.box_take<Game>(h)
+    rules.camera_control.turn(mut g.camera, direction)
+    std.hot.box_put<Game>(h, move g)
+}
+
+@export("inn_zoom")
+pub fn inn_zoom(h: u64, steps: i32) {
+    let g = std.hot.box_take<Game>(h)
+    let before = g.camera.zoom
+    rules.camera_control.zoom(mut g.camera, steps)
+    if before != g.camera.zoom { centre_camera(mut g) }
     std.hot.box_put<Game>(h, move g)
 }
 
@@ -471,6 +498,9 @@ pub fn inn_frame(h: u64, dt_in: f32) {
     let g = std.hot.box_take<Game>(h)
     let dt = std.f32.clamp(dt_in, 0.0, 0.1)
     g.time += dt
+    let angle_before = pose(g)
+    rules.camera_control.step(mut g.camera, dt)
+    let angle_after = pose(g)
     let before = g.player.spot
     g.walking = false
     step_move(mut g, dt)
@@ -478,7 +508,10 @@ pub fn inn_frame(h: u64, dt_in: f32) {
     if g.walking { g.walk_phase += dt * 9.0 }
     let moved = std.f32.abs(g.player.spot.x - before.x) + std.f32.abs(g.player.spot.z - before.z)
     if moved < 0.0001 { g.walking = false }
-    g.focus = rules.camera.follow(g.place.width, g.place.depth, g.focus, g.player.spot, g.aspect, dt, g.centre)
+    if angle_before.c != angle_after.c || angle_before.s != angle_after.s {
+        g.focus = rules.camera.orbit(g.focus, g.player.spot, angle_before, angle_after)
+    }
+    g.focus = rules.camera.follow(g.place.width, g.place.depth, g.focus, g.player.spot, g.aspect, dt, g.centre, angle_after)
     g.centre = false
     let near = near_keeper(g)
     let delay = 1.0 + (g.talks % 3).to_f32() * 0.9
