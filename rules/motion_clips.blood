@@ -27,7 +27,7 @@ pub fn frame_count(a: Action) -> u64 {
 pub fn is_loop(a: Action) -> bool {
     match a {
         .TalkExplain => true,
-        _ => false,
+        .Sit | .Drink | .Wipe | .Serve | .TalkDirections => false,
     }
 }
 

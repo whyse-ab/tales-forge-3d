@@ -97,19 +97,6 @@ test "talk starts and ends smoothly without a pop" {
     assert g.weight == 0.0
 }
 
-test "while showing, Brenna gestures and other characters do not" {
-    let brenna = rules.characters.brenna_look(1)
-    let player = rules.characters.player_look()
-    let b_steps = rules.characters.new_footsteps(2.0, 3.0, 0.0, brenna)
-    let p_steps = rules.characters.new_footsteps(2.0, 4.0, 3.14, player)
-    let idle_b = rules.characters.walking_pose(b_steps, 2.0, 3.0, 0.0, 0.0, 0.0, 0.0, brenna, 0.0, 0.5, false, 0.0, 0.0)
-    let talk_b = rules.characters.walking_pose(b_steps, 2.0, 3.0, 0.0, 0.0, 0.0, 0.0, brenna, 0.0, 0.5, false, 1.0, 0.45)
-    assert max_upper_diff(idle_b, talk_b) > 0.20
-    let p1 = rules.characters.walking_pose(p_steps, 2.0, 4.0, 3.14, 0.0, 0.0, 0.0, player)
-    let p2 = rules.characters.walking_pose(p_steps, 2.0, 4.0, 3.14, 0.0, 0.0, 0.0, player, 0.0, 0.0, false, 0.0, 0.45)
-    assert max_upper_diff(p1, p2) == 0.0
-}
-
 test "frozen rule keeps Brenna still while waiting" {
     let talk = rules.talk.new(false)
     let g = rules.motion_clips.talk_gesture_new()
@@ -158,45 +145,4 @@ test "seated characters stay on chairs with feet on floor for both statures" {
         assert std.f32.abs(min_y) < 0.01
         assert max_upper_diff(p0, p1) > 0.05
     }
-}
-
-test "no signal, no action over a simulated minute in the inn" {
-    let place = rules.place.create(1)
-    let talk = rules.talk.new(true)
-    let g = rules.motion_clips.talk_gesture_new()
-    let dt = 1.0f32 / 60.0
-    let played_talk = false
-
-    for frame in 0u64..3600u64 {
-        let t = frame.to_f32() * dt
-        if frame == 1800 {
-            talk = rules.talk.set_live(talk, true)
-        }
-        let near = (t >= 3.0 && t < 18.0) || (t >= 32.0 && t < 50.0)
-        talk = rules.talk.step(talk, near, dt, 1.5)
-        if frame == 1950 {
-            talk = rules.talk.start_live(talk)
-        }
-        if frame == 2100 {
-            talk = rules.talk.receive_reply(talk)
-        }
-        g = rules.motion_clips.step_talk_gesture(g, talk, dt)
-        match rules.motion_clips.game_action(talk) {
-            .Some(a) => {
-                assert a == rules.motion_clips.Action.TalkExplain
-                assert a != rules.motion_clips.Action.Sit
-                assert a != rules.motion_clips.Action.Drink
-                assert a != rules.motion_clips.Action.Wipe
-                assert a != rules.motion_clips.Action.Serve
-                assert a != rules.motion_clips.Action.TalkDirections
-                played_talk = true
-            }
-            .None => {}
-        }
-        if place.patrons.len() > 0 && frame % 60 == 0 {
-            let m = rules.patrons.idle(place.patrons[0], t, true)
-            assert std.f32.abs(m.sway) <= 0.02
-        }
-    }
-    assert played_talk
 }

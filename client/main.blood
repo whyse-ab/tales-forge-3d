@@ -251,6 +251,8 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
         let look = if g.gait_brenna { rules.characters.brenna_look(g.seed) } else { rules.characters.player_look() }
         let pose = rules.motion_clips.pose(action, g.gait_phase, look, g.player.spot.x, g.player.spot.z, g.player.yaw)
         rules.characters.build_standing(mut out, pose, look, mut characters)
+        let last = characters.len() - 1
+        characters[last].clip = .Some(action)
         return (move out, move characters)
     }
     if g.view != 4 && !(client.review.is_gait(g) && g.gait_brenna) {
@@ -567,9 +569,8 @@ pub fn tap(h: u64, ndc_x: f32, ndc_y: f32) {
     std.hot.box_put<Game>(h, move g)
 }
 
-@export("frame")
-pub fn frame(h: u64, dt_in: f32) {
-    let g = std.hot.box_take<Game>(h)
+// Steps the game by one frame, before drawing.
+priv fn step(mut g: Game, dt_in: f32) {
     let idle_moves = g.talk.keep_moving && !g.review
     let dt = std.f32.clamp(dt_in, 0.0, 0.1)
     g.time += dt
@@ -620,6 +621,12 @@ pub fn frame(h: u64, dt_in: f32) {
             .None => {}
         }
     }
+}
+
+@export("frame")
+pub fn frame(h: u64, dt_in: f32) {
+    let g = std.hot.box_take<Game>(h)
+    step(mut g, dt_in)
     provide { client.host.Gl } { draw(mut g) }
     std.hot.box_put<Game>(h, move g)
 }

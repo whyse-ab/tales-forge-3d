@@ -3,5 +3,5 @@ Package {
     name: "client"
     entry: "client.main"
     deps: [Dep { name: "rules" }]
-    ffi: Ffi { symbols: ["new", "stress", "gait", "review", "gait_data", "resize", "centre", "turn", "zoom", "keys", "tap", "frame", "scroll", "phase", "x", "z", "command", "take_arrival", "near_stranger", "place_data", "set_live", "talk_start", "talk_reply", "talk_fail", "gl_*"], common: Link { ld_flags: ["--allow-undefined"] } }
+    ffi: Ffi { symbols: ["new", "stress", "gait", "review", "gait_data", "resize", "centre", "turn", "zoom", "keys", "tap", "frame", "scroll", "phase", "x", "z", "command", "take_arrival", "near_stranger", "place_data", "set_live", "talk_start", "talk_reply", "talk_fail", "gl_*"] }
 }

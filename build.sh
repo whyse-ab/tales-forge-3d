@@ -25,5 +25,16 @@ else
     blood lint
 fi
 mkdir -p web
-blood build client --target wasm32-unknown-unknown --emit cdylib --release -o web/client.wasm
+# Only the WebAssembly linker allows undefined symbols: the browser supplies WebGL.
+# Native tests of the client link without this flag.
+link_dir=$(mktemp -d "${TMPDIR:-/tmp}/tales-forge-link.XXXXXX")
+trap 'rm -rf "$link_dir"' EXIT
+trap 'exit 1' HUP INT TERM
+export BLOOD_BROWSER_WASM_LD="$BLOOD_WASM_LD"
+cat > "$link_dir/wasm-ld" <<'EOF'
+#!/bin/sh
+exec "$BLOOD_BROWSER_WASM_LD" --allow-undefined "$@"
+EOF
+chmod +x "$link_dir/wasm-ld"
+BLOOD_WASM_LD="$link_dir/wasm-ld" blood build client --target wasm32-unknown-unknown --emit cdylib --release -o web/client.wasm
 echo "Built web/client.wasm with Blood $have"

@@ -1,0 +1,161 @@
+// Tests for talk gestures and seated characters in the client game.
+namespace client
+
+priv fn test_talk_spot(g: Game) -> rules.place.Spot {
+    let b = rules.place.bar(g.place)
+    rules.place.Spot { x: b.x1 - 0.5, z: b.z0 - 0.6 }
+}
+
+// True when two characters have the same mesh, vertices and directions included.
+priv fn same_mesh(a: [f32], ca: rules.characters.Character, b: [f32], cb: rules.characters.Character) -> bool {
+    let count = (ca.end - ca.start).to_u64() * rules.mesh.STRIDE
+    let other = (cb.end - cb.start).to_u64() * rules.mesh.STRIDE
+    if count == 0 || count != other { return false }
+    let ai = ca.start.to_u64() * rules.mesh.STRIDE
+    let bi = cb.start.to_u64() * rules.mesh.STRIDE
+    for k in 0..count {
+        if a[ai + k] != b[bi + k] { return false }
+    }
+    true
+}
+
+// Largest change of the upper body in the character's own frame, which leaves out turning.
+priv fn upper_mesh_diff(a: [f32], ca: rules.characters.Character, b: [f32], cb: rules.characters.Character) -> f32 {
+    let count = (ca.end - ca.start).to_u64()
+    if count != (cb.end - cb.start).to_u64() { return 0.0 }
+    let best = 0.0f32
+    let waist = rules.character_surface.BELT_Y * rules.characters.scale_of(ca.look.stature)
+    for v in 0..count {
+        let ai = (ca.start.to_u64() + v) * rules.mesh.STRIDE
+        let bi = (cb.start.to_u64() + v) * rules.mesh.STRIDE
+        if a[ai + 1] >= waist && b[bi + 1] >= waist {
+            let p = rules.character_surface.local(ca.body, rules.shapes.point(a[ai], a[ai + 1], a[ai + 2]))
+            let q = rules.character_surface.local(cb.body, rules.shapes.point(b[bi], b[bi + 1], b[bi + 2]))
+            let dx = p.x - q.x
+            let dy = p.y - q.y
+            let dz = p.z - q.z
+            best = std.f32.max(best, std.f32.sqrt(dx * dx + dy * dy + dz * dz))
+        }
+    }
+    best
+}
+
+test "while showing, Brenna gestures and other characters do not" {
+    let g = std.hot.box_into_inner<Game>(client.new(1))
+    g.player.spot = test_talk_spot(g)
+    // The live control game stays idle because the player sends no words.
+    let control = g.clone()
+    control.talk = rules.talk.set_live(control.talk, true)
+    let dt = 1.0f32 / 60.0
+    for i in 0u64..180u64 {
+        step(mut g, dt)
+        step(mut control, dt)
+    }
+    assert g.talk.phase is .Showing
+    assert control.talk.phase is .Idle
+
+    for sample in 0..3 {
+        let (mesh, chars) = build_characters(g)
+        let (other, others) = build_characters(control)
+        assert chars.len() == 3 + g.place.patrons.len()
+        assert chars.len() == others.len()
+        assert upper_mesh_diff(mesh, chars[1], other, others[1]) > 0.25
+        for i in 0..chars.len() {
+            if i != 1 {
+                assert same_mesh(mesh, chars[i], other, others[i])
+                assert chars[i].seated == others[i].seated
+            }
+        }
+        for i in 0..20 {
+            step(mut g, dt)
+            step(mut control, dt)
+        }
+        assert g.talk.phase is .Showing
+    }
+}
+
+@timeout(ms: 120000)
+test "no signal, no action over a simulated minute in the inn" {
+    let g = std.hot.box_into_inner<Game>(client.new(1))
+    let away = g.player.spot
+    let near_spot = test_talk_spot(g)
+    let dt = 1.0f32 / 60.0
+    assert g.place.patrons.len() > 0
+    let idle_frames = 0u64
+    let waiting_frames = 0u64
+    let offline_showing = 0u64
+    let live_showing = 0u64
+    let played_talk = false
+
+    for f in 0u64..3600u64 {
+        let t = f.to_f32() * dt
+        if f == 1800 {
+            g.talk = rules.talk.set_live(g.talk, true)
+        }
+        let near = (t >= 3.0 && t < 18.0) || (t >= 32.0 && t < 50.0)
+        g.player.spot = if near { near_spot } else { away }
+        step(mut g, dt)
+        if f == 1950 {
+            g.talk = rules.talk.start_live(g.talk)
+        }
+        if f == 2100 {
+            g.talk = rules.talk.receive_reply(g.talk)
+        }
+
+        match g.talk.phase {
+            .Idle => { idle_frames += 1 }
+            .Waiting => { waiting_frames += 1 }
+            .Showing => {
+                if g.talk.live { live_showing += 1 } else { offline_showing += 1 }
+            }
+        }
+
+        let (mesh, chars) = build_characters(g)
+        assert chars.len() == 3 + g.place.patrons.len()
+        for c in chars {
+            match c.clip {
+                .Some(a) => {
+                    match a {
+                        .TalkExplain => { played_talk = true }
+                        .Sit | .Drink | .Wipe | .Serve | .TalkDirections => { assert false }
+                    }
+                }
+                .None => {}
+            }
+        }
+
+        for i in 2..chars.len() {
+            let c = chars[i]
+            assert c.seated
+            let spot = if i == 2 {
+                rules.place.guest(g.place)
+            } else {
+                let ch = g.place.chairs[g.place.patrons[i - 3].chair]
+                rules.place.Spot { x: ch.cx, z: ch.cz }
+            }
+            assert std.f32.abs(c.body.root.x - spot.x) < 0.001
+            assert std.f32.abs(c.body.root.z - spot.z) < 0.001
+            assert std.f32.abs(c.body.root.y - rules.character_surface.SEAT_HEIGHT) < 0.03
+        }
+
+        // Compare the whole seated mesh once each simulated second.
+        if f % 60 == 0 {
+            let expected: Vec<f32> = []
+            let seated: Vec<rules.characters.Character> = []
+            let s = rules.place.guest(g.place)
+            rules.characters.seated(mut expected, s.x, s.z, rules.place.guest_yaw(g.place), std.f32.sin(g.time * 1.3) * 0.015, rules.characters.guest_look(), mut seated)
+            for i in 0..g.place.patrons.len() {
+                rules.patrons.draw(mut expected, g.place, g.place.patrons[i], i, g.time, g.talk.keep_moving, mut seated)
+            }
+            assert seated.len() == chars.len() - 2
+            for i in 0..seated.len() {
+                assert same_mesh(mesh, chars[i + 2], expected, seated[i])
+            }
+        }
+    }
+    assert idle_frames > 0
+    assert waiting_frames > 0
+    assert offline_showing > 0
+    assert live_showing > 0
+    assert played_talk
+}

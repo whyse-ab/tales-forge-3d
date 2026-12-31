@@ -28,6 +28,8 @@ pub struct Character {
     // Centre of the sole of each standing boot, in world space.
     pub left_foot: rules.mesh.V3
     pub right_foot: rules.mesh.V3
+    // Action clip used to build this character, if any.
+    pub clip: Option<rules.motion_clips.Action> = .None
 }
 
 @derive(Copy, Eq)
@@ -530,6 +532,10 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, arm_swing: f32, arm
 pub fn walking(mut out: Vec<f32>, steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, sway: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0, idle_offset: f32 = 0.0, frozen: bool = false, talk_weight: f32 = 0.0, talk_phase: f32 = 0.0) {
     let pose = walking_pose(steps, x, z, yaw, sway, arm_r, turn, look, arm_l, idle_offset, frozen, talk_weight, talk_phase)
     build_standing(mut out, pose, look, mut characters, steps.blend)
+    if talk_weight > 0.0 {
+        let last = characters.len() - 1
+        characters[last].clip = .Some(.TalkExplain)
+    }
 }
 
 // Builds a seated bone pose on a chair at SEAT_HEIGHT, facing yaw.
