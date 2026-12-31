@@ -1,0 +1,137 @@
+// Uneven rectangular flagstones and the worn routes between the main door, the bar and the hearth.
+namespace rules.flagstones
+
+@derive(Copy, Eq)
+pub struct Stone {
+    pub x0: f32
+    pub z0: f32
+    pub x1: f32
+    pub z1: f32
+    pub tone: f32
+    pub warm: f32
+    pub cracked: bool
+}
+
+@derive(Copy)
+pub struct Route {
+    pub a: rules.place.Spot
+    pub b: rules.place.Spot
+}
+
+priv fn cuts(span: f32, size: f32, seed: u32, first: f32) -> Vec<f32> {
+    let out: Vec<f32> = [0.0]
+    let at: f32 = 0.0
+    let i: u32 = 0
+    let length = size * first
+    while span - at > length + size * 0.45 {
+        at += length
+        out.push(at)
+        i += 1
+        length = size * (0.72 + 0.56 * rules.surface_noise.hash(i, 0, seed))
+    }
+    out.push(span)
+    move out
+}
+
+pub fn layout(place: rules.place_gen.GeneratedPlace) -> Vec<Stone> {
+    let out: Vec<Stone> = []
+    if place.width <= 0.0 || place.depth <= 0.0 { return out }
+    let seed = place.seed ^ 0x35f10a21
+    let first_depth = 0.72 + 0.56 * rules.surface_noise.hash(0, 0, seed)
+    let zs = cuts(place.depth, 0.82, seed, first_depth)
+    for row in 0..(zs.len() - 1) {
+        let r = row.to_u32()
+        let row_seed = (rules.surface_noise.hash(r, 1, seed) * 16777215.0).to_u32()
+        let h = rules.surface_noise.hash(r, 2, seed)
+        // Alternate short and long first stones to stagger the joints between rows.
+        let first = if row % 2 == 0 { 0.50 + 0.20 * h } else { 1.00 + 0.25 * h }
+        let xs = cuts(place.width, 1.30, row_seed, first)
+        for col in 0..(xs.len() - 1) {
+            let c = col.to_u32()
+            out.push(Stone {
+                x0: xs[col],
+                z0: zs[row],
+                x1: xs[col + 1],
+                z1: zs[row + 1],
+                tone: rules.surface_noise.hash(c, 3, row_seed),
+                warm: rules.surface_noise.hash(c, 4, row_seed),
+                cracked: rules.surface_noise.hash(c, 5, row_seed) < 0.18,
+            })
+        }
+    }
+    move out
+}
+
+priv fn clear(place: rules.place_gen.GeneratedPlace, a: rules.place.Spot, b: rules.place.Spot) -> bool {
+    let d = rules.fixture_walk.distance(a, b)
+    let n: u64 = (d / 0.20).to_u64() + 1
+    for i in 0..(n + 1) {
+        let t = i.to_f32() / n.to_f32()
+        if rules.collision.blocked(place, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t) { return false }
+    }
+    true
+}
+
+priv fn add(mut out: Vec<Route>, a: rules.place.Spot, b: rules.place.Spot) {
+    if rules.fixture_walk.distance(a, b) > 0.0001 { out.push(Route { a: a, b: b }) }
+}
+
+// Straightens the walk around furniture into a few long segments.
+priv fn connect(mut out: Vec<Route>, place: rules.place_gen.GeneratedPlace,
+    from: rules.place.Spot, target: rules.walk.Target) -> rules.place.Spot {
+    let w = rules.fixture_walk.plan(place, from, target)
+    if !w.found { return from }
+    let points: Vec<rules.place.Spot> = [from]
+    for p in w.points { points.push(p) }
+    let i: u64 = 0
+    while i + 1 < points.len() {
+        let j = points.len() - 1
+        while j > i + 1 && !clear(place, points[i], points[j]) { j -= 1 }
+        add(mut out, points[i], points[j])
+        i = j
+    }
+    points[points.len() - 1]
+}
+
+pub fn routes(place: rules.place_gen.GeneratedPlace) -> Vec<Route> {
+    let out: Vec<Route> = []
+    let bar = false
+    let hearth = false
+    for f in place.fixtures {
+        if f.kind == .Bar { bar = true }
+        if f.kind == .OpenHearth { hearth = true }
+    }
+    for op in place.openings {
+        if op.kind == .MainDoor && (bar || hearth) {
+            let inside = rules.place.player_start(place)
+            add(mut out, rules.place.Spot { x: op.x, z: op.z }, inside)
+            let counter = inside
+            if bar { counter = connect(mut out, place, inside, .BarCounter) }
+            if hearth {
+                connect(mut out, place, inside, .Hearth)
+                if bar { connect(mut out, place, counter, .Hearth) }
+            }
+        }
+    }
+    move out
+}
+
+// Wear is 1 at the centre of a route and fades smoothly at its sides.
+pub fn wear(routes: [Route], x: f32, z: f32) -> f32 {
+    let best: f32 = 0.0
+    for r in routes {
+        let dx = r.b.x - r.a.x
+        let dz = r.b.z - r.a.z
+        let len = dx * dx + dz * dz
+        let t: f32 = 0.0
+        if len > 0.0 {
+            t = std.f32.clamp(((x - r.a.x) * dx + (z - r.a.z) * dz) / len, 0.0, 1.0)
+        }
+        let ex = x - (r.a.x + dx * t)
+        let ez = z - (r.a.z + dz * t)
+        let d = std.f32.sqrt(ex * ex + ez * ez)
+        let f = std.f32.clamp((d - 0.25) / 0.95, 0.0, 1.0)
+        best = std.f32.max(best, 1.0 - f * f * (3.0 - 2.0 * f))
+    }
+    best
+}

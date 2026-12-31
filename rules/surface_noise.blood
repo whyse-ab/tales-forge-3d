@@ -1,4 +1,4 @@
-// One periodic noise texture for the inn surfaces: red blotches, green grain and blue cracks.
+// One periodic noise texture for the inn surfaces: red blotches, green grain, blue cracks and short floor cracks in alpha.
 namespace rules.surface_noise
 
 pub const SIZE: u64 = 256
@@ -80,6 +80,37 @@ priv fn points(seed: u32) -> Vec<f32> {
     move out
 }
 
+priv fn line_gap(u: f32, v: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let dx = bx - ax
+    let dy = by - ay
+    let t = std.f32.clamp(((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy), 0.0, 1.0)
+    let ex = u - ax - t * dx
+    let ey = v - ay - t * dy
+    std.f32.sqrt(ex * ex + ey * ey)
+}
+
+// Each cell holds one short bent crack, which stays within its cell.
+priv fn short_crack(x: u64, y: u64, seed: u32) -> f32 {
+    let cx = (x / 64) % 4
+    let cy = (y / 64) % 4
+    let c = cx.to_u32()
+    let row = cy.to_u32()
+    let k = seed ^ 0x6a09e667
+    let u = (x % 64).to_f32() / 64.0
+    let v = (y % 64).to_f32() / 64.0
+    let a = 0.25 + 0.50 * hash(c, row, k)
+    let b = 0.25 + 0.50 * hash(c, row, k ^ 0x1234)
+    let bend = (hash(c, row, k ^ 0x5678) - 0.5) * 0.30
+    let p = a + (b - a) * 0.38 + bend
+    let q = a + (b - a) * 0.67
+    let d0 = line_gap(u, v, 0.18, a, 0.40, p)
+    let d1 = line_gap(u, v, 0.40, p, 0.62, q - bend * 0.4)
+    let d2 = line_gap(u, v, 0.62, q - bend * 0.4, 0.82, b)
+    let d = std.f32.min(d0, std.f32.min(d1, d2))
+    let ends = smooth((u - 0.18) / 0.12) * smooth((0.82 - u) / 0.12)
+    (1.0 - smooth(d / 0.024)) * ends
+}
+
 priv fn pixel(mut out: Vec<u8>, pts: [f32], x: u64, y: u64, seed: u32) {
     let u = x.to_f32() / 256.0
     let v = y.to_f32() / 256.0
@@ -98,7 +129,7 @@ priv fn pixel(mut out: Vec<u8>, pts: [f32], x: u64, y: u64, seed: u32) {
     out.push((blotch * 255.0 + 0.5).to_u8())
     out.push((grain * 255.0 + 0.5).to_u8())
     out.push((crack * 255.0 + 0.5).to_u8())
-    out.push(255)
+    out.push((short_crack(x, y, seed) * 255.0 + 0.5).to_u8())
 }
 
 // RGBA bytes, one pixel after another.
