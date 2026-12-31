@@ -118,7 +118,6 @@ ACTION_CLIPS = [
 
 REFERENCE_HEIGHT = 1.573
 RUN_STRIDE_FACTOR = 1.25
-RUN_ARM_BACK = math.radians(45.0)
 MAN_STATURE = 1.75
 WOMAN_STATURE = 1.65
 
@@ -673,9 +672,8 @@ def relaxed_walk_arms(local, name="walk"):
         # A small elbow bend keeps the walking hand low.
         bend = math.radians(elbow) + 0.2 * max(0.0, forward)
         if name == "run":
-            # Nearly right-angle elbows pump both hands low, and each arm goes back behind its hip.
+            # Right-angle elbows keep both hands low.
             bend = math.radians(elbow)
-            forward -= RUN_ARM_BACK
         arm = rx(-forward)
         if outward:
             arm = m_mul(rz(-sign * math.radians(outward)), arm)
@@ -1110,8 +1108,6 @@ def generate_blood(clips: list[dict]) -> str:
                 lines.extend([
                     "// Flight adds distance to the short, quick steps of the captured run.",
                     f"pub const RUN_STRIDE_FACTOR: f32 = {fmt_f32(RUN_STRIDE_FACTOR)}",
-                    "// Backward shift of each running upper arm, in radians.",
-                    f"pub const RUN_ARM_BACK: f32 = {fmt_f32(RUN_ARM_BACK)}",
                     "// Part of a stride in which one running foot is off the floor.",
                     f"pub const RUN_SWING_SHARE: f32 = {fmt_f32(clip['swing_share'])}",
                     "",
