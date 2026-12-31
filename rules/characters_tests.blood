@@ -407,21 +407,28 @@ test "non-positive or NaN stature clamps to MIN_STATURE with no NaN in the mesh"
 
 test "standing characters record the soles of both boots" {
     for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
-        for stride in [0.0f32, 0.55, -0.55] {
+        for phase in [-1.0f32, 0.125, 0.625] {
             let out: Vec<f32> = []
             let cs: Vec<rules.characters.Character> = []
-            rules.characters.standing(mut out, 1.0, 2.0, 0.7, stride, 0.0, 0.0, look, mut cs)
+            if phase < 0.0 {
+                rules.characters.standing(mut out, 1.0, 2.0, 0.7, 0.0, 0.0, 0.0, look, mut cs)
+            } else {
+                let f = rules.footsteps.review(1.0, 2.0, 0.7, rules.characters.scale_of(look.stature), look.build_width, phase)
+                rules.characters.walking(mut out, f, 1.0, 2.0, 0.7, 0.0, 0.0, 0.0, look, mut cs)
+            }
             let bottom = 10.0f32
             for i in 0..(out.len() / rules.mesh.STRIDE) {
                 bottom = std.f32.min(bottom, out[i * rules.mesh.STRIDE + 1])
             }
             assert std.f32.abs(std.f32.min(cs[0].left_foot.y, cs[0].right_foot.y) - bottom) < 0.001
-            if stride == 0.0 || look.skirt {
+            if phase < 0.0 {
                 assert std.f32.abs(cs[0].left_foot.y) < 0.001
                 assert std.f32.abs(cs[0].right_foot.y) < 0.001
             } else {
-                assert cs[0].left_foot.y > 0.005
-                assert cs[0].right_foot.y > 0.005
+                let low = std.f32.min(cs[0].left_foot.y, cs[0].right_foot.y)
+                let high = std.f32.max(cs[0].left_foot.y, cs[0].right_foot.y)
+                assert std.f32.abs(low) < 0.001
+                assert high > 0.005
             }
         }
     }

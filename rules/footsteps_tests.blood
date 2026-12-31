@@ -1,0 +1,282 @@
+// Planted feet, stride length, knee bend, starting, stopping and turning.
+namespace rules.footsteps_tests
+
+// Floating-point tolerance for a planted foot, in metres.
+priv const SLIDE_TOLERANCE: f32 = 0.001
+
+priv fn dist(a: rules.mesh.V3, b: rules.mesh.V3) -> f32 {
+    let x = a.x - b.x
+    let y = a.y - b.y
+    let z = a.z - b.z
+    std.f32.sqrt(x * x + y * y + z * z)
+}
+
+priv fn world(f: rules.footsteps.Footsteps, look: rules.characters.Look) -> Vec<rules.skeleton.BoneTransform> {
+    let pose = rules.characters.walking_pose(f, f.x, f.z, f.yaw, 0.0, 0.0, 0.0, look)
+    rules.skeleton.solve(rules.characters.body_plan(look), pose)
+}
+
+test "planted feet stay in place and knees bend forward through every stride" {
+    let dt = 1.0f32 / 60.0
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        let scale = rules.characters.scale_of(look.stature)
+        let plan = rules.characters.body_plan(look)
+        let leg = plan.bones[rules.skeleton.LEFT_THIGH].length + plan.bones[rules.skeleton.LEFT_SHIN].length
+        let yaw = 0.6f32
+        let f = rules.characters.new_footsteps(1.0, 2.0, yaw, look)
+        let before = world(f, look)
+        let was_planted = [true, true]
+        let slide = 0.0f32
+        let planted_frames: u64 = 0
+        let lifted = [false, false]
+        for frame in 1..=120 {
+            let d = 2.6 * dt * frame.to_f32()
+            rules.footsteps.update(mut f, 1.0 + std.f32.sin(yaw) * d, 2.0 + std.f32.cos(yaw) * d, yaw, dt)
+            let w = world(f, look)
+            for i in 0u64..2u64 {
+                let thigh = if i == 0 { rules.skeleton.LEFT_THIGH } else { rules.skeleton.RIGHT_THIGH }
+                let hip = w[thigh].origin
+                let knee = w[thigh + 1].origin
+                let ankle = w[thigh + 2].origin
+                let foot = f.feet[i]
+                let target = rules.mesh.v3(foot.pos.x, 0.09 * scale + foot.pos.y, foot.pos.z)
+                assert dist(ankle, target) < SLIDE_TOLERANCE
+                if was_planted[i] && !foot.swinging {
+                    let moved = dist(before[thigh + 2].origin, ankle)
+                    slide += moved
+                    assert moved < SLIDE_TOLERANCE
+                    assert std.f32.abs(foot.pos.y) < 0.00001
+                    planted_frames += 1
+                }
+                if foot.pos.y > 0.02 * scale { lifted[i] = true }
+                if frame > 6 {
+                    assert dist(hip, ankle) < leg - 0.0001
+                    // The knee lies on the forward side of the line from hip to ankle.
+                    let hx = ankle.x - hip.x
+                    let hy = ankle.y - hip.y
+                    let hz = ankle.z - hip.z
+                    let t = ((knee.x - hip.x) * hx + (knee.y - hip.y) * hy + (knee.z - hip.z) * hz) / (hx * hx + hy * hy + hz * hz)
+                    let ox = knee.x - (hip.x + hx * t)
+                    let oz = knee.z - (hip.z + hz * t)
+                    let oy = knee.y - (hip.y + hy * t)
+                    let fx = std.f32.sin(yaw)
+                    let fz = std.f32.cos(yaw)
+                    let dot = hx * fx + hz * fz
+                    let len2 = hx * hx + hy * hy + hz * hz
+                    let px = fx - hx * dot / len2
+                    let py = -hy * dot / len2
+                    let pz = fz - hz * dot / len2
+                    assert ox * px + oy * py + oz * pz > 0.0
+                }
+                assert w[thigh + 2].up.y > 0.999
+                was_planted[i] = !foot.swinging
+            }
+            before = move w
+        }
+        assert planted_frames > 80
+        assert lifted[0] && lifted[1]
+        assert slide < 0.01
+    }
+}
+
+test "stride length times step rate equals distance walked at player and stress speeds" {
+    let dt = 1.0f32 / 60.0
+    let stress = rules.stress.generate(1, 0, 1.0, false)
+    let walker = stress.walkers[1]
+    let slow = walker.radius * walker.speed
+    for speed in [2.6f32, slow] {
+        let look = rules.characters.player_look()
+        let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+        let landings: Vec<f32> = []
+        let distances: Vec<f32> = []
+        let times: Vec<f32> = []
+        for frame in 1..=300 {
+            let saved = f
+            let z0 = speed * dt * (frame - 1).to_f32()
+            let z1 = speed * dt * frame.to_f32()
+            rules.footsteps.update(mut f, 0.0, z1, 0.0, dt)
+            for i in 0u64..2u64 {
+                if saved.feet[i].swinging && !f.feet[i].swinging {
+                    // Find the moment of landing inside the frame, between two frame positions.
+                    let lo = z0
+                    let hi = z1
+                    for _ in 0..20 {
+                        let mid = (lo + hi) * 0.5
+                        let probe = saved.clone()
+                        rules.footsteps.update(mut probe, 0.0, mid, 0.0, dt)
+                        if probe.feet[i].swinging { lo = mid } else { hi = mid }
+                    }
+                    landings.push(f.feet[i].pos.z)
+                    distances.push((lo + hi) * 0.5)
+                    times.push((lo + hi) * 0.5 / speed)
+                }
+            }
+            // The feet alternate: both feet are never in the air together.
+            assert !(f.feet[0].swinging && f.feet[1].swinging)
+        }
+        // Compare successive full strides of the same foot after the first stride.
+        assert landings.len() >= 8
+        let n = landings.len()
+        let first: u64 = 2
+        let last = if (n - 1 - first) % 2 == 0 { n - 1 } else { n - 2 }
+        // Use every second landing to measure the full stride of one foot.
+        let strides = (last - first).to_f32() / 2.0
+        let footfall = (landings[last] - landings[first]) / strides
+        let elapsed = times[last] - times[first]
+        let rate = strides / elapsed
+        let walked = distances[last] - distances[first]
+        assert std.f32.abs(footfall * rate * elapsed - walked) < SLIDE_TOLERANCE
+        assert std.f32.abs(footfall - 2.0 * rules.footsteps.STEP * f.scale) < SLIDE_TOLERANCE
+    }
+}
+
+test "two-joint IK reaches targets, points at targets out of reach and bends forward" {
+    let hip = rules.mesh.v3(0.2, 0.4, -0.1)
+    let forward = rules.mesh.v3(std.f32.sin(0.8), 0.0, std.f32.cos(0.8))
+    let thigh = 0.14f32
+    let shin = 0.15f32
+    let targets = [
+        rules.mesh.v3(0.2, 0.15, -0.1),
+        rules.mesh.v3(0.25, 0.17, 0.0),
+        rules.mesh.v3(0.12, 0.18, -0.2),
+        rules.mesh.v3(0.2, 0.28, -0.1),
+    ]
+    for target in targets {
+        let leg = rules.skeleton.two_joint(hip, target, forward, thigh, shin)
+        assert dist(leg.foot, target) < 0.0001
+        assert std.f32.abs(dist(hip, leg.knee) - thigh) < 0.0001
+        assert std.f32.abs(dist(leg.knee, leg.foot) - shin) < 0.0001
+        assert forward_bend(hip, leg, forward) > 0.0
+    }
+    let far = [
+        rules.mesh.v3(0.2, -0.6, -0.1),
+        rules.mesh.v3(1.2, 0.1, 0.4),
+        rules.mesh.v3(-0.4, 0.0, -1.0),
+    ]
+    for target in far {
+        let leg = rules.skeleton.two_joint(hip, target, forward, thigh, shin)
+        assert std.f32.abs(dist(hip, leg.foot) - (thigh + shin)) < 0.0001
+        assert std.f32.abs(dist(hip, leg.knee) - thigh) < 0.0001
+        assert std.f32.abs(dist(leg.knee, leg.foot) - shin) < 0.0001
+        // Distance from the foot to the target plus hip to foot equals hip to target.
+        assert std.f32.abs(dist(hip, leg.foot) + dist(leg.foot, target) - dist(hip, target)) < 0.0001
+        assert forward_bend(hip, leg, forward) >= -0.00001
+    }
+    let same = rules.skeleton.two_joint(hip, hip, forward, thigh, shin)
+    assert same.knee.x == same.knee.x && same.foot.y == same.foot.y
+}
+
+priv fn forward_bend(hip: rules.mesh.V3, leg: rules.skeleton.Leg, forward: rules.mesh.V3) -> f32 {
+    let x = leg.foot.x - hip.x
+    let y = leg.foot.y - hip.y
+    let z = leg.foot.z - hip.z
+    let n = x * x + y * y + z * z
+    let t = ((leg.knee.x - hip.x) * x + (leg.knee.y - hip.y) * y + (leg.knee.z - hip.z) * z) / n
+    (leg.knee.x - hip.x - x * t) * forward.x + (leg.knee.y - hip.y - y * t) * forward.y + (leg.knee.z - hip.z - z * t) * forward.z
+}
+
+test "a character starts with a step and brings both feet together after stopping" {
+    let dt = 1.0f32 / 60.0
+    let look = rules.characters.player_look()
+    for stop in [1u64, 3, 8, 17, 30] {
+        let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+        let z = 0.0f32
+        for frame in 1..=stop {
+            z = 2.6 * dt * frame.to_f32()
+            rules.footsteps.update(mut f, 0.0, z, 0.0, dt)
+            if frame == 1 {
+                assert f.feet[0].swinging || f.feet[1].swinging
+            }
+        }
+        for _ in 0..60 {
+            rules.footsteps.update(mut f, 0.0, z, 0.0, dt)
+        }
+        assert f.mode == .Rest
+        for i in 0u64..2u64 {
+            assert dist(f.feet[i].pos, rules.footsteps.home(f, i)) < SLIDE_TOLERANCE
+            assert f.feet[i].pos.y == 0.0
+            assert !f.feet[i].swinging
+        }
+        let out: Vec<f32> = []
+        let cs: Vec<rules.characters.Character> = []
+        rules.characters.walking(mut out, f, 0.0, z, 0.0, 0.0, 0.0, 0.0, look, mut cs)
+        assert std.f32.abs(cs[0].left_foot.y) < SLIDE_TOLERANCE
+        assert std.f32.abs(cs[0].right_foot.y) < SLIDE_TOLERANCE
+    }
+}
+
+test "turning in place lifts and replants each foot" {
+    let dt = 1.0f32 / 60.0
+    let f = rules.characters.new_footsteps(3.0, 4.0, 0.0, rules.characters.brenna_look(1))
+    let initial = f.feet
+    let yaw = 1.5707964f32
+    let lifted = [false, false]
+    rules.footsteps.update(mut f, 3.0, 4.0, yaw, dt)
+    for i in 0u64..2u64 {
+        if !f.feet[i].swinging {
+            assert dist(f.feet[i].pos, initial[i].pos) < SLIDE_TOLERANCE
+            assert f.feet[i].yaw == initial[i].yaw
+        }
+    }
+    for _ in 0..60 {
+        rules.footsteps.update(mut f, 3.0, 4.0, yaw, dt)
+        for i in 0u64..2u64 {
+            if f.feet[i].pos.y > 0.005 { lifted[i] = true }
+        }
+    }
+    for i in 0u64..2u64 {
+        assert lifted[i]
+        assert dist(f.feet[i].pos, rules.footsteps.home(f, i)) < SLIDE_TOLERANCE
+        assert std.f32.abs(f.feet[i].yaw - yaw) < 0.0001
+        assert f.feet[i].pos.y == 0.0
+    }
+    assert f.mode == .Rest
+}
+
+test "stress walkers keep their feet on circular paths within reach" {
+    let dt = 1.0f32 / 60.0
+    let clearing = rules.stress.generate(1, 0, 1.0, false)
+    for i in 0..clearing.walkers.len() {
+        let w = clearing.walkers[i]
+        let look = rules.characters.seeded_look(w.seed, i)
+        let p0 = rules.stress.spot(w, 0.0)
+        let f = rules.characters.new_footsteps(p0.x, p0.z, rules.stress.yaw(w, 0.0), look)
+        for frame in 1..=180 {
+            let t = frame.to_f32() * dt
+            let p = rules.stress.spot(w, t)
+            rules.footsteps.update(mut f, p.x, p.z, rules.stress.yaw(w, t), dt)
+            let solved = world(f, look)
+            let scale = rules.characters.scale_of(look.stature)
+            for k in 0u64..2u64 {
+                let foot = f.feet[k]
+                let bone = if k == 0 { rules.skeleton.LEFT_FOOT } else { rules.skeleton.RIGHT_FOOT }
+                let target = rules.mesh.v3(foot.pos.x, 0.09 * scale + foot.pos.y, foot.pos.z)
+                assert dist(solved[bone].origin, target) < 0.002
+            }
+        }
+    }
+}
+
+test "Brenna's boots and skirt hem follow her steps" {
+    let look = rules.characters.brenna_look(1)
+    let scale = rules.characters.scale_of(look.stature)
+    let build: Vec<f32> = []
+    let cs: Vec<rules.characters.Character> = []
+    let other: Vec<f32> = []
+    let ds: Vec<rules.characters.Character> = []
+    let a = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, 0.125)
+    let b = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, 0.625)
+    rules.characters.walking(mut build, a, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look, mut cs)
+    rules.characters.walking(mut other, b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look, mut ds)
+    assert cs[0].left_foot.z != ds[0].left_foot.z
+    assert build.len() == other.len()
+    let hem = 0.0f32
+    let dress = rules.mesh.rgb(look.dress)
+    for i in 0..(build.len() / rules.mesh.STRIDE) {
+        let k = i * rules.mesh.STRIDE
+        if build[k + 9] == rules.mesh.DRESS && build[k + 1] < 0.12 && std.f32.abs(build[k + 6] - dress.x) < 0.001 {
+            hem = std.f32.max(hem, std.f32.abs(build[k + 2] - other[k + 2]))
+        }
+    }
+    assert hem > 0.04
+}

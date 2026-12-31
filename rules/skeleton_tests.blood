@@ -24,6 +24,9 @@ test "humanoid body plan has 16 bones in attachment order with scaled reference 
     assert rules.skeleton.humanoid_bone_name(rules.skeleton.RIGHT_FOOT) == "right_foot"
 }
 
+// This test sets a bone inside the skeleton namespace to check which parts attach to it.
+namespace rules.skeleton
+
 test "turning one bone moves only the parts attached to it" {
     for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
         let rest_pose = rules.characters.standing_pose(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look)
@@ -73,4 +76,16 @@ test "turning one bone moves only the parts attached to it" {
         assert std.f32.abs(ca[0].head.y - cb[0].head.y) < 0.0001
         assert std.f32.abs(ca[0].head.z - cb[0].head.z) < 0.0001
     }
+}
+
+namespace rules.skeleton_tests
+
+test "outside code reads the angles of a pose" {
+    let look = rules.characters.player_look()
+    let f = rules.footsteps.review(0.0, 0.0, 0.0, rules.characters.scale_of(look.stature), look.build_width, 0.25)
+    let pose = rules.characters.walking_pose(f, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look)
+    let knee = pose[rules.skeleton.LEFT_SHIN].pitch
+    assert knee > 0.0 && knee <= 2.7
+    assert pose[rules.skeleton.RIGHT_SHIN].pitch > 0.0
+    assert pose[rules.skeleton.HIPS].offset.y < 0.0
 }
