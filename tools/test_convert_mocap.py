@@ -214,5 +214,24 @@ class TestFourierFit(unittest.TestCase):
         self.assertEqual(cm.fit_curves(frames)["k"], 3)
 
 
+
+    def test_action_clips_spec_and_codegen(self):
+        names = [spec[0] for spec in cm.ACTION_CLIPS]
+        self.assertEqual(names, ["sit", "serve", "talk_explain"])
+        dummy = {
+            "name": "sit",
+            "source": "143_18",
+            "fps": 30,
+            "frames": 2,
+            "is_loop": False,
+            "eulers": [[(0.0, 0.0, 0.0)] * 16, [(0.1, 0.0, 0.0)] * 16],
+            "hips_offsets": [(0.0, 0.0, 0.0), (0.0, -0.05, 0.0)],
+        }
+        code = cm.generate_clips_blood([dummy])
+        self.assertIn("namespace rules.motion_clips_data", code)
+        self.assertIn("pub const SIT_FRAMES: u64 = 2", code)
+        self.assertIn("pub const SIT: [f32; 102] = [", code)
+
+
 if __name__ == "__main__":
     unittest.main()

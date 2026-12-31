@@ -1,0 +1,170 @@
+// Tests for inn action clips, upper-body talk gestures, seated posture and game-boundary rules.
+namespace rules.motion_clips_tests
+
+priv fn turn(a: f32, b: f32) -> f32 {
+    std.f32.rem_euclid(a - b + std.f32.PI, std.f32.TAU) - std.f32.PI
+}
+
+priv fn max_upper_diff(a: [rules.skeleton.Joint], b: [rules.skeleton.Joint]) -> f32 {
+    let best = 0.0f32
+    for bone in rules.skeleton.CHEST..(rules.skeleton.RIGHT_HAND + 1) {
+        let dp = std.f32.abs(turn(a[bone].pitch, b[bone].pitch))
+        let dy = std.f32.abs(turn(a[bone].yaw, b[bone].yaw))
+        let dr = std.f32.abs(turn(a[bone].roll, b[bone].roll))
+        best = std.f32.max(best, std.f32.max(dp, std.f32.max(dy, dr)))
+    }
+    best
+}
+
+priv fn max_lower_diff(a: [rules.skeleton.Joint], b: [rules.skeleton.Joint]) -> f32 {
+    let best = 0.0f32
+    for bone in [0u64, 1, 10, 11, 12, 13, 14, 15] {
+        let dp = std.f32.abs(turn(a[bone].pitch, b[bone].pitch))
+        let dy = std.f32.abs(turn(a[bone].yaw, b[bone].yaw))
+        let dr = std.f32.abs(turn(a[bone].roll, b[bone].roll))
+        let dx = std.f32.abs(a[bone].offset.x - b[bone].offset.x)
+        let do_y = std.f32.abs(a[bone].offset.y - b[bone].offset.y)
+        let dz = std.f32.abs(a[bone].offset.z - b[bone].offset.z)
+        best = std.f32.max(best, std.f32.max(dp, std.f32.max(dy, dr)))
+        best = std.f32.max(best, std.f32.max(dx, std.f32.max(do_y, dz)))
+    }
+    best
+}
+
+test "all action clips are grounded at 1.75 m and 1.65 m statures" {
+    let clips = [
+        rules.motion_clips.Action.Sit,
+        rules.motion_clips.Action.Serve,
+        rules.motion_clips.Action.TalkExplain,
+    ]
+    let looks = [rules.characters.player_look(), rules.characters.brenna_look(1)]
+    for a in clips {
+        assert rules.motion_clips.frame_count(a) >= 30
+        assert rules.motion_clips.duration(a) > 1.0
+        for look in looks {
+            for i in 0u64..8u64 {
+                let phase = i.to_f32() / 7.0
+                let p = rules.motion_clips.pose(a, phase, look, 2.0, 3.0, 0.5)
+                let low = rules.gait_curves.lowest_boot_y(p, look)
+                assert std.f32.abs(low) <= 0.005
+            }
+        }
+    }
+}
+
+test "talk starts and ends smoothly without a pop" {
+    let look = rules.characters.brenna_look(1)
+    let steps = rules.characters.new_footsteps(2.0, 3.0, 0.0, look)
+    let talk = rules.talk.new(true)
+    let g = rules.motion_clips.talk_gesture_new()
+    let dt = 1.0f32 / 60.0
+
+    // Idle -> Waiting: blend in smoothly.
+    talk = rules.talk.step(talk, true, dt, 1.0)
+    assert talk.phase is .Waiting
+    let prev = rules.characters.walking_pose(steps, 2.0, 3.0, 0.0, 0.0, 0.0, 0.0, look, 0.0, 0.5, false, g.weight, rules.motion_clips.talk_phase(g))
+    for _ in 0..30 {
+        g = rules.motion_clips.step_talk_gesture(g, talk, dt)
+        let cur = rules.characters.walking_pose(steps, 2.0, 3.0, 0.0, 0.0, 0.0, 0.0, look, 0.0, 0.5, false, g.weight, rules.motion_clips.talk_phase(g))
+        assert max_upper_diff(prev, cur) < 0.25
+        prev = move cur
+    }
+    assert g.weight >= 0.99
+
+    // Waiting -> Showing: stays active and smooth.
+    for _ in 0..70 {
+        talk = rules.talk.step(talk, true, dt, 1.0)
+        g = rules.motion_clips.step_talk_gesture(g, talk, dt)
+        let cur = rules.characters.walking_pose(steps, 2.0, 3.0, 0.0, 0.0, 0.0, 0.0, look, 0.0, 0.5, false, g.weight, rules.motion_clips.talk_phase(g))
+        assert max_upper_diff(prev, cur) < 0.25
+        prev = move cur
+    }
+    assert talk.phase is .Showing
+    assert g.weight >= 0.99
+
+    // Showing -> Idle (player walks away): blend out smoothly back to idle.
+    talk = rules.talk.step(talk, false, dt, 1.0)
+    assert talk.phase is .Idle
+    for _ in 0..30 {
+        g = rules.motion_clips.step_talk_gesture(g, talk, dt)
+        let cur = rules.characters.walking_pose(steps, 2.0, 3.0, 0.0, 0.0, 0.0, 0.0, look, 0.0, 0.5, false, g.weight, rules.motion_clips.talk_phase(g))
+        assert max_upper_diff(prev, cur) < 0.25
+        prev = move cur
+    }
+    assert g.weight == 0.0
+}
+
+test "frozen rule keeps Brenna still while waiting" {
+    let talk = rules.talk.new(false)
+    let g = rules.motion_clips.talk_gesture_new()
+    let dt = 1.0f32 / 60.0
+    talk = rules.talk.step(talk, true, dt, 2.0)
+    assert talk.phase is .Waiting
+    assert rules.talk.frozen(talk)
+    for _ in 0..30 {
+        g = rules.motion_clips.step_talk_gesture(g, talk, dt)
+        assert g.weight == 0.0
+        assert rules.motion_clips.game_action(talk) is .None
+    }
+}
+
+test "walking Brenna keeps walk legs and talk upper body" {
+    let look = rules.characters.brenna_look(1)
+    let steps = rules.characters.new_footsteps(2.0, 3.0, 0.0, look)
+    let x = 2.0f32
+    let z = 3.0f32
+    for _ in 0..30 {
+        z += 0.02
+        rules.footsteps.update(mut steps, x, z, 0.0, 1.0 / 60.0, true)
+    }
+    let walk_only = rules.characters.walking_pose(steps, x, z, 0.0, 0.0, 0.0, 0.0, look, 0.0, 0.5, false, 0.0, 0.0)
+    let walk_talk = rules.characters.walking_pose(steps, x, z, 0.0, 0.0, 0.0, 0.0, look, 0.0, 0.5, false, 1.0, 0.45)
+    assert max_lower_diff(walk_only, walk_talk) == 0.0
+    assert max_upper_diff(walk_only, walk_talk) > 0.20
+}
+
+test "seated characters stay on chairs with feet on floor for both statures" {
+    let looks = [rules.characters.guest_look(), rules.characters.brenna_look(1)]
+    for look in looks {
+        let p0 = rules.characters.seated_pose(1.0, 2.0, 0.4, 0.0, look, 0.05, 0.1, 0.02)
+        let p1 = rules.characters.seated_pose(1.0, 2.0, 0.4, 0.015, look, 0.11, -0.3, -0.03)
+        let world = rules.skeleton.solve(rules.characters.body_plan(look), p0)
+        let seat_y = rules.character_surface.SEAT_HEIGHT
+        assert std.f32.abs(world[rules.skeleton.HIPS].origin.y - seat_y) < 0.01
+        let mesh: Vec<f32> = []
+        let chars: Vec<rules.characters.Character> = []
+        rules.characters.build_seated(mut mesh, p0, look, mut chars)
+        let min_y = 1000.0f32
+        for i in 0..(mesh.len() / rules.mesh.STRIDE) {
+            let y = mesh[i * rules.mesh.STRIDE + 1]
+            if y < min_y { min_y = y }
+        }
+        assert std.f32.abs(min_y) < 0.01
+        assert max_upper_diff(p0, p1) > 0.05
+    }
+}
+
+test "Brenna keeps both hands between waist and shoulders while talking" {
+    let look = rules.characters.brenna_look(1)
+    let steps = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+    let scale = rules.characters.scale_of(look.stature)
+    let count = rules.motion_clips.frame_count(.TalkExplain)
+    for i in 0u64..(count * 2u64) {
+        let phase = i.to_f32() / (count * 2u64).to_f32()
+        let standing = rules.motion_clips.pose(.TalkExplain, phase, look)
+        let blended = rules.characters.walking_pose(steps, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look, 0.0, 0.5, false, 1.0, phase)
+        for pose in [standing, blended] {
+            let world = rules.skeleton.solve(rules.characters.body_plan(look), pose)
+            let waist = world[rules.skeleton.CHEST].origin.y
+            for side in 0u64..2u64 {
+                let hand = if side == 0 { rules.skeleton.LEFT_HAND } else { rules.skeleton.RIGHT_HAND }
+                let shoulder = if side == 0 { rules.skeleton.LEFT_UPPER_ARM } else { rules.skeleton.RIGHT_UPPER_ARM }
+                let hx = -0.020 * look.build_width * (if side == 0 { -1.0f32 } else { 1.0f32 })
+                for end in [-1.0f32, 0.0, 1.0] {
+                    let point = rules.skeleton.transform_point(world[hand], rules.mesh.v3(hx, end * 0.045 * look.limb_size, 0.0), scale)
+                    assert point.y >= waist && point.y <= world[shoulder].origin.y
+                }
+            }
+        }
+    }
+}

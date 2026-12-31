@@ -14,6 +14,7 @@ pub struct Game {
     player: rules.walk.FixtureWalk
     stranger: Option<Stranger>
     talk: rules.talk.Talk
+    talk_gesture: rules.motion_clips.TalkGesture
     time: f32
     player_steps: rules.footsteps.Footsteps
     stress_steps: Vec<rules.footsteps.Footsteps> = []
@@ -43,7 +44,7 @@ pub struct Game {
     // 5 = the character beside the low south wall, 6 = the character behind the bar.
     // 7 to 10 = the play view at the middle zoom, from each of the four angles.
     // 11 = the stress scene from the normal camera, 12 = under the trees.
-    // 13 to 15 = the gait review: side, front and play camera.
+    // 13 to 15 = the gait review: side, front and play camera. 16 = Brenna talking behind the bar.
     view: u32
     review: bool
     gait_brenna: bool = false
@@ -107,6 +108,15 @@ fn prepare(mut g: Game) needs { client.host.Gl } {
         let r = 20.0
         rules.mesh.quad(mut mesh, rules.mesh.v3(x - r, 0.0, z - r), rules.mesh.v3(x - r, 0.0, z + r),
             rules.mesh.v3(x + r, 0.0, z + r), rules.mesh.v3(x + r, 0.0, z - r), rules.mesh.rgb(0xb8b2a5))
+        if g.gait_change == 7 || g.gait_change == 13 {
+            let cx = g.place.width * 0.5
+            let cz = g.place.depth * 0.5
+            client.props.chair(mut mesh, cx, cz - rules.motion_clips.SIT_BACK, 0.0)
+            client.generated_space.build_table(mut mesh, rules.place_gen.Fixture {
+                kind: .Table, cx: cx, cz: cz + rules.motion_clips.SIT_TABLE_CENTRE, half_x: 0.80, half_z: rules.motion_clips.SIT_TABLE_HALF_DEPTH,
+                height: 0.82, yaw: 0.0, seed: g.seed, material: .Wood,
+            })
+        }
     } else {
         g.shadow_static_count = client.generated_space.build(mut mesh, g.place)
     }
@@ -238,11 +248,26 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
         }
         return (move out, move characters)
     }
+    if client.review.is_gait(g) && g.gait_change >= 7 {
+        let action = match g.gait_change {
+            7 | 13 => rules.motion_clips.Action.Sit,
+            10 => rules.motion_clips.Action.Serve,
+            _ => rules.motion_clips.Action.TalkExplain,
+        }
+        let look = if g.gait_brenna { rules.characters.brenna_look(g.seed) } else { rules.characters.player_look() }
+        if g.gait_change == 13 { look.stature = rules.characters.WOMAN_STATURE }
+        let back = if action == rules.motion_clips.Action.Sit { rules.motion_clips.SIT_BACK } else { 0.0f32 }
+        let pose = rules.motion_clips.pose(action, g.gait_phase, look, g.player.spot.x, g.player.spot.z - back, g.player.yaw)
+        rules.characters.build_standing(mut out, pose, look, mut characters)
+        let last = characters.len() - 1
+        characters[last].clip = .Some(action)
+        return (move out, move characters)
+    }
     if g.view != 4 && !(client.review.is_gait(g) && g.gait_brenna) {
         rules.characters.walking(mut out, g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, 0.0, 0.0, 0.0, rules.characters.player_look(), mut characters)
     }
 
-    // The serving stranger: idle loop, or a glance and a gesture while the reply is on its way.
+    // The serving stranger: idle loop, or an upper-body talk clip while waiting and showing.
     let stranger_at = drawn_stranger_spot(g)
     if client.review.is_gait(g) && !g.gait_brenna {
         return (move out, move characters)
@@ -251,24 +276,23 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
         .Some(b) => {
             if g.stranger is .Some(st) {
                 let frozen = rules.talk.frozen(g.talk)
-                let waiting = g.talk.phase is .Waiting
+                let talking = g.talk.phase is .Waiting || g.talk.phase is .Showing
                 let away = g.view != 4 && st.walk.phase != .Standing
-                let sway = if frozen { 0.0 } else { std.f32.sin(t * 1.8) * 0.12 }
-                let turn = if frozen { 0.0 } else if waiting { std.f32.sin(t * 2.4) * 0.6 } else { std.f32.sin(t * 0.7) * 0.35 }
-                let gesture = if frozen {
+                let talk_w = if client.review.is_gait(g) { 0.0f32 } else { g.talk_gesture.weight }
+                let talk_p = rules.motion_clips.talk_phase(g.talk_gesture)
+                let idle_keep = 1.0 - talk_w
+                let sway = if frozen { 0.0 } else { std.f32.sin(t * 1.8) * 0.12 * idle_keep }
+                let turn = if frozen { 0.0 } else { std.f32.sin(t * 0.7) * 0.35 * idle_keep }
+                let gesture = if frozen || !away {
                     0.0f32
-                } else if waiting {
-                    0.9 + std.f32.sin(t * 3.0) * 0.35
-                } else if away {
-                    std.f32.max(0.0, std.f32.sin(t * 1.1)) * 0.35
                 } else {
-                    0.0f32
+                    std.f32.max(0.0, std.f32.sin(t * 1.1)) * 0.35 * idle_keep
                 }
                 // While the serving stranger walks, the fitted arm curves replace the idle arm sway and walking gesture.
                 let arm_rest = 1.0 - st.steps.blend
                 let arm_sway = sway * arm_rest
-                let arm_gesture = if waiting { gesture } else { gesture * arm_rest }
-                let face = if st.walk.phase != .Walking && (waiting || g.talk.phase is .Showing) {
+                let arm_gesture = gesture * arm_rest
+                let face = if st.walk.phase != .Walking && talking {
                     stranger_face(g, st.walk)
                 } else {
                     stranger_face(g, st.walk) + sway * 0.5
@@ -276,7 +300,7 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
                 if g.view == 4 {
                     rules.characters.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, rules.characters.brenna_look(g.seed), mut characters)
                 } else if g.place.serving_stranger is .Some(_) || client.review.is_gait(g) {
-                    rules.characters.walking(mut out, st.steps, b.x, b.z, face, arm_sway, arm_gesture, turn, rules.characters.brenna_look(g.seed), mut characters, 0.0, 0.5, frozen)
+                    rules.characters.walking(mut out, st.steps, b.x, b.z, face, arm_sway, arm_gesture, turn, rules.characters.brenna_look(g.seed), mut characters, 0.0, 0.5, frozen, talk_w, talk_p)
                 }
             }
         }
@@ -343,7 +367,7 @@ pub fn draw(mut g: Game) needs { client.host.Gl } {
     let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)
     set_lighting(p, g, vp, h, flicker)
     if outdoor { client.sun_shadow.set(p, g.place, sun_vp) }
-    let cut = !g.review || g.view == 0 || g.view == 5 || g.view == 6 || (g.view >= 7 && g.view <= 10) || g.view == 11
+    let cut = !g.review || g.view == 0 || g.view == 5 || g.view == 6 || (g.view >= 7 && g.view <= 10) || g.view == 11 || g.view == 16
     set_cut(p, g, cam, cut)
     client.host.Gl.bind_layout(g.static_vao)
     client.host.Gl.draw(g.static_count)
@@ -402,6 +426,7 @@ pub fn new(keep_moving: u32) -> u64 {
         stranger: move stranger,
         seed: seed,
         talk: rules.talk.new(keep_moving != 0),
+        talk_gesture: rules.motion_clips.talk_gesture_new(),
         time: 0.0,
         player_steps: rules.characters.new_footsteps(start.x, start.z, 0.0, rules.characters.player_look()),
         talks: 0,
@@ -552,9 +577,8 @@ pub fn tap(h: u64, ndc_x: f32, ndc_y: f32) {
     std.hot.box_put<Game>(h, move g)
 }
 
-@export("frame")
-pub fn frame(h: u64, dt_in: f32) {
-    let g = std.hot.box_take<Game>(h)
+// Steps the game by one frame, before drawing.
+priv fn step(mut g: Game, dt_in: f32) {
     let idle_moves = g.talk.keep_moving && !g.review
     let dt = std.f32.clamp(dt_in, 0.0, 0.1)
     g.time += dt
@@ -594,6 +618,7 @@ pub fn frame(h: u64, dt_in: f32) {
     let was_idle = g.talk.phase is .Idle
     g.talk = rules.talk.step(g.talk, near, dt, delay)
     if was_idle && g.talk.phase is .Waiting { g.talks += 1 }
+    g.talk_gesture = rules.motion_clips.step_talk_gesture(g.talk_gesture, g.talk, dt)
     if !g.place.clearing.active {
         match g.stranger.take() {
             .Some(st) => {
@@ -604,6 +629,12 @@ pub fn frame(h: u64, dt_in: f32) {
             .None => {}
         }
     }
+}
+
+@export("frame")
+pub fn frame(h: u64, dt_in: f32) {
+    let g = std.hot.box_take<Game>(h)
+    step(mut g, dt_in)
     provide { client.host.Gl } { draw(mut g) }
     std.hot.box_put<Game>(h, move g)
 }

@@ -17,6 +17,9 @@ pub fn drawn_camera(g: client.Game) -> rules.camera.Cam {
         }
     } else if g.view == 12 {
         rules.camera.under_tree(g.place.clearing)
+    } else if g.view == 13 && (g.gait_change == 7 || g.gait_change == 13) {
+        // Frame both the chair and the table in front of the seated character.
+        rules.camera.gait(rules.place.Spot { x: g.focus.x, z: g.focus.z + 0.25 }, false)
     } else if g.view == 13 || g.view == 14 {
         rules.camera.gait(g.focus, g.view == 14)
     } else {
@@ -25,7 +28,9 @@ pub fn drawn_camera(g: client.Game) -> rules.camera.Cam {
 }
 
 // Chooses the point in the stride, from 0 to 1, and the character of the gait review.
-// change: 0 = steady walk, 1 = start, 2 = stop, 3 = turn in place, 4 = slow walk, 5 = run, 6 = woman walk.
+// change: 0 = steady walk, 1 = start, 2 = stop, 3 = turn in place, 4 = slow walk, 5 = run, 6 = woman walk,
+// 7 = sit 143_18, 10 = serve 80_27, 11 = talk 18_08,
+// 13 = sit 143_18 at 1.65 m.
 @export("gait")
 pub fn gait(h: u64, phase: f32, brenna: u32, change: u32) {
     let g = std.hot.box_take<client.Game>(h)
@@ -93,7 +98,7 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
             client.SPEED
         }
         // The camera stays fixed while the character walks across one full stride.
-        let offset = (g.gait_phase - 0.5) * 2.0 * rules.footsteps.step_length(scale, speed, look.stature)
+        let offset = if g.gait_change >= 7 { 0.0f32 } else { (g.gait_phase - 0.5) * 2.0 * rules.footsteps.step_length(scale, speed, look.stature) }
         let at = rules.place.Spot { x: spot.x + std.f32.sin(walk_yaw) * offset, z: spot.z + std.f32.cos(walk_yaw) * offset }
         let review_steps = if g.gait_change == 1 || g.gait_change == 2 {
             rules.footsteps.review_change(spot.x, spot.z, walk_yaw, scale, look.build_width, g.gait_phase, g.gait_change == 2, look.stature)
@@ -122,6 +127,29 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
             }
         } else {
             g.player_steps = review_steps
+        }
+    } else if view == 16 {
+        let b = rules.place.bar(g.place)
+        g.camera = rules.camera_control.new()
+        g.player.yaw = 0.0
+        match rules.place.serving_spot(g.place) {
+            .Some(spot) => {
+                let walk = rules.walk.new(spot, 3.1416)
+                let steps = rules.characters.new_footsteps(spot.x, spot.z, 3.1416, rules.characters.brenna_look(g.seed))
+                g.stranger = .Some(client.Stranger { walk: move walk, steps: move steps })
+                g.player.spot = rules.place.Spot {
+                    x: std.f32.clamp(spot.x + 1.0, b.x0 + 0.2, b.x1 - 0.2),
+                    z: b.z0 - 0.6,
+                }
+                g.focus = spot
+            }
+            .None => { client.centre_camera(mut g) }
+        }
+        if client.talk.can_talk(g) {
+            g.talk = rules.talk.step(rules.talk.new(g.talk.keep_moving), true, 0.0, 2.0)
+            // Both arms are open, with the hands between the waist and the shoulders.
+            g.talk_gesture = rules.motion_clips.TalkGesture { weight: 1.0, time: 0.80 }
+            g.time = 1.40
         }
     } else if view == 6 {
         // Behind the bar, on its north side.

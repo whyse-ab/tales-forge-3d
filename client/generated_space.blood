@@ -327,7 +327,7 @@ priv fn build_bar(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     }
 }
 
-priv fn build_table(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
+pub fn build_table(mut out: Vec<f32>, f: rules.place_gen.Fixture) {
     let body_hex = client.props.surface_colour(f.material, rules.mesh.OAK)
     let mat = client.props.surface_id(f.material)
     let top_y = f.height - 0.09

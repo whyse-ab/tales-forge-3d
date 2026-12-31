@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "rules" / "gait_curves_data.blood"
 TEST_OUT = ROOT / "rules" / "gait_source_tests.blood"
+CLIPS_OUT = ROOT / "rules" / "motion_clips_data.blood"
 
 # Adding a harmonic is worth its cost when it lowers the largest joint-angle error by at least 1 degree.
 MIN_GAIN = math.pi / 180.0
@@ -82,6 +83,39 @@ RUN_ALTERNATIVE = (
 )
 
 # rules/characters.blood: measured speeds are metres per second for these statures.
+
+# Inn action clips stored as 30 fps frame data in rules/motion_clips_data.blood.
+# Each entry: (name, source_id, rel_path, sha256, start_30fps, end_30fps_exclusive, is_loop)
+ACTION_CLIPS = [
+    (
+        "sit",
+        "143_18",
+        "143/143_18.bvh",
+        "1b55e3b6fe9254c14acc5cc53cd6e8ede16d21682029c4ccf56d374d612f508f",
+        15,
+        90,
+        False,
+    ),
+    (
+        "serve",
+        "80_27",
+        "080/80_27.bvh",
+        "6032e645b6dc5b7339293be220549fbffb72dde4eff116119b199ef7f5c8229c",
+        24,
+        102,
+        False,
+    ),
+    (
+        "talk_explain",
+        "18_08",
+        "018/18_08.bvh",
+        "b57e6ba15cf2bde4e6e4233da53425dde6d91952fb2bff17a89c5fce18a1a0ce",
+        356,
+        400,
+        True,
+    ),
+]
+
 REFERENCE_HEIGHT = 1.573
 MAN_STATURE = 1.75
 WOMAN_STATURE = 1.65
@@ -1100,6 +1134,89 @@ def generate_test_source(clips: list[dict]) -> str:
         lines.extend(["    ]", "    move data", "}", ""])
     return "\n".join(lines)
 
+
+def convert_action_clip(name, source_id, rel_path, sha256, start_30, end_30, is_loop):
+    """Converts one inn action clip to 30 fps 16-bone Euler frames with grounded hips."""
+    text = fetch_bvh(rel_path, sha256)
+    joints, _frame_time, frames = parse_bvh(text)
+    B = build_rest_alignments(joints)
+
+    sampled_src = [1 + k * DECIMATE for k in range(start_30, end_30)]
+    local_rot_frames = []
+    for src_idx in sampled_src:
+        _wp, _wr, lr = eval_bvh_frame(joints, frames[src_idx])
+        mapped = map_local_rotations(joints, lr)
+        local_rot_frames.append(retarget_local_rotations(mapped, B, remove_root_yaw=True))
+
+    if is_loop:
+        _wp, _wr, end_lr = eval_bvh_frame(joints, frames[1 + end_30 * DECIMATE])
+        closing = retarget_local_rotations(map_local_rotations(joints, end_lr), B, remove_root_yaw=True)
+        local_rot_frames = close_idle_loop(local_rot_frames + [closing])
+
+    eulers = [[mat_to_euler_yxz(R) for R in frame] for frame in local_rot_frames]
+    eulers = [clamp_joint_limits(f) for f in eulers]
+    eulers = fix_euler_flips(eulers)
+
+    hips_offsets = []
+    for f_eul in eulers:
+        wp, wr = solve_reference_fk(f_eul, (0.0, 0.0, 0.0))
+        low_y = reference_lowest_boot_y(wp, wr)
+        hips_offsets.append((0.0, -low_y, 0.0))
+
+    inner_max_deg = 0.0
+    for i in range(len(local_rot_frames) - 1):
+        for b in range(1, 16):
+            d = math.degrees(rot_angle(local_rot_frames[i][b], local_rot_frames[i + 1][b]))
+            if d > inner_max_deg:
+                inner_max_deg = d
+    seam_max_deg = 0.0
+    if is_loop:
+        for b in range(1, 16):
+            d = math.degrees(rot_angle(local_rot_frames[-1][b], local_rot_frames[0][b]))
+            if d > seam_max_deg:
+                seam_max_deg = d
+
+    return {
+        "name": name,
+        "source": source_id,
+        "fps": TARGET_FPS,
+        "frames": len(eulers),
+        "is_loop": is_loop,
+        "eulers": eulers,
+        "hips_offsets": hips_offsets,
+        "stats": {
+            "inner_max_deg": inner_max_deg,
+            "seam_max_deg": seam_max_deg,
+        },
+    }
+
+
+def generate_clips_blood(action_clips: list[dict]) -> str:
+    """Writes 30 fps frame data for inn action clips to rules/motion_clips_data.blood."""
+    lines = [
+        f"// Generated from CMU mocap ({COMMIT[:12]}) by tools/convert_mocap.py. Do not edit by hand.",
+        "namespace rules.motion_clips_data",
+        "",
+        "pub const FLOATS_PER_FRAME: u64 = 51",
+        f"pub const FPS: u32 = {TARGET_FPS}",
+        "",
+    ]
+    for clip in action_clips:
+        upper = clip["name"].upper()
+        frames = clip_frames(clip)
+        total = len(frames) * 51
+        lines.extend([
+            f'// CMU clip {clip["source"]}.',
+            f"pub const {upper}_FRAMES: u64 = {len(frames)}",
+            "// Each row is one frame: 16 bones * (pitch, yaw, roll) in radians, then hips offset (x, y, z).",
+            f"pub const {upper}: [f32; {total}] = [",
+        ])
+        for row in frames:
+            lines.append("    " + ", ".join(fmt_f32(v) for v in row) + ",")
+        lines.extend(["]", ""])
+    return "\n".join(lines)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Convert pinned CMU BVH clips into rules/gait_curves_data.blood.")
     parser.add_argument("--check", action="store_true", help="Fail if rules/gait_curves_data.blood is out of date.")
@@ -1113,6 +1230,8 @@ def main() -> int:
             clip = convert_clip(*RUN_ALTERNATIVE)
         clips.append(clip)
     output = generate_blood(clips)
+    action_clips = [convert_action_clip(*spec) for spec in ACTION_CLIPS]
+    clips_output = generate_clips_blood(action_clips)
 
     if args.stats:
         for c in clips:
@@ -1129,7 +1248,16 @@ def main() -> int:
                 f"max_turn raw={st['raw_max_jump_deg']:.2f} deg -> fixed={st['fixed_max_euler_deg']:.2f} deg"
             )
 
-    outputs = {OUT: output, TEST_OUT: generate_test_source(clips)}
+    if args.stats:
+        for c in action_clips:
+            st = c["stats"]
+            kind = "loop" if c["is_loop"] else "one-off"
+            print(
+                f"action {c['name']} ({c['source']}, {kind}): {c['frames']} frames @ {c['fps']} fps "
+                f"({c['frames'] / c['fps']:.2f}s), seam={st['seam_max_deg']:.2f} deg, inner={st['inner_max_deg']:.2f} deg"
+            )
+
+    outputs = {OUT: output, TEST_OUT: generate_test_source(clips), CLIPS_OUT: clips_output}
     if args.check:
         failed = False
         for path, content in outputs.items():
