@@ -8,7 +8,7 @@
 We do not use [Bloodlathe](https://github.com/Sstobo/bloodlathe), which is MIT-licensed, as our character pipeline. We tested it on our innkeeper Brenna and will keep building characters in our own code. We borrow the ideas below, and copy code only with credit.
 
 - The faces split, and the bodies came out squat and malformed.
-- Its default lighter model is about 6,000 triangles. Our budget is 1,000–3,000 triangles per character ([decision 0020](0020-character-clothes-and-hair-as-shells.md)).
+- Its default lighter model is about 6,000 triangles. That alone would not rule it out, since the Mac at 60 fps is the only performance gate ([decision 0037](0037-mac-is-the-target.md)); the look is what rules it out.
 - It uses 65 bones with smooth skinning, while we use 16 bones that move rigid parts.
 
 ## What we borrow
