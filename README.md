@@ -38,7 +38,7 @@ Open http://localhost:8123/.
 - Phone: tap to go to a spot. Pinch to change the zoom. The ↺ and ↻ buttons turn the camera.
 - Walk up to the bar to talk to Brenna.
 - When you are connected to Tales Forge, click or tap the hearth or the bar counter to walk to it.
-- Add `?freeze=1` to the address to see Brenna stand still while she waits for the reply. The hearth fire and its light also stay at a fixed moment, and the characters keep their eyes open. The patrons stay at a fixed moment in their idle movement.
+- Add `?freeze=1` to the address to see Brenna stand still while she waits for the reply. The hearth fire, its light, the smoke haze and the glow also stay at a fixed moment, and the characters keep their eyes open. The patrons stay at a fixed moment in their idle movement.
 
 ## Measuring the stress scene
 

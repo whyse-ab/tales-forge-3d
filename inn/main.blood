@@ -189,6 +189,7 @@ bool sight_cut(vec3 p) {
     return cut > threshold;
 }
 ${inn.characters.SHADER}
+${inn.smoke.SHADER}
 
 // Reads the shared texture from the three main directions and blends by the normal.
 vec4 triplanar(vec3 p, vec3 n) {
@@ -363,7 +364,15 @@ void main() {
         c = v_c * (bright ? 1.55 : 0.95) * (0.85 + 0.15 * u_flicker.x);
         glow_mask = bright ? 1.0 : 0.0;
     }
-    o = vec4(pow(c, vec3(0.85)), 1.0 - glow_mask);
+    if (v_material == -2) {
+        // Candle flames use the other side of alpha = 1, so the glow pass can tell them from the fire.
+        glow_mask = -1.0;
+    }
+    vec3 shaded = pow(c, vec3(0.85));
+    if (u_smoke_view.w > 0.5) {
+        shaded = add_smoke(shaded, v_w);
+    }
+    o = vec4(shaded, 1.0 - glow_mask);
 }
 """
 
@@ -406,6 +415,7 @@ fn set_place_lights(g: Game) needs { inn.host.Gl } {
         inn.host.Gl.set_vec4s(p, std.bytes.of_str("u_candles[0]"), candles)
         inn.host.Gl.set_vec4s(p, std.bytes.of_str("u_outer_doors[0]"), doors)
         inn.host.Gl.set(p, std.bytes.of_str("u_space"), g.place.width, g.place.depth, (candles.len() / 4).to_f32(), exterior)
+        inn.smoke.set_beams(p, g.place)
     }
 }
 
@@ -486,6 +496,9 @@ priv fn set_lighting(p: u32, g: Game, vp: [f32], h: rules.mesh.V3, flicker: f32)
     inn.host.Gl.set(p, std.bytes.of_str("u_hearth_face"), face.x, face.z, hearth.half_x, ch.bottom)
     let neutral = if g.neutral { 1.0 } else { 0.0 }
     inn.host.Gl.set(p, std.bytes.of_str("u_neutral"), neutral, 0.0, 0.0, 0.0)
+    let smoke = !g.neutral && lit > 0.5 && g.view != 3 && !gait(g)
+    let time = if g.talk.keep_moving { g.time } else { 1.0f32 }
+    inn.smoke.set_frame(p, drawn_camera(g), smoke, time)
 }
 
 // Sets the enabled flag of the cut for the next drawn surfaces.
@@ -660,7 +673,7 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     }
     if hdr {
         inn.host.Gl.pass(2)
-        inn.glow.finish(g.glow, g.width, g.height, flicker)
+        inn.glow.finish(g.glow, g.width, g.height, flicker, g.neutral)
     }
 }
 
