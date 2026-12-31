@@ -121,6 +121,19 @@ pub fn seeded_look(seed: u32, index: u64) -> Look {
     }
 }
 
+// The stress scene alternates five men and five women, each in a seeded look.
+pub fn stress_look(seed: u32, index: u64) -> Look {
+    let look = seeded_look(seed, index)
+    if index % 2 == 1 {
+        look.stature = WOMAN_STATURE
+        look.skirt = true
+    } else {
+        look.stature = MAN_STATURE
+        look.skirt = false
+    }
+    look
+}
+
 // Builds the 16-bone humanoid body plan for a look.
 pub fn body_plan(look: Look) -> rules.skeleton.BodyPlan {
     rules.skeleton.humanoid_plan(scale_of(look.stature), look.build_width, look.limb_size)
@@ -325,14 +338,14 @@ pub fn standing_pose(x: f32, z: f32, yaw: f32, arm_swing: f32, arm_r: f32, turn:
 }
 
 pub fn new_footsteps(x: f32, z: f32, yaw: f32, look: Look) -> rules.footsteps.Footsteps {
-    rules.footsteps.new(x, z, yaw, scale_of(look.stature), look.build_width)
+    rules.footsteps.new(x, z, yaw, scale_of(look.stature), look.build_width, look.stature)
 }
 
 // Builds a standing or walking pose from the fitted curves, with feet on the stored world targets.
 // sway and the arm gestures add to the arms; turn adds to the head.
 pub fn walking_pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, sway: f32, arm_r: f32, turn: f32, look: Look, arm_l: f32 = 0.0, idle_offset: f32 = 0.0, frozen: bool = false) -> Vec<rules.skeleton.Joint> {
     let idle = if frozen { idle_offset } else { steps.idle_phase + idle_offset }
-    let pose = rules.gait_curves.blended(steps.phase, steps.blend, look, idle, x, z, yaw)
+    let pose = rules.gait_curves.blended(steps.phase, steps.speed, steps.blend, look, idle, x, z, yaw)
     if sway != 0.0 || arm_r != 0.0 {
         let j = pose[rules.skeleton.RIGHT_UPPER_ARM]
         rules.skeleton.set_joint(mut pose, rules.skeleton.RIGHT_UPPER_ARM, std.f32.clamp(j.pitch - sway - arm_r, -3.0, 3.0), j.yaw, j.roll)

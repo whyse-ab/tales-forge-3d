@@ -92,9 +92,10 @@ pub fn generate(seed: u32, tree_count: u32, leaves: f32, shadows: bool) -> Clear
         walkers.push(Walker {
             x: xs[i] + (random(i, 1, seed) - 0.5) * 0.4,
             z: zs[i] + (random(i, 2, seed) - 0.5) * 0.4,
-            radius: 0.65 + random(i, 3, seed) * 0.25,
+            radius: 2.0 + random(i, 3, seed) * 0.1,
             phase: random(i, 4, seed) * std.f32.TAU,
-            speed: 0.7 + random(i, 5, seed) * 0.5,
+            // Angular speed for a walking pace of 0.52 to 0.57 m/s.
+            speed: (0.52 + random(i, 5, seed) * 0.05) / (2.0 + random(i, 3, seed) * 0.1),
             seed: own_seed(seed, i.to_u32() + 1, 0),
         })
     }
@@ -113,8 +114,10 @@ pub fn generate(seed: u32, tree_count: u32, leaves: f32, shadows: bool) -> Clear
         let placed = false
         if first {
             // The first tree stands between the camera target and the camera, and throws shade on the target.
-            tree.x = walkers[0].x + 1.45
-            tree.z = walkers[0].z - 1.45
+            // Diagonal distance past the walking circle, the body and the trunk.
+            let offset = (walkers[0].radius + BODY + tree.radius) * 0.72
+            tree.x = walkers[0].x + offset
+            tree.z = walkers[0].z - offset
             placed = clear_of_walkers(tree, walkers)
         }
         for attempt in 0..200 {

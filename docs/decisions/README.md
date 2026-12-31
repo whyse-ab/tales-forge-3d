@@ -42,3 +42,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0036](0036-borrowing-from-bloodlathe.md) | Borrowing from Bloodlathe |
 | [0037](0037-mac-is-the-target.md) | The Mac is the target, mobile is nice to have |
 | [0038](0038-strangers-fixtures-and-arrivals-from-place-data.md) | Strangers, fixtures and arrivals come from place data |
+| [0039](0039-blended-gaits-from-fitted-curves.md) | Blended gaits from fitted curves |

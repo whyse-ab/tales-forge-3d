@@ -32,6 +32,34 @@ CLIPS = [
         True,
     ),
     (
+        "slow_walk",
+        "91_10",
+        "091/91_10.bvh",
+        "ed74f3531857f24e9b8e4010d08e975d6e476ed87459c021d1ab82cf839f738a",
+        563,
+        615,
+        True,
+    ),
+    (
+        "run",
+        "139_10",
+        "139/139_10.bvh",
+        "6662bd2269da1e8416d5df1852a3b30146229db4afc4fb38110c8d61629aed05",
+        160,
+        171,
+        True,
+    ),
+    # 144_33 walks back and forth; frames [798..835) are one stride of a straight stretch.
+    (
+        "woman_walk",
+        "144_33",
+        "144/144_33.bvh",
+        "a3a0617536b8eedfaac3cdd23b34539c1488f77b1fc7bf9d6375752550e9cae9",
+        798,
+        835,
+        True,
+    ),
+    (
         "idle",
         "140_06",
         "140/140_06.bvh",
@@ -41,6 +69,22 @@ CLIPS = [
         False,
     ),
 ]
+
+# JogThrough replaces Run only when Run does not loop cleanly.
+RUN_ALTERNATIVE = (
+    "run",
+    "104_01",
+    "104/104_01.bvh",
+    "8820a57680c074514431d068d0c649d1f012405fdca7eb3a9313a32ac9699b46",
+    25,
+    47,
+    True,
+)
+
+# rules/characters.blood: measured speeds are metres per second for these statures.
+REFERENCE_HEIGHT = 1.573
+MAN_STATURE = 1.75
+WOMAN_STATURE = 1.65
 
 TARGET_FPS = 30
 SOURCE_FPS = 120
@@ -571,24 +615,53 @@ def upright_walk(local):
     return local
 
 
-def relaxed_walk_arms(local):
-    """Swings both walking arms equally against the legs and keeps the hands beside the body."""
+def relaxed_walk_arms(local, name="walk"):
+    """Swings both arms equally against the legs and keeps the hands beside the body."""
     local = list(local)
     p = positions(local)
     legs = []
     for thigh in (10, 13):
         v = v_sub(p[thigh + 2], p[thigh])
         legs.append(math.atan2(v[2], -v[1]))
+    # The runner pumps bent arms; the woman swings her softer arms beside her skirt.
+    gain, elbow, outward = 0.35, 8.0, 0.0
+    if name == "run":
+        gain, elbow, outward = 0.70, 75.0, 5.0
+    elif name == "woman_walk":
+        gain, elbow, outward = 0.30, 18.0, 16.0
     # Forward angle of the left arm. The right arm mirrors this angle.
-    swing = -0.35 * (legs[0] - legs[1])
+    swing = -gain * (legs[0] - legs[1])
     chest_inv = m_T(world_rotations(local)[2])
     for upper, sign in ((4, 1.0), (7, -1.0)):
         forward = sign * swing
-        local[upper] = m_mul(chest_inv, rx(-forward))
-        # A small elbow bend keeps the hand low.
-        local[upper + 1] = rx(-math.radians(8.0) - 0.2 * max(0.0, forward))
+        arm = rx(-forward)
+        if outward:
+            arm = m_mul(rz(-sign * math.radians(outward)), arm)
+        local[upper] = m_mul(chest_inv, arm)
+        # A small elbow bend keeps the walking hand low.
+        local[upper + 1] = rx(-math.radians(elbow) - 0.2 * max(0.0, forward))
         local[upper + 2] = m_id()
     return local
+
+
+def lean_run(local, lean):
+    """Leans the whole running body forward by turning the hips and keeps the head level and forward."""
+    local = list(local)
+    local[1] = m_mul(rx(lean), local[1])
+    local[3] = m_T(world_rotations(local)[2])
+    return local
+
+
+def run_contacts(joints, frames, sampled_src, scale_to_ref):
+    """Returns the clearance of each captured running foot above its lowest point in the clip."""
+    by_name = {j["name"]: i for i, j in enumerate(joints)}
+    markers = [("LeftFoot", "LeftToeBase"), ("RightFoot", "RightToeBase")]
+    heights = []
+    for idx in sampled_src:
+        wp, _, _ = eval_bvh_frame(joints, frames[idx])
+        heights.append({n: wp[by_name[n]][1] * scale_to_ref for pair in markers for n in pair})
+    floor = {n: min(h[n] for h in heights) for pair in markers for n in pair}
+    return [[min(h[n] - floor[n] for n in pair) for pair in markers] for h in heights]
 
 
 def close_idle_loop(extended):
@@ -677,8 +750,18 @@ def convert_clip(name, source_id, rel_path, sha256, start_30, end_30, is_walk):
         mapped = map_local_rotations(joints, lr)
         local_rot_frames.append(retarget_local_rotations(mapped, B, remove_root_yaw=True))
 
+    lean = 0.0
+    clearance = [[0.0, 0.0] for _ in sampled_src]
+    swing_share = 0.5
+    if name == "run":
+        # A small forward lean, as in the captured running hips.
+        lean = math.radians(10.0)
+        clearance = run_contacts(joints, frames, sampled_src, scale_to_ref)
     if is_walk:
-        local_rot_frames = [relaxed_walk_arms(upright_walk(local)) for local in local_rot_frames]
+        local_rot_frames = [
+            relaxed_walk_arms(lean_run(upright_walk(local), lean) if name == "run" else upright_walk(local), name)
+            for local in local_rot_frames
+        ]
     else:
         _, _, end_lr = eval_bvh_frame(joints, frames[1 + end_30 * DECIMATE])
         closing = retarget_local_rotations(map_local_rotations(joints, end_lr), B, remove_root_yaw=True)
@@ -709,6 +792,18 @@ def convert_clip(name, source_id, rel_path, sha256, start_30, end_30, is_walk):
             for i in range(len(path_pts) - 1)
         )
         stride_ref = dist_cmu * scale_to_ref
+        if name == "woman_walk":
+            dx = path_pts[-1][0] - path_pts[0][0]
+            dz = path_pts[-1][2] - path_pts[0][2]
+            straight = math.hypot(dx, dz)
+            if straight <= 0.0:
+                raise ValueError("The woman walk stretch does not move forward.")
+            lateral = max(
+                abs((p[0] - path_pts[0][0]) * dz - (p[2] - path_pts[0][2]) * dx) / straight
+                for p in path_pts
+            ) * scale_to_ref
+            if lateral > 0.12:
+                raise ValueError(f"The woman walk stretch is not straight: {lateral:.3f} reference units to the side.")
 
     fixed_eulers = fix_euler_flips(raw_eulers)
 
@@ -718,6 +813,15 @@ def convert_clip(name, source_id, rel_path, sha256, start_30, end_30, is_walk):
         wp_ref, wr_ref = solve_reference_fk(eulers, (0.0, 0.0, 0.0))
         y_min = reference_lowest_boot_y(wp_ref, wr_ref)
         hips_offsets.append((0.0, -y_min, 0.0))
+
+    if name == "run":
+        # Measure how long each captured running foot stays near the floor, at the source sample rate.
+        source = run_contacts(joints, frames, range(sampled_src[0], sampled_src[-1] + DECIMATE), scale_to_ref)
+        stance = sum(1 for c in source for height in c if height < 0.012) / (2.0 * len(source))
+        swing_share = 1.0 - stance
+        # Keep the captured flight: raise the hips by the clearance of the lower source foot.
+        for i, (ox, oy, oz) in enumerate(hips_offsets):
+            hips_offsets[i] = (ox, oy + min(clearance[i]), oz)
 
     # Stats: loop seam and max inner turn (geodesic rotation angle between neighbouring frames).
     n = len(fixed_eulers)
@@ -747,6 +851,7 @@ def convert_clip(name, source_id, rel_path, sha256, start_30, end_30, is_walk):
         "stride": stride_ref,
         "eulers": fixed_eulers,
         "hips_offsets": hips_offsets,
+        "swing_share": swing_share,
         "stats": {
             "raw_max_jump_deg": raw_max_jump_deg,
             "fixed_max_euler_deg": fixed_max_euler_deg,
@@ -847,7 +952,30 @@ def left_swing_start(frames: list[list[float]]) -> float:
     return ((i + max(-0.5, min(0.5, shift))) / n) % 1.0
 
 
-def swing_curves(curves: list[list[float]], start: float) -> list[list[float]]:
+def running_swing_begin(frames: list[list[float]]) -> float:
+    """Phase where the running left foot leaves the floor, before it reaches its back point."""
+    n = len(frames)
+    y = []
+    for f in frames:
+        e = [f[b * 3:b * 3 + 3] for b in range(16)]
+        pos, rot = solve_reference_fk(e, f[48:])
+        y.append(min(
+            pos[12][1] + m_vec(rot[12], (0.0, -0.04 + sy * 0.05, 0.035 + sz * 0.11))[1]
+            for sy in (-1.0, 1.0) for sz in (-1.0, 1.0)
+        ))
+    back = int(round(left_swing_start(frames) * n)) % n
+    # Search backward from the highest left foot near its back point to the last contact.
+    i = max(((back + d) % n for d in range(-3, 4)), key=lambda j: y[j])
+    contact = 0.02
+    for _ in range(n):
+        previous = (i - 1) % n
+        if y[previous] < contact:
+            return previous / n
+        i = previous
+    raise ValueError("The running clip has no left foot contact.")
+
+
+def swing_curves(curves: list[list[float]], start: float, share: float = 0.5) -> list[list[float]]:
     """Fits the lift of each free foot from the fitted walk.
 
     The lift is zero when the foot leaves the floor and when it lands.
@@ -868,11 +996,11 @@ def swing_curves(curves: list[list[float]], start: float) -> list[list[float]]:
     k = (len(curves[0]) - 1) // 2
     for i in range(2):
         begin = start + 0.5 * i
-        y0, y1 = low(i, begin), low(i, begin + 0.5)
+        y0, y1 = low(i, begin), low(i, begin + share)
         ys = []
         for j in range(1, count):
             t = j / count
-            ys.append(low(i, begin + 0.5 * t) - (y0 * (1.0 - t) + y1 * t))
+            ys.append(low(i, begin + share * t) - (y0 * (1.0 - t) + y1 * t))
         rows.append([
             2.0 / count * math.fsum(y * math.sin(math.pi * h * j / count) for j, y in enumerate(ys, 1))
             for h in range(1, k + 1)
@@ -886,6 +1014,9 @@ def generate_blood(clips: list[dict]) -> str:
         "namespace rules.gait_curves_data",
         "",
     ]
+    walk_start = next(
+        float(fmt_f32(left_swing_start(clip_frames(c)))) for c in clips if c["name"] == "walk"
+    )
     for clip in clips:
         name = clip["name"]
         frames = clip_frames(clip)
@@ -907,11 +1038,23 @@ def generate_blood(clips: list[dict]) -> str:
         ])
         if name == "idle":
             lines.append(f"pub const IDLE_SECONDS: f32 = {fmt_f32(clip['frames'] / clip['fps'])}")
-        if name == "walk":
+        if name != "idle":
+            stature = WOMAN_STATURE if name == "woman_walk" else MAN_STATURE
+            speed = clip["stride"] * clip["fps"] / clip["frames"] * stature / REFERENCE_HEIGHT
+            clip["speed"] = speed
+            start = float(fmt_f32(left_swing_start(frames)))
             lines.extend([
-                f"pub const WALK_STRIDE: f32 = {fmt_f32(clip['stride'])}",
-                f"pub const LEFT_SWING_START: f32 = {fmt_f32(left_swing_start(frames))}",
+                f"pub const {upper}_STRIDE: f32 = {fmt_f32(clip['stride'])}",
+                f"// Metres per second at a stature of {stature:.2f} m.",
+                f"pub const {upper}_SPEED: f32 = {fmt_f32(speed)}",
             ])
+            if name == "walk":
+                lines.append(f"pub const LEFT_SWING_START: f32 = {fmt_f32(start)}")
+            else:
+                lines.append(
+                    "// Phase added to the walk phase so this clip starts the left swing with the walk.\n"
+                    f"pub const {upper}_PHASE_SHIFT: f32 = {fmt_f32(start - walk_start)}"
+                )
         lines.extend([
             "",
             "// Each row is one channel: 16 bones * (pitch, yaw, roll) in radians, then hips offset (x, y, z).",
@@ -921,13 +1064,18 @@ def generate_blood(clips: list[dict]) -> str:
         for c in curves:
             lines.append("    " + ", ".join(fmt_f32(v) for v in c) + ",")
         lines.extend(["]", ""])
-        if name == "walk":
-            start = float(fmt_f32(left_swing_start(frames)))
-            rows = swing_curves(curves, start)
+        if name != "idle":
+            if name == "run":
+                lines.extend([
+                    "// Part of a stride in which one running foot is off the floor.",
+                    f"pub const RUN_SWING_SHARE: f32 = {fmt_f32(clip['swing_share'])}",
+                    "",
+                ])
+            rows = swing_curves(curves, running_swing_begin(frames) if name == "run" else start, clip["swing_share"])
             lines.extend([
                 "// Free foot lift: left foot, then right foot.",
                 "// Each row is h = 1..k coefficients of sin(pi * h * t) over one swing, in reference units.",
-                f"pub const SWING: [f32; {2 * k}] = [",
+                f"pub const {'SWING' if name == 'walk' else upper + '_SWING'}: [f32; {2 * k}] = [",
             ])
             for row in rows:
                 lines.append("    " + ", ".join(fmt_f32(v) for v in row) + ",")
@@ -958,7 +1106,12 @@ def main() -> int:
     parser.add_argument("--stats", action="store_true", help="Print clip conversion statistics.")
     args = parser.parse_args()
 
-    clips = [convert_clip(*spec) for spec in CLIPS]
+    clips = []
+    for spec in CLIPS:
+        clip = convert_clip(*spec)
+        if clip["name"] == "run" and clip["stats"]["seam_max_deg"] > clip["stats"]["inner_max_deg"]:
+            clip = convert_clip(*RUN_ALTERNATIVE)
+        clips.append(clip)
     output = generate_blood(clips)
 
     if args.stats:
@@ -971,7 +1124,7 @@ def main() -> int:
             )
             print(
                 f"{c['name']} ({c['source']}): {c['frames']} frames @ {c['fps']} fps, "
-                f"stride={st['stride_ref']:.4f} ref, "
+                f"stride={st['stride_ref']:.5f} ref, speed={c.get('speed', 0.0):.5f} m/s, "
                 f"seam={st['seam_max_deg']:.2f} deg <= inner={st['inner_max_deg']:.2f} deg, "
                 f"max_turn raw={st['raw_max_jump_deg']:.2f} deg -> fixed={st['fixed_max_euler_deg']:.2f} deg"
             )

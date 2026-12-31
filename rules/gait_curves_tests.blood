@@ -7,7 +7,7 @@ priv fn angles(j: rules.skeleton.Joint, c: u64) -> f32 {
 
 priv fn pose_at(walk: bool, phase: f32, look: rules.characters.Look) -> Vec<rules.skeleton.Joint> {
     if walk {
-        rules.gait_curves.pose(phase, rules.footsteps.WALK_SPEED, look)
+        rules.gait_curves.single(.Walk, phase, look)
     } else {
         rules.gait_curves.pose(0.0, 0.0, look, phase)
     }
@@ -31,6 +31,28 @@ priv fn character(f: rules.footsteps.Footsteps, look: rules.characters.Look, off
 
 priv fn forward(mut f: rules.footsteps.Footsteps, distance: f32, speed: f32) {
     rules.footsteps.update(mut f, f.x, f.z + distance, 0.0, distance / speed)
+}
+
+priv fn between(speed: f32, a_speed: f32, a: f32, b_speed: f32, b: f32) -> f32 {
+    a + (b - a) * (speed - a_speed) / (b_speed - a_speed)
+}
+
+priv fn expected_stride(speed: f32, stature: f32) -> f32 {
+    let slow = rules.gait_curves_data.SLOW_WALK_SPEED
+    let slow_stride = rules.gait_curves_data.SLOW_WALK_STRIDE
+    let walk = if stature == rules.characters.WOMAN_STATURE { rules.gait_curves_data.WOMAN_WALK_SPEED } else { rules.gait_curves_data.WALK_SPEED }
+    let walk_stride = if stature == rules.characters.WOMAN_STATURE { rules.gait_curves_data.WOMAN_WALK_STRIDE } else { rules.gait_curves_data.WALK_STRIDE }
+    let running = rules.gait_curves_data.RUN_STRIDE * 1.25
+    let base_speed = std.f32.min(speed, rules.footsteps.WALK_SPEED)
+    let base = if base_speed <= slow {
+        between(base_speed, 0.0, 0.0, slow, slow_stride)
+    } else if base_speed <= walk {
+        between(base_speed, slow, slow_stride, walk, walk_stride)
+    } else {
+        between(base_speed, walk, walk_stride, rules.gait_curves_data.RUN_SPEED, rules.gait_curves_data.RUN_STRIDE)
+    }
+    let t = std.f32.clamp((speed - rules.footsteps.WALK_SPEED) / (rules.gait_curves_data.RUN_SPEED - rules.footsteps.WALK_SPEED), 0.0, 1.0)
+    std.f32.lerp(base, running, t * t * (3.0 - 2.0 * t))
 }
 
 priv fn gap(a: rules.mesh.V3, b: rules.mesh.V3) -> f32 {
@@ -158,8 +180,8 @@ test "stride phase follows the distance walked at half, normal and double speed"
         for factor in [0.5f32, 1.0, 2.0] {
             let speed = rules.footsteps.WALK_SPEED * factor
             let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
-            let stride = rules.gait_curves_data.WALK_STRIDE * f.scale * std.f32.sqrt(std.f32.min(factor, 1.0))
-            assert std.f32.abs(2.0 * rules.footsteps.step_length(f.scale, speed) - stride) < 0.00001
+            let stride = expected_stride(speed, look.stature) * f.scale
+            assert std.f32.abs(2.0 * rules.footsteps.step_length(f.scale, speed, look.stature) - stride) < 0.00001
             for _ in 0..160 {
                 forward(mut f, stride / 32.0, speed)
             }
@@ -186,16 +208,16 @@ test "speed blends idle into walk smoothly and back" {
         let rest = character(f, look)
         let idle = rules.gait_curves.pose(0.0, 0.0, look, f.idle_phase)
         assert difference(rest, idle, 10) < 0.00001
-        assert std.f32.abs(rules.gait_curves.weight(0.0)) < 0.000001
-        assert std.f32.abs(rules.gait_curves.weight(rules.footsteps.WALK_SPEED) - 1.0) < 0.000001
-        let half = rules.gait_curves.weight(rules.footsteps.WALK_SPEED * 0.5)
-        assert half > 0.0 && half < 1.0
+        assert std.f32.abs(1.0 - rules.gait_curves.mix(0.0, look.stature).idle) < 0.000001
+        assert std.f32.abs(rules.gait_curves.mix(rules.footsteps.WALK_SPEED, look.stature).idle) < 0.000001
+        let low = rules.gait_curves.mix(rules.gait_curves_data.SLOW_WALK_SPEED * 0.5, look.stature)
+        assert low.idle > 0.0 && low.idle < 1.0
 
         let dt = 1.0f32 / 60.0
         let previous = rest
         let worst = 0.0f32
         // Rest, walk slowly, walk at full speed, slow down, then stop.
-        let speeds = [0.65f32, 1.3, 2.6, 1.3, 0.65]
+        let speeds = [0.52f32, 0.97, 1.4, 0.97, 0.52]
         for speed in speeds {
             for _ in 0..60 {
                 rules.footsteps.update(mut f, f.x, f.z + speed * dt, 0.0, dt)
@@ -204,6 +226,13 @@ test "speed blends idle into walk smoothly and back" {
                 previous = move p
             }
             if speed == rules.footsteps.WALK_SPEED {
+                // Walk longer so the exponential average reaches WALK_SPEED.
+                for _ in 0..60 {
+                    rules.footsteps.update(mut f, f.x, f.z + speed * dt, 0.0, dt)
+                    let p = character(f, look)
+                    worst = std.f32.max(worst, difference(previous, p, 10))
+                    previous = move p
+                }
                 assert std.f32.abs(f.blend - 1.0) < 0.0001
                 let walk = rules.gait_curves.pose(f.phase, speed, look, f.idle_phase)
                 // The speed approaches WALK_SPEED through an exponential average.
@@ -272,8 +301,8 @@ test "standing characters live each at its own point while frozen views stay sti
         assert changed > 0.001
         assert separate > 0.001
 
-        let a = rules.footsteps.review(1.0, 2.0, 0.0, f.scale, look.build_width, 0.375)
-        let b = rules.footsteps.review(1.0, 2.0, 0.0, f.scale, look.build_width, 0.375)
+        let a = rules.footsteps.review(1.0, 2.0, 0.0, f.scale, look.build_width, 0.375, rules.footsteps.WALK_SPEED, look.stature)
+        let b = rules.footsteps.review(1.0, 2.0, 0.0, f.scale, look.build_width, 0.375, rules.footsteps.WALK_SPEED, look.stature)
         assert difference(character(a, look), character(b, look)) == 0.0
     }
 }
@@ -287,7 +316,7 @@ test "both arms swing against the legs of the fitted walk" {
         let right_min = 100.0f32
         let right_max = -100.0f32
         for i in 0u64..16u64 {
-            let f = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, i.to_f32() / 16.0)
+            let f = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, i.to_f32() / 16.0, rules.footsteps.WALK_SPEED, look.stature)
             let w = rules.skeleton.solve(plan, character(f, look))
             let legs = w[rules.skeleton.LEFT_FOOT].origin.z - w[rules.skeleton.RIGHT_FOOT].origin.z
             let ls = w[rules.skeleton.LEFT_UPPER_ARM].origin
