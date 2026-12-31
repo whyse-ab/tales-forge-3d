@@ -10,6 +10,8 @@
 - Every look with WOMAN_STATURE uses the woman walk from the same stature field that sets its height.
 - Starting blends from idle into the moving gait over the first half step. Stopping blends back to idle while the feet settle. A standing character that turns steps its feet round with the settling steps, and its upper body follows the idle curves.
 - A walking foot beyond the reach of its leg starts a short new step in the same frame, which keeps the boots on the floor through sharp corners.
+- Above 1.4 m/s, the character blends into running flight. Each running foot swings for the part of the stride measured in run 139_10 (0.71591), so both feet leave the floor between steps. At running speed, the stride is 1.25 times the captured running stride (1.50264 reference units). Walking up to 1.4 m/s keeps the captured stride blend.
+- The running body leans 10 degrees forward, the head stays level, and bent arms pump against the legs. Brenna swings both arms a little away from her skirt, with a smaller swing than the man's walk.
 - The player walks at 1.4 m/s. The stress scene has five men and five women walking circles of 2.0 to 2.1 m radius at 0.52 to 0.57 m/s.
 
 ## Why

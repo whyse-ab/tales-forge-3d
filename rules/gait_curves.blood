@@ -39,7 +39,8 @@ priv fn gait_stride(gait: Gait) -> f32 {
         .SlowWalk => rules.gait_curves_data.SLOW_WALK_STRIDE,
         .Walk => rules.gait_curves_data.WALK_STRIDE,
         .WomanWalk => rules.gait_curves_data.WOMAN_WALK_STRIDE,
-        .Run => rules.gait_curves_data.RUN_STRIDE,
+        // Flight adds distance to the short, quick steps of the captured run.
+        .Run => rules.gait_curves_data.RUN_STRIDE * 1.25,
     }
 }
 
@@ -67,9 +68,15 @@ pub fn mix(speed: f32, stature: f32 = rules.characters.MAN_STATURE) -> Mix {
 }
 
 // Length of one full stride in reference units.
+// Normal walking keeps the captured stride blend. Above walking speed, flight lengthens each stride.
 pub fn stride(speed: f32, stature: f32 = rules.characters.MAN_STATURE) -> f32 {
-    let m = mix(speed, stature)
-    m.slow * gait_stride(.SlowWalk) + m.walk * gait_stride(walk_gait(stature)) + m.run * gait_stride(.Run)
+    let walking = rules.footsteps.WALK_SPEED
+    let m = mix(std.f32.min(speed, walking), stature)
+    let base = m.slow * gait_stride(.SlowWalk) + m.walk * gait_stride(walk_gait(stature))
+        + m.run * rules.gait_curves_data.RUN_STRIDE
+    let walk_share = gait_swing_share(walk_gait(stature))
+    let flight = (swing_share(speed, stature) - walk_share) / (gait_swing_share(.Run) - walk_share)
+    std.f32.lerp(base, gait_stride(.Run), flight)
 }
 
 priv fn accumulate(data: [f32], k: u64, phase: f32, first: u64, end: u64, weight: f32, mut out: [f32; 51]) {
@@ -188,6 +195,27 @@ priv fn gait_lift(gait: Gait, i: u64, t: f32) -> f32 {
         .WomanWalk => lift(rules.gait_curves_data.WOMAN_WALK_SWING, rules.gait_curves_data.WOMAN_WALK_HARMONICS, i, t),
         .Run => lift(rules.gait_curves_data.RUN_SWING, rules.gait_curves_data.RUN_HARMONICS, i, t),
     }
+}
+
+priv fn gait_swing_share(gait: Gait) -> f32 {
+    match gait {
+        .Idle => 0.5,
+        .SlowWalk => 0.5,
+        .Walk => 0.5,
+        .WomanWalk => 0.5,
+        .Run => rules.gait_curves_data.RUN_SWING_SHARE,
+    }
+}
+
+// Part of a stride in which one foot swings. A walking foot swings for half a stride;
+// a running foot swings longer, so both feet leave the floor between steps.
+pub fn swing_share(speed: f32, stature: f32 = rules.characters.MAN_STATURE) -> f32 {
+    // Keep one foot on the floor at normal walking speed.
+    // Above that speed, blend gradually into the flight of the run.
+    let walking = rules.footsteps.WALK_SPEED
+    let t = std.f32.clamp((speed - walking) / (gait_speed(.Run) - walking), 0.0, 1.0)
+    let run = t * t * (3.0 - 2.0 * t)
+    std.f32.lerp(gait_swing_share(walk_gait(stature)), gait_swing_share(.Run), run)
 }
 
 // Height of free foot i at swing progress t, blended from the fitted gaits.

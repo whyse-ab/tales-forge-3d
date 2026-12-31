@@ -42,15 +42,17 @@ priv fn expected_stride(speed: f32, stature: f32) -> f32 {
     let slow_stride = rules.gait_curves_data.SLOW_WALK_STRIDE
     let walk = if stature == rules.characters.WOMAN_STATURE { rules.gait_curves_data.WOMAN_WALK_SPEED } else { rules.gait_curves_data.WALK_SPEED }
     let walk_stride = if stature == rules.characters.WOMAN_STATURE { rules.gait_curves_data.WOMAN_WALK_STRIDE } else { rules.gait_curves_data.WALK_STRIDE }
-    if speed <= slow {
-        between(speed, 0.0, 0.0, slow, slow_stride)
-    } else if speed <= walk {
-        between(speed, slow, slow_stride, walk, walk_stride)
-    } else if speed <= rules.gait_curves_data.RUN_SPEED {
-        between(speed, walk, walk_stride, rules.gait_curves_data.RUN_SPEED, rules.gait_curves_data.RUN_STRIDE)
+    let running = rules.gait_curves_data.RUN_STRIDE * 1.25
+    let base_speed = std.f32.min(speed, rules.footsteps.WALK_SPEED)
+    let base = if base_speed <= slow {
+        between(base_speed, 0.0, 0.0, slow, slow_stride)
+    } else if base_speed <= walk {
+        between(base_speed, slow, slow_stride, walk, walk_stride)
     } else {
-        rules.gait_curves_data.RUN_STRIDE
+        between(base_speed, walk, walk_stride, rules.gait_curves_data.RUN_SPEED, rules.gait_curves_data.RUN_STRIDE)
     }
+    let t = std.f32.clamp((speed - rules.footsteps.WALK_SPEED) / (rules.gait_curves_data.RUN_SPEED - rules.footsteps.WALK_SPEED), 0.0, 1.0)
+    std.f32.lerp(base, running, t * t * (3.0 - 2.0 * t))
 }
 
 priv fn gap(a: rules.mesh.V3, b: rules.mesh.V3) -> f32 {

@@ -26,6 +26,9 @@ pub struct Foot {
     priv from_yaw: f32
     priv to: rules.mesh.V3
     priv to_yaw: f32
+    // Distance of an extended running swing, and the distance this swing has covered. Zero for walking.
+    priv run_swing: f32 = 0.0
+    priv run_distance: f32 = 0.0
 }
 
 pub struct Footsteps {
@@ -120,7 +123,17 @@ priv fn begin(mut f: Footsteps, i: u64, to: rules.mesh.V3, yaw: f32) {
 priv fn arc(mut f: Footsteps) {
     let i = f.active
     let p = f.feet[i]
-    let t = std.f32.clamp(f.progress, 0.0, 1.0)
+    let t = if p.run_swing > 0.0 && f.mode == .Walk {
+        p.run_distance / p.run_swing
+    } else {
+        f.progress
+    }
+    arc_foot(mut f, i, t)
+}
+
+priv fn arc_foot(mut f: Footsteps, i: u64, progress: f32) {
+    let p = f.feet[i]
+    let t = std.f32.clamp(progress, 0.0, 1.0)
     if t >= 1.0 {
         f.feet[i] = planted(p.to, p.to_yaw)
         return
@@ -182,9 +195,15 @@ pub fn step_length(scale: f32, speed: f32, stature: f32 = rules.characters.MAN_S
 }
 
 priv fn walk_step(mut f: Footsteps, i: u64, x: f32, z: f32, yaw: f32, curvature: f32, length: f32) {
-    let lead = f.step * 0.5
-    let (px, pz, pyaw) = predict(x, z, yaw, curvature, length + lead)
+    let share = rules.gait_curves.swing_share(f.speed, f.stature)
+    let flight = f.step * (share - 0.5) / 0.5
+    let lead = (f.step - flight) * 0.5
+    let swing = length + flight
+    let (px, pz, pyaw) = predict(x, z, yaw, curvature, swing + lead)
     begin(mut f, i, at(f, i, px, pz, pyaw, 0.0), pyaw)
+    if flight > 0.0 {
+        f.feet[i].run_swing = swing
+    }
     f.length = length
     plan_phase(mut f, i, length)
 }
@@ -274,7 +293,8 @@ priv fn late_step(mut f: Footsteps, i: u64, x: f32, z: f32, yaw: f32, direction:
     support(mut f, i)
     let length = f.step * CATCH_UP
     // Land beside the facing body and ahead along the direction of travel.
-    let ahead = length + f.step * 0.25
+    let share = rules.gait_curves.swing_share(f.speed, f.stature)
+    let ahead = if share > 0.5 { length + f.step * (1.0 - share) } else { length + f.step * 0.25 }
     let h = at(f, i, x, z, yaw, 0.0)
     let to = rules.mesh.v3(h.x + std.f32.sin(direction) * ahead, 0.0, h.z + std.f32.cos(direction) * ahead)
     begin(mut f, i, to, yaw)
@@ -402,6 +422,18 @@ priv fn advance_body(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
             // The first step is half a step: the other foot starts under the body.
             let first = if was == .Rest { step * 0.5 } else { step }
             walk_step(mut f, i, old_x, old_z, direction - bend * 0.5, curvature, first)
+            let other = 1 - i
+            if was == .Settle && f.feet[other].swinging {
+                // Continue the other foot that was settling with this foot after a running flight.
+                let p = f.feet[other]
+                let d = step * 0.5
+                f.feet[other] = Foot {
+                    pos: p.pos, yaw: p.yaw, swinging: true,
+                    from: p.pos, from_yaw: p.yaw,
+                    to: at(f, other, old_x, old_z, direction, d), to_yaw: direction,
+                    run_swing: d, run_distance: 0.0,
+                }
+            }
         }
         let left = dist
         let done = 0.0f32
@@ -410,6 +442,14 @@ priv fn advance_body(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
             let take = std.f32.min(left, std.f32.max(0.0, remain))
             f.progress += take / f.length
             f.phase = rules.gait_curves.cycle(f.phase_start + f.phase_span * std.f32.min(f.progress, 1.0))
+            for j in 0u64..2u64 {
+                if f.feet[j].swinging && f.feet[j].run_swing > 0.0 {
+                    f.feet[j].run_distance += take
+                    if j != f.active {
+                        arc_foot(mut f, j, f.feet[j].run_distance / f.feet[j].run_swing)
+                    }
+                }
+            }
             left -= take
             done += take
             if f.progress >= 0.99999 {
@@ -419,7 +459,10 @@ priv fn advance_body(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
                 let u = done / dist
                 // The walked direction of the frame is the middle of its path.
                 let dir = direction + bend * (u - 0.5)
-                walk_step(mut f, next, old_x + dx * u, old_z + dz * u, dir, curvature, step)
+                // After a running catch-up, lift that foot again within one running stance.
+                let share = rules.gait_curves.swing_share(f.speed, f.stature)
+                let next_length = if f.catching && share > 0.5 { 2.0 * step * (1.0 - share) } else { step }
+                walk_step(mut f, next, old_x + dx * u, old_z + dz * u, dir, curvature, next_length)
             } else {
                 arc(mut f)
             }
@@ -436,6 +479,16 @@ priv fn advance_body(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
     } else if f.mode == .Walk {
         f.mode = .Settle
         let i = f.active
+        let other = 1 - i
+        if f.feet[other].swinging {
+            // Both feet were in flight: lower the other foot together with the active foot.
+            let p = f.feet[other]
+            f.feet[other] = Foot {
+                pos: p.pos, yaw: p.yaw, swinging: true,
+                from: p.pos, from_yaw: p.yaw, to: home(f, other), to_yaw: yaw,
+                run_swing: 0.0, run_distance: 0.0,
+            }
+        }
         if f.feet[i].swinging {
             begin(mut f, i, home(f, i), yaw)
         } else {
@@ -454,6 +507,13 @@ priv fn advance_body(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
         f.amount = std.f32.min(1.0, f.amount + dt / 0.08)
         let speed = dt / SETTLE_TIME
         let next = f.progress + speed
+        let other = 1 - f.active
+        if f.feet[other].swinging {
+            // The other foot lands during this settling step.
+            let done = f.feet[other].run_distance + speed
+            f.feet[other].run_distance = done
+            arc_foot(mut f, other, done)
+        }
         if next >= 1.0 {
             f.progress = 1.0
             arc(mut f)
