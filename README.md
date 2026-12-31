@@ -14,7 +14,7 @@ Spike. The first step is to find out whether our look and our characters work in
 
 ## Build
 
-You need Blood 0.0.21, `clang` and `wasm-ld`. If `clang` or `wasm-ld` is not on your PATH, set `BLOOD_CC` and `BLOOD_WASM_LD`.
+You need Blood 0.0.28, `clang` and `wasm-ld`. If `clang` or `wasm-ld` is not on your PATH, set `BLOOD_CC` and `BLOOD_WASM_LD`.
 
 ```
 ./build.sh

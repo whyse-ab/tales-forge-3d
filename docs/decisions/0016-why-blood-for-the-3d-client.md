@@ -26,6 +26,6 @@ The CPU time only covers sending the frame to the graphics card. GPU time per fr
 
 ## How the pre-alpha risk is fenced in
 
-- CI installs exactly Blood 0.0.21. A Blood upgrade is its own PR, following Blood's migration notes, and is never picked up by accident.
+- CI installs exactly the Blood version in [0026](0026-blood-upgrade-cadence.md), now 0.0.28. A Blood upgrade is its own PR, following Blood's migration notes, and is never picked up by accident.
 - ex-tales-forge never builds Blood. It downloads a pinned release (`TALES_FORGE_3D_VERSION` in its `Dockerfile`), so a broken client can't break the game server.
 - The Elixir server owns the mind, the rules and the Chronicle (0011). If Blood stalled, we would rewrite one client, not the game.

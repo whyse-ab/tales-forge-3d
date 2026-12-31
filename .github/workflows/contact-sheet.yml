@@ -40,10 +40,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install clang and wasm-ld
         run: sudo apt-get update && sudo apt-get install -y clang lld
-      - name: Install Blood 0.0.21
+      - name: Install Blood 0.0.28
         run: |
           curl -fsSL https://blood-lang.org/install.sh -o /tmp/blood-install.sh
-          sh /tmp/blood-install.sh --version 0.0.21
+          sh /tmp/blood-install.sh --version 0.0.28
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-node@v4
         with:

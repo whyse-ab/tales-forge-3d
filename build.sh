@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")"
 
-BLOOD_VERSION="0.0.21"
+BLOOD_VERSION="0.0.28"
 export PATH="$HOME/.blood/bin:$PATH"
 export BLOOD_CC="${BLOOD_CC:-$(command -v clang)}"
 export BLOOD_WASM_LD="${BLOOD_WASM_LD:-$(command -v wasm-ld)}"
