@@ -5,7 +5,7 @@ import { gpuTimer, passes } from "./gpu_timer.js";
 const params = new URLSearchParams(location.search);
 // Later assets add their review drawing function here.
 const reviewView = (view) => (exports, game, seed, light) =>
-  exports.inn_review(game, seed, light === "neutral" ? 1 : 0, view);
+  exports.review(game, seed, light === "neutral" ? 1 : 0, view);
 const assets = new Map([
   ["inn", reviewView(0)],
   ["fire", reviewView(1)],
@@ -43,8 +43,8 @@ let gaitFrame = {
   brenna: params.get("character") === "brenna",
 };
 assets.set("gait", (exports, game, seed, light) => {
-  exports.inn_gait(game, gaitFrame.phase, gaitFrame.brenna ? 1 : 0, gaitFrame.change ?? 0);
-  exports.inn_review(game, seed, light === "neutral" ? 1 : 0, gaitFrame.view);
+  exports.gait(game, gaitFrame.phase, gaitFrame.brenna ? 1 : 0, gaitFrame.change ?? 0);
+  exports.review(game, seed, light === "neutral" ? 1 : 0, gaitFrame.view);
 });
 
 const light = params.get("light") ?? "dusk";
@@ -355,16 +355,16 @@ const env = {
 };
 
 const keepMoving = new URLSearchParams(location.search).get("freeze") === "1" ? 0 : 1;
-const { instance } = await WebAssembly.instantiateStreaming(fetch("inn.wasm"), { env }).catch(async () => {
-  const bytes = await (await fetch("inn.wasm")).arrayBuffer();
+const { instance } = await WebAssembly.instantiateStreaming(fetch("client.wasm"), { env }).catch(async () => {
+  const bytes = await (await fetch("client.wasm")).arrayBuffer();
   return WebAssembly.instantiate(bytes, { env });
 });
 e = instance.exports;
 if (e.__wasm_call_ctors) e.__wasm_call_ctors();
-const game = e.inn_new(keepMoving);
+const game = e.new(keepMoving);
 gpu = gpuTimer(gl);
 if (stress) {
-  e.inn_stress(game, validStressSeed(), treeCount, leafDensity, shadowsOn ? 1 : 0);
+  e.stress(game, validStressSeed(), treeCount, leafDensity, shadowsOn ? 1 : 0);
   document.title = "Tales Forge — Stress scene";
   document.body.classList.add("stress");
   document.getElementById("scroll").hidden = true;
@@ -383,7 +383,7 @@ function resize() {
     canvas.width = w;
     canvas.height = h;
   }
-  e.inn_resize(game, w, h);
+  e.resize(game, w, h);
 }
 addEventListener("resize", review ? drawReview : resize);
 
@@ -398,17 +398,17 @@ const bit = { KeyW: 1, ArrowUp: 1, KeyS: 2, ArrowDown: 2, KeyA: 4, ArrowLeft: 4,
 listen(window, "keydown", (ev) => {
   if (ev.target instanceof HTMLInputElement) return;
   if (bit[ev.code]) { keys.add(bit[ev.code]); ev.preventDefault(); }
-  if (ev.code === "KeyR" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) e.inn_centre(game);
+  if (ev.code === "KeyR" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) e.centre(game);
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (ev.code === "KeyQ" || ev.code === "KeyE") {
-    if (!ev.repeat) e.inn_turn(game, ev.code === "KeyE" ? 1 : -1);
+    if (!ev.repeat) e.turn(game, ev.code === "KeyE" ? 1 : -1);
     ev.preventDefault();
   }
   if (ev.key === "+" || ev.code === "NumpadAdd") {
-    if (!ev.repeat) e.inn_zoom(game, 1);
+    if (!ev.repeat) e.zoom(game, 1);
     ev.preventDefault();
   } else if (ev.key === "-" || ev.key === "−" || ev.code === "NumpadSubtract") {
-    if (!ev.repeat) e.inn_zoom(game, -1);
+    if (!ev.repeat) e.zoom(game, -1);
     ev.preventDefault();
   }
 });
@@ -437,7 +437,7 @@ function tap(clientX, clientY) {
   const r = canvas.getBoundingClientRect();
   const x = ((clientX - r.left) / r.width) * 2 - 1;
   const y = 1 - ((clientY - r.top) / r.height) * 2;
-  e.inn_tap(game, x, y);
+  e.tap(game, x, y);
 }
 
 const touches = new Map();
@@ -459,7 +459,7 @@ listen(window, "pointermove", (ev) => {
   if (distance <= 0) return;
   const ratio = distance / pinchStart;
   if (ratio >= 1.35 || ratio <= 1 / 1.35) {
-    e.inn_zoom(game, ratio > 1 ? 1 : -1);
+    e.zoom(game, ratio > 1 ? 1 : -1);
     pinchStart = distance;
   }
 });
@@ -489,24 +489,24 @@ listen(canvas, "wheel", (ev) => {
   wheelTime = ev.timeStamp;
   wheelSum += delta;
   if (Math.abs(wheelSum) >= 50) {
-    e.inn_zoom(game, wheelSum < 0 ? 1 : -1);
+    e.zoom(game, wheelSum < 0 ? 1 : -1);
     wheelSum = 0;
   }
 }, { passive: false });
 
 const turnBox = document.getElementById("turn");
 turnBox.hidden = !!review;
-document.getElementById("turn-left").addEventListener("click", () => e.inn_turn(game, -1));
-document.getElementById("turn-right").addEventListener("click", () => e.inn_turn(game, 1));
+document.getElementById("turn-left").addEventListener("click", () => e.turn(game, -1));
+document.getElementById("turn-right").addEventListener("click", () => e.turn(game, 1));
 
 let last = performance.now();
 let frames = 0;
 let frameTimeSum = 0;
 let fpsStart = last;
-window.innStats = { fps: 0, frames: 0, frameMs: 0, gpuMs: null };
+window.clientStats = { fps: 0, frames: 0, frameMs: 0, gpuMs: null };
 const hint = document.getElementById("hint");
-const startX = e.inn_x(game);
-const startZ = e.inn_z(game);
+const startX = e.x(game);
+const startZ = e.z(game);
 
 
 // Live talk with Brenna over Phoenix Channels.
@@ -544,7 +544,7 @@ function setLive(on) {
   if (live === on) return;
   live = on;
   turn = null;
-  e.inn_set_live(game, on ? 1 : 0);
+  e.set_live(game, on ? 1 : 0);
   showLine(offlineLine);
 }
 
@@ -568,10 +568,10 @@ function savedCode() {
 function complete(reply, reason) {
   turn = null;
   if (typeof reply === "string") {
-    if (e.inn_talk_reply(game)) showLine(reply);
+    if (e.talk_reply(game)) showLine(reply);
     return;
   }
-  if (e.inn_talk_fail(game)) {
+  if (e.talk_fail(game)) {
     showLine(
       "My mind is elsewhere for a moment, friend. Ask me again, and I will listen.",
       reason === "rate_limited" ? "Brenna needs a short rest. Come back and talk to her in a while." : "",
@@ -616,8 +616,8 @@ function sendArrival(fixture, character) {
 }
 
 function sendArrivals() {
-  const keeper = e.inn_take_arrival(game, 1);
-  const player = e.inn_take_arrival(game, 0);
+  const keeper = e.take_arrival(game, 1);
+  const player = e.take_arrival(game, 0);
   sendArrival(keeper, keeperCharacter);
   sendArrival(player, "player");
 }
@@ -636,7 +636,7 @@ function receiveCommand(data) {
     const memory = new Uint8Array(e.memory.buffer, ptr, size);
     memory.set(who, 0);
     memory.set(line, who.length);
-    if (e.inn_command(game, ptr, who.length, ptr + who.length, line.length)) keeperCharacter = data.character;
+    if (e.command(game, ptr, who.length, ptr + who.length, line.length)) keeperCharacter = data.character;
   } finally {
     e.blood_free(ptr, size);
   }
@@ -746,14 +746,14 @@ reviewer.addEventListener("submit", (ev) => {
 chat.addEventListener("submit", (ev) => {
   ev.preventDefault();
   const words = wordsInput.value.trim();
-  if (!words || !live || !channel || turn || !e.inn_near_brenna(game)) return;
-  if (!e.inn_talk_start(game)) return;
+  if (!words || !live || !channel || turn || !e.near_brenna(game)) return;
+  if (!e.talk_start(game)) return;
   wordsInput.value = "";
   const current = {};
   turn = current;
   const active = () => {
     if (turn !== current) return false;
-    if (!e.inn_near_brenna(game) || e.inn_phase(game) !== 1) {
+    if (!e.near_brenna(game) || e.phase(game) !== 1) {
       turn = null;
       return false;
     }
@@ -773,8 +773,8 @@ chat.addEventListener("submit", (ev) => {
 });
 
 function renderChat() {
-  const near = e.inn_near_brenna(game) !== 0;
-  if (turn && (!near || e.inn_phase(game) !== 1)) turn = null;
+  const near = e.near_brenna(game) !== 0;
+  if (turn && (!near || e.phase(game) !== 1)) turn = null;
   const show = live && near;
   if (!show && chat.contains(document.activeElement)) document.activeElement.blur();
   chat.hidden = !show;
@@ -815,11 +815,11 @@ function frame(now) {
   last = now;
   let mask = 0;
   for (const b of keys) mask |= b;
-  e.inn_keys(game, mask);
+  e.keys(game, mask);
   drawCalls = 0;
   triangles = 0;
-  gpu.draw(() => e.inn_frame(game, dt));
-  if (!hint.classList.contains("faded") && (e.inn_x(game) !== startX || e.inn_z(game) !== startZ)) {
+  gpu.draw(() => e.frame(game, dt));
+  if (!hint.classList.contains("faded") && (e.x(game) !== startX || e.z(game) !== startZ)) {
     hint.classList.add("faded");
   }
   sendArrivals();
@@ -829,26 +829,26 @@ function frame(now) {
     if (arrivalShownUntil) {
       showLine(previousLine.line, previousLine.note);
     }
-    scroll.style.display = e.inn_scroll(game) ? "block" : "none";
+    scroll.style.display = e.scroll(game) ? "block" : "none";
   }
   renderChat();
   frameTimeSum += performance.now() - frameStart;
   frames++;
-  window.innStats.frames++;
+  window.clientStats.frames++;
   if (now - fpsStart >= 1000) {
     const avgMs = frameTimeSum / frames;
-    window.innStats.fps = Math.round((frames * 1000) / (now - fpsStart));
-    window.innStats.frameMs = avgMs;
+    window.clientStats.fps = Math.round((frames * 1000) / (now - fpsStart));
+    window.clientStats.frameMs = avgMs;
     const gpuPasses = gpu.take();
     const gpuMs = gpuPasses === null ? null : passes.reduce((sum, name) => sum + gpuPasses[name], 0);
-    window.innStats.gpuMs = gpuMs;
-    window.innStats.gpuPasses = gpuPasses;
-    window.innStats.triangles = triangles;
-    window.innStats.drawCalls = drawCalls;
+    window.clientStats.gpuMs = gpuMs;
+    window.clientStats.gpuPasses = gpuPasses;
+    window.clientStats.triangles = triangles;
+    window.clientStats.drawCalls = drawCalls;
     const shadows = stress && !shadowsOn;
     const gpuText = gpuMs === null ? "GPU n/a" : "GPU " + passes.map((name) =>
       name + " " + (name === "shadow" && shadows ? "0.0" : gpuPasses[name].toFixed(1))).join(" · ") + " ms";
-    let counter = window.innStats.fps + " fps · CPU " + avgMs.toFixed(1) + " ms · " + gpuText +
+    let counter = window.clientStats.fps + " fps · CPU " + avgMs.toFixed(1) + " ms · " + gpuText +
       " · " + triangles + " triangles · " + drawCalls + " draw calls";
     if (stress) counter += shadowComparison(gpuPasses, avgMs);
     if (fpsBox.dataset.build) counter += " · " + fpsBox.dataset.build;
@@ -861,10 +861,10 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-window.innDebug = {
-  x: () => e.inn_x(game),
-  z: () => e.inn_z(game),
-  phase: () => e.inn_phase(game),
+window.clientDebug = {
+  x: () => e.x(game),
+  z: () => e.z(game),
+  phase: () => e.phase(game),
   gait: (view, phase, change = 0) => {
     if (!review || assetName !== "gait") throw new Error("Open the gait review view first.");
     gaitFrame = { ...gaitFrame, view: gaitViews.get(view) ?? gaitFrame.view, phase: phase ?? gaitFrame.phase, change };
@@ -873,7 +873,7 @@ window.innDebug = {
       image: canvas.toDataURL("image/png"),
       width: canvas.width,
       height: canvas.height,
-      data: Array.from({ length: 9 }, (_, i) => e.inn_gait_data(game, i)),
+      data: Array.from({ length: 9 }, (_, i) => e.gait_data(game, i)),
       name: gaitFrame.brenna ? "Brenna" : "Player",
     };
   },

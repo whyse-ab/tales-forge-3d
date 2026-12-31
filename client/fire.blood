@@ -1,5 +1,5 @@
 // The hearth fire: two camera-facing quads with upward scrolling noise.
-namespace inn.fire
+namespace client.fire
 
 @derive(Copy)
 pub struct Fire { pub program: u32, pub layout: u32 }
@@ -79,28 +79,28 @@ void main() {
 }
 """
 
-pub fn create() -> Fire needs { inn.host.Gl } {
+pub fn create() -> Fire needs { client.host.Gl } {
     Fire {
-        program: inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FS)),
-        layout: inn.host.Gl.layout(),
+        program: client.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FS)),
+        layout: client.host.Gl.layout(),
     }
 }
 
-pub fn draw(f: Fire, c: rules.camera.Cam, vp: [f32], time: f32, seed: u32, pos: rules.mesh.V3) needs { inn.host.Gl } {
+pub fn draw(f: Fire, c: rules.camera.Cam, vp: [f32], time: f32, seed: u32, pos: rules.mesh.V3) needs { client.host.Gl } {
     let p = f.program
-    inn.host.Gl.use_program(p)
-    inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
+    client.host.Gl.use_program(p)
+    client.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
     // xyz is the base of the flame.
-    inn.host.Gl.set(p, std.bytes.of_str("u_flame"), pos.x, pos.y, pos.z, 0.0)
-    inn.host.Gl.set(p, std.bytes.of_str("u_right"), c.right.x, c.right.y, c.right.z, 0.0)
-    inn.host.Gl.set(p, std.bytes.of_str("u_up"), c.up.x, c.up.y, c.up.z, 0.0)
-    inn.host.Gl.set(p, std.bytes.of_str("u_fire"), time, 0.0, (seed % 65536).to_f32(), (seed / 65536).to_f32())
+    client.host.Gl.set(p, std.bytes.of_str("u_flame"), pos.x, pos.y, pos.z, 0.0)
+    client.host.Gl.set(p, std.bytes.of_str("u_right"), c.right.x, c.right.y, c.right.z, 0.0)
+    client.host.Gl.set(p, std.bytes.of_str("u_up"), c.up.x, c.up.y, c.up.z, 0.0)
+    client.host.Gl.set(p, std.bytes.of_str("u_fire"), time, 0.0, (seed % 65536).to_f32(), (seed / 65536).to_f32())
     let ember = rules.mesh.rgb(rules.mesh.EMBER)
     let amber = rules.mesh.rgb(rules.mesh.HEARTH)
-    inn.host.Gl.set(p, std.bytes.of_str("u_ember"), ember.x, ember.y, ember.z, 0.0)
-    inn.host.Gl.set(p, std.bytes.of_str("u_amber"), amber.x, amber.y, amber.z, 0.0)
-    inn.host.Gl.bind_layout(f.layout)
-    inn.host.Gl.additive(1)
-    inn.host.Gl.draw(12)
-    inn.host.Gl.additive(0)
+    client.host.Gl.set(p, std.bytes.of_str("u_ember"), ember.x, ember.y, ember.z, 0.0)
+    client.host.Gl.set(p, std.bytes.of_str("u_amber"), amber.x, amber.y, amber.z, 0.0)
+    client.host.Gl.bind_layout(f.layout)
+    client.host.Gl.additive(1)
+    client.host.Gl.draw(12)
+    client.host.Gl.additive(0)
 }

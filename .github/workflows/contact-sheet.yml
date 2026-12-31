@@ -3,7 +3,7 @@ name: Contact sheet
 on:
   pull_request:
     paths:
-      - 'inn/**'
+      - 'client/**'
       - 'places/**'
       - 'rules/place_gen.blood'
       - 'rules/valley_inn_data.blood'

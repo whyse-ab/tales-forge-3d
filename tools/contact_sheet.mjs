@@ -131,7 +131,7 @@ const watchdog = setTimeout(() => {
 }, 180000);
 
 try {
-  if (!existsSync(join(web, "inn.wasm"))) throw new Error("Run ./build.sh first.");
+  if (!existsSync(join(web, "client.wasm"))) throw new Error("Run ./build.sh first.");
   await new Promise((ok, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", ok);
@@ -291,7 +291,7 @@ try {
       for (let i = 0; i < 8; i++) {
         const transition = change === 1 || change === 2;
         const phase = transition ? i / 7 : i / 8;
-        const frame = await evaluate("window.innDebug.gait(" + JSON.stringify(view) + ", " + phase + ", " + change + ")");
+        const frame = await evaluate("window.clientDebug.gait(" + JSON.stringify(view) + ", " + phase + ", " + change + ")");
         if (transition) frame.label = (phase * (change === 2 ? 0.50 : 0.35)).toFixed(2) + " s";
         frames.push(frame);
       }
@@ -318,7 +318,7 @@ try {
         if (errors.length) throw new Error(errors.join("\n"));
         const state = await evaluate(`({
           url: location.href,
-          frames: window.innStats?.frames || 0,
+          frames: window.clientStats?.frames || 0,
           error: document.getElementById("error")?.textContent || ""
         })`);
         if (state.url !== url) return false;
@@ -340,13 +340,13 @@ try {
           return ctx.getImageData(300, 250, 60, 40).data;
         };
         const first = read();
-        const start = window.innStats.frames;
+        const start = window.clientStats.frames;
         await new Promise((ok) => setTimeout(ok, 700));
         const end = performance.now() + 10000;
-        while (window.innStats.frames < start + 2 && performance.now() < end) {
+        while (window.clientStats.frames < start + 2 && performance.now() < end) {
           await new Promise((ok) => setTimeout(ok, 50));
         }
-        if (window.innStats.frames < start + 2) throw new Error("The game stopped drawing frames.");
+        if (window.clientStats.frames < start + 2) throw new Error("The game stopped drawing frames.");
         const second = read();
         let changed = 0;
         for (let i = 0; i < first.length; i += 4) {

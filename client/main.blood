@@ -1,5 +1,5 @@
 // The browser entry: keeps the game state, steps it each frame and draws the space.
-namespace inn
+namespace client
 
 const SPEED: f32 = rules.footsteps.WALK_SPEED
 
@@ -42,8 +42,8 @@ pub struct Game {
     view: u32
     review: bool
     gait_brenna: bool = false
-    fire: inn.fire.Fire
-    glow: inn.glow.Glow
+    fire: client.fire.Fire
+    glow: client.glow.Glow
 }
 
 const VS: str = """
@@ -120,8 +120,8 @@ in float v_wear;
 flat in int v_crack;
 in vec2 v_uv;
 out vec4 o;
-${inn.forest.LEAF_MASK}
-${inn.sun_shadow.RECEIVE}
+${client.forest.LEAF_MASK}
+${client.sun_shadow.RECEIVE}
 
 // The same tube as rules.sight_cut: from a character's chest to the camera.
 float cut_amount(vec3 p, vec4 character, vec3 camera) {
@@ -191,8 +191,8 @@ bool sight_cut(vec3 p) {
     float threshold = (bayer[pixel.y * 4 + pixel.x] + 0.5) / 16.0;
     return cut > threshold;
 }
-${inn.characters.SHADER}
-${inn.smoke.SHADER}
+${client.characters.SHADER}
+${client.smoke.SHADER}
 
 // Reads the shared texture from the three main directions and blends by the normal.
 vec4 triplanar(vec3 p, vec3 n) {
@@ -388,18 +388,18 @@ void main() {
 }
 """
 
-fn setup_layout(buf: u32) -> u32 needs { inn.host.Gl } {
-    let vao = inn.host.Gl.layout()
-    inn.host.Gl.bind_layout(vao)
-    inn.host.Gl.attr(0, 3, buf, 40, 0)
-    inn.host.Gl.attr(1, 3, buf, 40, 12)
-    inn.host.Gl.attr(2, 3, buf, 40, 24)
-    inn.host.Gl.attr(3, 1, buf, 40, 36)
+fn setup_layout(buf: u32) -> u32 needs { client.host.Gl } {
+    let vao = client.host.Gl.layout()
+    client.host.Gl.bind_layout(vao)
+    client.host.Gl.attr(0, 3, buf, 40, 0)
+    client.host.Gl.attr(1, 3, buf, 40, 12)
+    client.host.Gl.attr(2, 3, buf, 40, 24)
+    client.host.Gl.attr(3, 1, buf, 40, 36)
     vao
 }
 
 // Sends the fixed candle and doorway spots of a place to the space and the character shaders.
-fn set_place_lights(g: Game) needs { inn.host.Gl } {
+fn set_place_lights(g: Game) needs { client.host.Gl } {
     let candles: Vec<f32> = []
     let doors: Vec<f32> = [0.0f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     if g.view != 3 {
@@ -423,46 +423,46 @@ fn set_place_lights(g: Game) needs { inn.host.Gl } {
     }
     let exterior = if g.view != 3 { 1.0f32 } else { 0.0f32 }
     for p in [g.program, g.character_program] {
-        inn.host.Gl.use_program(p)
-        inn.host.Gl.set_vec4s(p, std.bytes.of_str("u_candles[0]"), candles)
-        inn.host.Gl.set_vec4s(p, std.bytes.of_str("u_outer_doors[0]"), doors)
-        inn.host.Gl.set(p, std.bytes.of_str("u_space"), g.place.width, g.place.depth, (candles.len() / 4).to_f32(), exterior)
-        inn.smoke.set_beams(p, g.place)
+        client.host.Gl.use_program(p)
+        client.host.Gl.set_vec4s(p, std.bytes.of_str("u_candles[0]"), candles)
+        client.host.Gl.set_vec4s(p, std.bytes.of_str("u_outer_doors[0]"), doors)
+        client.host.Gl.set(p, std.bytes.of_str("u_space"), g.place.width, g.place.depth, (candles.len() / 4).to_f32(), exterior)
+        client.smoke.set_beams(p, g.place)
     }
 }
 
-fn prepare(mut g: Game) needs { inn.host.Gl } {
+fn prepare(mut g: Game) needs { client.host.Gl } {
     if g.ready { return }
-    g.program = inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FS))
-    g.character_program = inn.characters.create_program(VS, FS)
+    g.program = client.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FS))
+    g.character_program = client.characters.create_program(VS, FS)
     let mesh: Vec<f32> = []
     if g.view == 3 {
-        inn.props.wood_review(mut mesh, g.seed)
-    } else if gait(g) {
+        client.props.wood_review(mut mesh, g.seed)
+    } else if is_gait(g) {
         let x = g.player.spot.x
         let z = g.player.spot.z
         let r = 20.0
         rules.mesh.quad(mut mesh, rules.mesh.v3(x - r, 0.0, z - r), rules.mesh.v3(x - r, 0.0, z + r),
             rules.mesh.v3(x + r, 0.0, z + r), rules.mesh.v3(x + r, 0.0, z - r), rules.mesh.rgb(0xb8b2a5))
     } else {
-        g.shadow_static_count = inn.generated_space.build(mut mesh, g.place)
+        g.shadow_static_count = client.generated_space.build(mut mesh, g.place)
     }
     g.static_count = (mesh.len() / rules.mesh.STRIDE).to_u32()
     if g.place.clearing.active {
-        g.shadow_program = inn.sun_shadow.create(VS)
+        g.shadow_program = client.sun_shadow.create(VS)
     }
-    g.static_buf = inn.host.Gl.buffer()
-    inn.host.Gl.upload(g.static_buf, mesh)
+    g.static_buf = client.host.Gl.buffer()
+    client.host.Gl.upload(g.static_buf, mesh)
     g.static_vao = setup_layout(g.static_buf)
-    g.dyn_buf = inn.host.Gl.buffer()
+    g.dyn_buf = client.host.Gl.buffer()
     let empty: Vec<f32> = []
-    inn.host.Gl.upload(g.dyn_buf, empty)
+    client.host.Gl.upload(g.dyn_buf, empty)
     g.dyn_vao = setup_layout(g.dyn_buf)
     let noise = rules.surface_noise.generate(g.seed)
-    inn.host.Gl.use_program(g.program)
-    inn.host.Gl.surface_texture(g.program, std.bytes.of_str("u_surface"), noise)
-    g.fire = inn.fire.create()
-    g.glow = inn.glow.create()
+    client.host.Gl.use_program(g.program)
+    client.host.Gl.surface_texture(g.program, std.bytes.of_str("u_surface"), noise)
+    g.fire = client.fire.create()
+    g.glow = client.glow.create()
     set_place_lights(g)
     g.ready = true
 }
@@ -493,46 +493,46 @@ fn centre_camera(mut g: Game) {
 }
 
 // Sends the camera and the lighting of this frame to the active program.
-priv fn set_lighting(p: u32, g: Game, vp: [f32], h: rules.mesh.V3, flicker: f32) needs { inn.host.Gl } {
-    inn.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
-    let hearth = inn.generated_space.hearth(g.place)
+priv fn set_lighting(p: u32, g: Game, vp: [f32], h: rules.mesh.V3, flicker: f32) needs { client.host.Gl } {
+    client.host.Gl.set_mat(p, std.bytes.of_str("u_view_proj"), vp)
+    let hearth = client.generated_space.hearth(g.place)
     let light = rules.place_gen.fixture_point(hearth, 0.0, 2.05 - hearth.half_z)
-    inn.host.Gl.set(p, std.bytes.of_str("u_hearth"), light.x, h.y + 0.8, light.z, 5.2)
+    client.host.Gl.set(p, std.bytes.of_str("u_hearth"), light.x, h.y + 0.8, light.z, 5.2)
     let lit = if hearth.half_x > 0.0 && !g.place.clearing.active { 1.0f32 } else { 0.0f32 }
-    inn.host.Gl.set(p, std.bytes.of_str("u_hearth_front"), std.f32.sin(hearth.yaw), std.f32.cos(hearth.yaw), lit, 0.0)
-    inn.host.Gl.set(p, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)
+    client.host.Gl.set(p, std.bytes.of_str("u_hearth_front"), std.f32.sin(hearth.yaw), std.f32.cos(hearth.yaw), lit, 0.0)
+    client.host.Gl.set(p, std.bytes.of_str("u_flicker"), flicker, 0.0, 0.0, 0.0)
     let ch = rules.roof_beams.chimney(hearth)
     let face = rules.place_gen.fixture_point(hearth, 0.0, -hearth.half_z + ch.breast_front)
-    inn.host.Gl.set(p, std.bytes.of_str("u_hearth_face"), face.x, face.z, hearth.half_x, ch.bottom)
+    client.host.Gl.set(p, std.bytes.of_str("u_hearth_face"), face.x, face.z, hearth.half_x, ch.bottom)
     let neutral = if g.neutral { 1.0 } else { 0.0 }
-    inn.host.Gl.set(p, std.bytes.of_str("u_neutral"), neutral, 0.0, 0.0, 0.0)
-    let smoke = !g.neutral && lit > 0.5 && g.view != 3 && !gait(g)
+    client.host.Gl.set(p, std.bytes.of_str("u_neutral"), neutral, 0.0, 0.0, 0.0)
+    let smoke = !g.neutral && lit > 0.5 && g.view != 3 && !is_gait(g)
     let time = if g.talk.keep_moving { g.time } else { 1.0f32 }
-    inn.smoke.set_frame(p, drawn_camera(g), smoke, time)
+    client.smoke.set_frame(p, drawn_camera(g), smoke, time)
 }
 
 // Sets the enabled flag of the cut for the next drawn surfaces.
-fn set_cut(p: u32, g: Game, cam: rules.camera.Cam, on: bool) needs { inn.host.Gl } {
+fn set_cut(p: u32, g: Game, cam: rules.camera.Cam, on: bool) needs { client.host.Gl } {
     let s = g.player.spot
     let e = rules.camera.sight_point(cam, s)
     let flag = if on { 1.0f32 } else { 0.0f32 }
-    inn.host.Gl.set(p, std.bytes.of_str("u_character"), s.x, rules.camera.CHEST, s.z, flag)
-    inn.host.Gl.set(p, std.bytes.of_str("u_camera"), e.x, e.y, e.z, 0.0)
+    client.host.Gl.set(p, std.bytes.of_str("u_character"), s.x, rules.camera.CHEST, s.z, flag)
+    client.host.Gl.set(p, std.bytes.of_str("u_camera"), e.x, e.y, e.z, 0.0)
     // The static surfaces also clear the view of Brenna, wherever she stands.
     let b = if g.view == 4 { rules.place.brenna(g.place) } else { g.keeper.spot }
     let be = rules.camera.sight_point(cam, b)
     let bflag = if on && p == g.program && !g.place.clearing.active { 1.0f32 } else { 0.0f32 }
-    inn.host.Gl.set(p, std.bytes.of_str("u_brenna"), b.x, rules.camera.CHEST, b.z, bflag)
-    inn.host.Gl.set(p, std.bytes.of_str("u_brenna_camera"), be.x, be.y, be.z, 0.0)
+    client.host.Gl.set(p, std.bytes.of_str("u_brenna"), b.x, rules.camera.CHEST, b.z, bflag)
+    client.host.Gl.set(p, std.bytes.of_str("u_brenna_camera"), be.x, be.y, be.z, 0.0)
     let play_roof = on && !(g.review && g.view == 0) && !g.place.clearing.active
-    inn.host.Gl.set(p, std.bytes.of_str("u_play_roof"), if play_roof { 1.0f32 } else { 0.0f32 }, 0.0, 0.0, 0.0)
+    client.host.Gl.set(p, std.bytes.of_str("u_play_roof"), if play_roof { 1.0f32 } else { 0.0f32 }, 0.0, 0.0, 0.0)
     if play_roof {
         let side = rules.roof_beams.camera_side(g.place, -cam.fwd.x, -cam.fwd.z)
-        inn.host.Gl.set(p, std.bytes.of_str("u_roof_side"), side.centre.x, side.centre.z, side.x, side.z)
+        client.host.Gl.set(p, std.bytes.of_str("u_roof_side"), side.centre.x, side.centre.z, side.x, side.z)
     }
 }
 
-fn gait(g: Game) -> bool { g.review && g.view >= 13 && g.view <= 15 }
+fn is_gait(g: Game) -> bool { g.review && g.view >= 13 && g.view <= 15 }
 
 // The facing of Brenna without her idle sway. Her feet follow this facing.
 fn keeper_face(g: Game) -> f32 {
@@ -561,7 +561,7 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
         }
         return (move out, move characters)
     }
-    if g.view != 4 && !(gait(g) && g.gait_brenna) {
+    if g.view != 4 && !(is_gait(g) && g.gait_brenna) {
         rules.characters.walking(mut out, g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, 0.0, 0.0, 0.0, rules.characters.player_look(), mut characters)
     }
 
@@ -591,7 +591,7 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
     } else {
         keeper_face(g) + sway * 0.5
     }
-    if gait(g) && !g.gait_brenna {
+    if is_gait(g) && !g.gait_brenna {
         return (move out, move characters)
     }
     if g.view == 4 {
@@ -600,7 +600,7 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
         rules.characters.walking(mut out, g.keeper_steps, b.x, b.z, face, arm_sway, arm_gesture, turn, rules.characters.brenna_look(g.seed), mut characters, 0.0, 0.5, frozen)
     }
 
-    if gait(g) {
+    if is_gait(g) {
         return (move out, move characters)
     }
 
@@ -615,7 +615,7 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
     (move out, move characters)
 }
 
-fn draw(mut g: Game) needs { inn.host.Gl } {
+fn draw(mut g: Game) needs { client.host.Gl } {
     prepare(mut g)
     let outdoor = g.place.clearing.active
     let sun_cam = rules.camera.sun(g.place.width, g.place.depth)
@@ -627,75 +627,75 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
         let (built, built_characters) = build_characters(g)
         dyn = move built
         characters = move built_characters
-        inn.host.Gl.bind_layout(g.dyn_vao)
-        inn.host.Gl.upload(g.dyn_buf, dyn)
+        client.host.Gl.bind_layout(g.dyn_vao)
+        client.host.Gl.upload(g.dyn_buf, dyn)
     }
     if outdoor && g.place.clearing.shadows {
-        inn.host.Gl.pass(1)
-        inn.host.Gl.shadow_begin(inn.sun_shadow.SIZE)
+        client.host.Gl.pass(1)
+        client.host.Gl.shadow_begin(client.sun_shadow.SIZE)
         let sp = g.shadow_program
-        inn.host.Gl.use_program(sp)
-        inn.host.Gl.set_mat(sp, std.bytes.of_str("u_view_proj"), sun_vp)
-        inn.host.Gl.bind_layout(g.static_vao)
-        inn.host.Gl.draw(g.shadow_static_count)
-        inn.host.Gl.bind_layout(g.dyn_vao)
-        inn.host.Gl.draw((dyn.len() / rules.mesh.STRIDE).to_u32())
-        inn.host.Gl.shadow_end()
+        client.host.Gl.use_program(sp)
+        client.host.Gl.set_mat(sp, std.bytes.of_str("u_view_proj"), sun_vp)
+        client.host.Gl.bind_layout(g.static_vao)
+        client.host.Gl.draw(g.shadow_static_count)
+        client.host.Gl.bind_layout(g.dyn_vao)
+        client.host.Gl.draw((dyn.len() / rules.mesh.STRIDE).to_u32())
+        client.host.Gl.shadow_end()
     }
-    inn.host.Gl.pass(0)
-    let hdr = inn.host.Gl.begin(g.width, g.height) != 0
-    inn.host.Gl.viewport(g.width, g.height)
+    client.host.Gl.pass(0)
+    let hdr = client.host.Gl.begin(g.width, g.height) != 0
+    client.host.Gl.viewport(g.width, g.height)
     if g.neutral {
-        inn.host.Gl.clear(0.55, 0.55, 0.55)
+        client.host.Gl.clear(0.55, 0.55, 0.55)
     } else {
         let night = rules.mesh.rgb(rules.mesh.NIGHT)
-        inn.host.Gl.clear(night.x, night.y, night.z)
+        client.host.Gl.clear(night.x, night.y, night.z)
     }
     let p = g.program
-    inn.host.Gl.use_program(p)
-    let h = inn.generated_space.hearth_fire_pos(g.place)
+    client.host.Gl.use_program(p)
+    let h = client.generated_space.hearth_fire_pos(g.place)
     let cam = drawn_camera(g)
     let vp = rules.camera.view_proj(cam, g.aspect)
     let fire_time = if g.talk.keep_moving { g.time } else { 1.0 }
     let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)
     set_lighting(p, g, vp, h, flicker)
-    if outdoor { inn.sun_shadow.set(p, g.place, sun_vp) }
+    if outdoor { client.sun_shadow.set(p, g.place, sun_vp) }
     let cut = !g.review || g.view == 0 || g.view == 5 || g.view == 6 || (g.view >= 7 && g.view <= 10) || g.view == 11
     set_cut(p, g, cam, cut)
-    inn.host.Gl.bind_layout(g.static_vao)
-    inn.host.Gl.draw(g.static_count)
+    client.host.Gl.bind_layout(g.static_vao)
+    client.host.Gl.draw(g.static_count)
     if g.view != 3 {
-        inn.host.Gl.bind_layout(g.dyn_vao)
+        client.host.Gl.bind_layout(g.dyn_vao)
         let cp = g.character_program
-        inn.characters.begin(cp, cam)
+        client.characters.begin(cp, cam)
         set_lighting(cp, g, vp, h, flicker)
-        if outdoor { inn.sun_shadow.set(cp, g.place, sun_vp) }
+        if outdoor { client.sun_shadow.set(cp, g.place, sun_vp) }
         for i in 0..characters.len() {
             let character = characters[i]
             // Characters are in the order player, Brenna, guest, patrons. The Brenna review draws only Brenna.
-            let id = if g.view == 4 || (gait(g) && g.gait_brenna) { 1u32 } else { i.to_u32() }
+            let id = if g.view == 4 || (is_gait(g) && g.gait_brenna) { 1u32 } else { i.to_u32() }
             let blink_seed = if outdoor { g.place.clearing.walkers[i].seed } else { g.seed }
             let opened = if g.talk.keep_moving { rules.blink.openness(g.time, blink_seed, id) } else { 1.0 }
             // The player and Brenna are never cut. The guest and the patrons can stand between the player and the camera.
             set_cut(cp, g, cam, cut && ((outdoor && id != 0) || (!outdoor && id >= 2)))
             if id == 0 {
-                inn.host.Gl.set(cp, std.bytes.of_str("u_player"), 1.0, 0.0, 0.0, 0.0)
+                client.host.Gl.set(cp, std.bytes.of_str("u_player"), 1.0, 0.0, 0.0, 0.0)
             }
-            inn.characters.draw(cp, character, opened)
+            client.characters.draw(cp, character, opened)
             if id == 0 {
-                inn.host.Gl.set(cp, std.bytes.of_str("u_player"), 0.0, 0.0, 0.0, 0.0)
+                client.host.Gl.set(cp, std.bytes.of_str("u_player"), 0.0, 0.0, 0.0, 0.0)
             }
         }
-        if !outdoor && !gait(g) { inn.fire.draw(g.fire, cam, vp, fire_time, g.seed, h) }
+        if !outdoor && !is_gait(g) { client.fire.draw(g.fire, cam, vp, fire_time, g.seed, h) }
     }
     if hdr {
-        inn.host.Gl.pass(2)
-        inn.glow.finish(g.glow, g.width, g.height, flicker, g.neutral)
+        client.host.Gl.pass(2)
+        client.glow.finish(g.glow, g.width, g.height, flicker, g.neutral)
     }
 }
 
-@export("inn_new")
-pub fn inn_new(keep_moving: u32) -> u64 {
+@export("new")
+pub fn new(keep_moving: u32) -> u64 {
     let place = rules.place.default_inn()
     let start = rules.place.player_start(place)
     let keeper = rules.fixture_walk.keeper(place)
@@ -732,8 +732,8 @@ pub fn inn_new(keep_moving: u32) -> u64 {
         neutral: false,
         view: 0,
         review: false,
-        fire: inn.fire.Fire { program: 0, layout: 0 },
-        glow: inn.glow.Glow { blur: 0, finish: 0, layout: 0 },
+        fire: client.fire.Fire { program: 0, layout: 0 },
+        glow: client.glow.Glow { blur: 0, finish: 0, layout: 0 },
     }
     std.hot.box_new(move g)
 }
@@ -765,8 +765,8 @@ fn stress_steps_at(mut g: Game, time: f32, warmup: u32) {
 }
 
 // Starts the stress scene before the first frame.
-@export("inn_stress")
-pub fn inn_stress(h: u64, seed: u32, trees: u32, leaves: f32, shadows: u32) {
+@export("stress")
+pub fn stress(h: u64, seed: u32, trees: u32, leaves: f32, shadows: u32) {
     let g = std.hot.box_take<Game>(h)
     set_clearing(mut g, seed, trees, leaves, shadows != 0)
     std.hot.box_put<Game>(h, move g)
@@ -774,9 +774,9 @@ pub fn inn_stress(h: u64, seed: u32, trees: u32, leaves: f32, shadows: u32) {
 
 fn drawn_camera(g: Game) -> rules.camera.Cam {
     if g.view == 1 {
-        rules.camera.fire(inn.generated_space.hearth(g.place))
+        rules.camera.fire(client.generated_space.hearth(g.place))
     } else if g.view == 2 {
-        rules.camera.stone(inn.generated_space.hearth(g.place))
+        rules.camera.stone(client.generated_space.hearth(g.place))
     } else if g.view == 3 {
         rules.camera.wood()
     } else if g.view == 4 {
@@ -792,8 +792,8 @@ fn drawn_camera(g: Game) -> rules.camera.Cam {
 
 // Chooses the point in the stride, from 0 to 1, and the character of the gait review.
 // change: 0 = steady walk, 1 = start, 2 = stop.
-@export("inn_gait")
-pub fn inn_gait(h: u64, phase: f32, brenna: u32, change: u32) {
+@export("gait")
+pub fn gait(h: u64, phase: f32, brenna: u32, change: u32) {
     let g = std.hot.box_take<Game>(h)
     g.gait_phase = std.f32.clamp(phase, 0.0, 1.0)
     g.gait_brenna = brenna != 0
@@ -802,8 +802,8 @@ pub fn inn_gait(h: u64, phase: f32, brenna: u32, change: u32) {
 }
 
 // Draws a review view at a fixed time. The seed changes the flame, the surface texture and the prop shapes.
-@export("inn_review")
-pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
+@export("review")
+pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
     let g = std.hot.box_take<Game>(h)
     let previous_view = g.view
     g.view = view
@@ -836,7 +836,7 @@ pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
         g.player.spot = rules.place.Spot { x: g.place.width * 8.0 / 15.0, z: g.place.depth * 0.5 }
         g.player.yaw = 3.1416
         centre_camera(mut g)
-    } else if gait(g) {
+    } else if is_gait(g) {
         let spot = rules.place.Spot { x: g.place.width * 0.5, z: g.place.depth * 0.5 }
         g.camera.quarter = 0
         g.camera.zoom = rules.camera_control.MIDDLE
@@ -877,12 +877,12 @@ pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
     }
     if g.place.clearing.active {
         stress_steps_at(mut g, g.time, 30)
-    } else if !gait(g) {
+    } else if !is_gait(g) {
         g.player_steps = rules.characters.new_footsteps(g.player.spot.x, g.player.spot.z, g.player.yaw, rules.characters.player_look())
         let face = if g.keeper.phase != .Standing { g.keeper.yaw } else { 3.1416f32 }
         g.keeper_steps = rules.characters.new_footsteps(g.keeper.spot.x, g.keeper.spot.z, face, rules.characters.brenna_look(g.seed))
     }
-    provide { inn.host.Gl } {
+    provide { client.host.Gl } {
         if changed && g.ready {
             set_place_lights(g)
         }
@@ -894,12 +894,12 @@ pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
 // Overlay data for the gait review, as fractions of the screen.
 // 0, 1 = ground point; 2 to 4 = left foot x, y and contact; 5 to 7 = right foot x, y and contact;
 // 8 = character height in metres. A foot is on the ground when its sole is at most 5 mm above it.
-@export("inn_gait_data")
-pub fn inn_gait_data(h: u64, index: u32) -> f32 {
+@export("gait_data")
+pub fn gait_data(h: u64, index: u32) -> f32 {
     let g = std.hot.box_take<Game>(h)
     let cam = drawn_camera(g)
     let (_, characters) = build_characters(g)
-    let value = if characters.len() == 1 && gait(g) {
+    let value = if characters.len() == 1 && is_gait(g) {
         let c = characters[0]
         let left_height = c.left_foot.y
         let right_height = c.right_foot.y
@@ -926,8 +926,8 @@ pub fn inn_gait_data(h: u64, index: u32) -> f32 {
     value
 }
 
-@export("inn_resize")
-pub fn inn_resize(h: u64, w: u32, ht: u32) {
+@export("resize")
+pub fn resize(h: u64, w: u32, ht: u32) {
     let g = std.hot.box_take<Game>(h)
     g.width = w
     g.height = ht
@@ -941,23 +941,23 @@ pub fn inn_resize(h: u64, w: u32, ht: u32) {
     std.hot.box_put<Game>(h, move g)
 }
 
-@export("inn_centre")
-pub fn inn_centre(h: u64) {
+@export("centre")
+pub fn centre(h: u64) {
     let g = std.hot.box_take<Game>(h)
     g.centre = true
     std.hot.box_put<Game>(h, move g)
 }
 
 // direction: 1 = clockwise, -1 = counterclockwise. Each turn waits for the turns before it.
-@export("inn_turn")
-pub fn inn_turn(h: u64, direction: i32) {
+@export("turn")
+pub fn turn(h: u64, direction: i32) {
     let g = std.hot.box_take<Game>(h)
     rules.camera_control.turn(mut g.camera, direction)
     std.hot.box_put<Game>(h, move g)
 }
 
-@export("inn_zoom")
-pub fn inn_zoom(h: u64, steps: i32) {
+@export("zoom")
+pub fn zoom(h: u64, steps: i32) {
     let g = std.hot.box_take<Game>(h)
     let before = g.camera.zoom
     rules.camera_control.zoom(mut g.camera, steps)
@@ -965,8 +965,8 @@ pub fn inn_zoom(h: u64, steps: i32) {
     std.hot.box_put<Game>(h, move g)
 }
 
-@export("inn_keys")
-pub fn inn_keys(h: u64, keys: u32) {
+@export("keys")
+pub fn keys(h: u64, keys: u32) {
     let g = std.hot.box_take<Game>(h)
     g.keys = keys
     std.hot.box_put<Game>(h, move g)
@@ -988,8 +988,8 @@ fn tapped_fixture(g: Game, ndc_x: f32, ndc_y: f32) -> rules.walk.Target {
     .None
 }
 
-@export("inn_tap")
-pub fn inn_tap(h: u64, ndc_x: f32, ndc_y: f32) {
+@export("tap")
+pub fn tap(h: u64, ndc_x: f32, ndc_y: f32) {
     let g = std.hot.box_take<Game>(h)
     if g.place.clearing.active {
         std.hot.box_put<Game>(h, move g)
@@ -1015,8 +1015,8 @@ pub fn inn_tap(h: u64, ndc_x: f32, ndc_y: f32) {
     std.hot.box_put<Game>(h, move g)
 }
 
-@export("inn_frame")
-pub fn inn_frame(h: u64, dt_in: f32) {
+@export("frame")
+pub fn frame(h: u64, dt_in: f32) {
     let g = std.hot.box_take<Game>(h)
     let idle_moves = g.talk.keep_moving && !g.review
     let dt = std.f32.clamp(dt_in, 0.0, 0.1)
@@ -1055,20 +1055,20 @@ pub fn inn_frame(h: u64, dt_in: f32) {
         let face = keeper_face(g)
         rules.footsteps.update(mut g.keeper_steps, g.keeper.spot.x, g.keeper.spot.z, face, dt, idle_moves)
     }
-    provide { inn.host.Gl } { draw(mut g) }
+    provide { client.host.Gl } { draw(mut g) }
     std.hot.box_put<Game>(h, move g)
 }
 
-@export("inn_scroll")
-pub fn inn_scroll(h: u64) -> u32 {
+@export("scroll")
+pub fn scroll(h: u64) -> u32 {
     let g = std.hot.box_take<Game>(h)
     let shown = if rules.talk.scroll_shown(g.talk) { 1 } else { 0 }
     std.hot.box_put<Game>(h, move g)
     shown
 }
 
-@export("inn_phase")
-pub fn inn_phase(h: u64) -> u32 {
+@export("phase")
+pub fn phase(h: u64) -> u32 {
     let g = std.hot.box_take<Game>(h)
     let p = match g.talk.phase {
         .Idle => 0
@@ -1079,16 +1079,16 @@ pub fn inn_phase(h: u64) -> u32 {
     p
 }
 
-@export("inn_x")
-pub fn inn_x(h: u64) -> f32 {
+@export("x")
+pub fn x(h: u64) -> f32 {
     let g = std.hot.box_take<Game>(h)
     let x = g.player.spot.x
     std.hot.box_put<Game>(h, move g)
     x
 }
 
-@export("inn_z")
-pub fn inn_z(h: u64) -> f32 {
+@export("z")
+pub fn z(h: u64) -> f32 {
     let g = std.hot.box_take<Game>(h)
     let z = g.player.spot.z
     std.hot.box_put<Game>(h, move g)
@@ -1102,8 +1102,8 @@ fn near_keeper(g: Game) -> bool {
     g.talk.live && g.keeper.phase != .Standing && rules.fixture_walk.distance(g.player.spot, g.keeper.spot) <= 2.0
 }
 
-@export("inn_command")
-pub fn inn_command(h: u64, character: [u8], command: [u8]) -> u32 {
+@export("command")
+pub fn command(h: u64, character: [u8], command: [u8]) -> u32 {
     let g = std.hot.box_take<Game>(h)
     let who = std.text.from_utf8_lossy(character)
     let line = std.text.from_utf8_lossy(command)
@@ -1114,8 +1114,8 @@ pub fn inn_command(h: u64, character: [u8], command: [u8]) -> u32 {
 
 // Returns the fixture of an arrival once: 0 = no arrival, 1 = hearth, 2 = bar counter.
 // who: 0 = the player, 1 = the keeper.
-@export("inn_take_arrival")
-pub fn inn_take_arrival(h: u64, who: u32) -> u32 {
+@export("take_arrival")
+pub fn take_arrival(h: u64, who: u32) -> u32 {
     let g = std.hot.box_take<Game>(h)
     let target: rules.walk.Target = if who == 1 {
         rules.walk.take_arrival(mut g.keeper)
@@ -1127,23 +1127,23 @@ pub fn inn_take_arrival(h: u64, who: u32) -> u32 {
     if live { rules.fixture_walk.code(target) } else { 0 }
 }
 
-@export("inn_near_brenna")
-pub fn inn_near_brenna(h: u64) -> u32 {
+@export("near_brenna")
+pub fn near_brenna(h: u64) -> u32 {
     let g = std.hot.box_take<Game>(h)
     let near = if near_keeper(g) { 1 } else { 0 }
     std.hot.box_put<Game>(h, move g)
     near
 }
 
-@export("inn_set_live")
-pub fn inn_set_live(h: u64, live: u32) {
+@export("set_live")
+pub fn set_live(h: u64, live: u32) {
     let g = std.hot.box_take<Game>(h)
     g.talk = rules.talk.set_live(g.talk, live != 0)
     std.hot.box_put<Game>(h, move g)
 }
 
-@export("inn_talk_start")
-pub fn inn_talk_start(h: u64) -> u32 {
+@export("talk_start")
+pub fn talk_start(h: u64) -> u32 {
     let g = std.hot.box_take<Game>(h)
     let before = g.talk.phase
     g.talk.near = near_keeper(g)
@@ -1153,13 +1153,13 @@ pub fn inn_talk_start(h: u64) -> u32 {
     started
 }
 
-@export("inn_talk_reply")
-pub fn inn_talk_reply(h: u64) -> u32 {
+@export("talk_reply")
+pub fn talk_reply(h: u64) -> u32 {
     finish_talk(h, false)
 }
 
-@export("inn_talk_fail")
-pub fn inn_talk_fail(h: u64) -> u32 {
+@export("talk_fail")
+pub fn talk_fail(h: u64) -> u32 {
     finish_talk(h, true)
 }
 

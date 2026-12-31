@@ -1,5 +1,5 @@
 // What the Blood build asks of the browser: WebGL2 calls.
-namespace inn.host
+namespace client.host
 
 pub extern service Gl {
     fn program(vs: [u8], fs: [u8]) -> u32 = "gl_program"

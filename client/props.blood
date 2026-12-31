@@ -1,5 +1,5 @@
 // Props of the inn, and the review view of the wooden props.
-namespace inn.props
+namespace client.props
 
 pub fn shade(hex: u32, k: f32) -> rules.mesh.V3 {
     let c = rules.mesh.rgb(hex)
@@ -141,10 +141,10 @@ fn boards(mut out: Vec<f32>, a: Area) {
 
 // Shows the wooden props together for review. The mugs stand on the horizontal boards.
 pub fn wood_review(mut out: Vec<f32>, seed: u32) {
-    inn.props.barrel(mut out, rules.place.Box2 { x0: 2.0, z0: 4.6, x1: 2.8, z1: 5.4 })
-    inn.props.barrel(mut out, rules.place.Box2 { x0: 2.9, z0: 4.65, x1: 3.6, z1: 5.35 })
+    client.props.barrel(mut out, rules.place.Box2 { x0: 2.0, z0: 4.6, x1: 2.8, z1: 5.4 })
+    client.props.barrel(mut out, rules.place.Box2 { x0: 2.9, z0: 4.65, x1: 3.6, z1: 5.35 })
     boards(mut out, Area { low: rules.mesh.v3(3.8, 0.0, 5.2), high: rules.mesh.v3(5.4, 1.05, 5.26), count: 5, upright: true, seed: seed ^ 0x2001 })
     boards(mut out, Area { low: rules.mesh.v3(2.4, 0.0, 3.8), high: rules.mesh.v3(5.2, 0.1, 4.5), count: 3, upright: false, seed: seed ^ 0x2002 })
-    inn.props.mug(mut out, 4.2, 0.1, 4.15)
-    inn.props.mug(mut out, 4.7, 0.1, 4.15)
+    client.props.mug(mut out, 4.2, 0.1, 4.15)
+    client.props.mug(mut out, 4.7, 0.1, 4.15)
 }

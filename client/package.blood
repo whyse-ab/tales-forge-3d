@@ -1,0 +1,7 @@
+// The browser build: draws the common space with WebGL2 and runs the frame loop.
+Package {
+    name: "client"
+    entry: "client.main"
+    deps: [Dep { name: "rules" }]
+    ffi: Ffi { symbols: ["new", "stress", "gait", "review", "gait_data", "resize", "centre", "turn", "zoom", "keys", "tap", "frame", "scroll", "phase", "x", "z", "command", "take_arrival", "near_brenna", "set_live", "talk_start", "talk_reply", "talk_fail", "gl_*"], common: Link { ld_flags: ["--allow-undefined"] } }
+}
