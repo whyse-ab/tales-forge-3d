@@ -6,4 +6,4 @@
 - After a look review, run at most one full build per round.
 - CI makes the full contact sheet.
 - Follow the code rules in [docs/principles.md](docs/principles.md).
-- Pages shows the last pushed PR or main; the HUD shows the short commit SHA, plus PR N or the branch name for a branch other than main.
+- Pages shows the last push to any branch, so the PR under review or main; the HUD shows the short commit SHA, plus PR N or the branch name for a branch other than main.
