@@ -271,6 +271,7 @@ void main() {
         float warm = diffuse * u_hearth.w * u_flicker.x / (spread * spread);
 
         float candle_light = 0.0;
+        float candle_warmth = 0.0;
         float cover = 0.0;
         int count = int(u_space.z + 0.5);
         for (int i = 0; i < ${rules.candle_lights.LIMIT}; i++) {
@@ -282,6 +283,11 @@ void main() {
             float pool = max(1.0 - dot(to_c, to_c) * 0.6944, 0.0);
             float facing = clamp(0.40 + 0.60 * dot(n, to_c), 0.35, 1.0);
             candle_light += 2.2 * pool * facing;
+            // The flame warms the tabletop and the nearest mugs.
+            float near = max(1.0 - dot(delta, delta) / 0.7225, 0.0);
+            float above = smoothstep(candle.y - 0.10, candle.y - 0.01, v_w.y)
+                * (1.0 - smoothstep(candle.y + 0.45, candle.y + 0.75, v_w.y));
+            candle_warmth += near * near * above;
             vec2 edge = delta * vec2(1.25, 1.8182);
             float below = clamp((candle.y - 0.05 - v_w.y) * 6.6667, 0.0, 1.0);
             cover = max(cover, below * clamp((1.20 - dot(edge, edge)) * 1.10, 0.0, 1.0));
@@ -305,6 +311,9 @@ void main() {
         light *= 1.0 - 0.65 * cover;
         light += HEARTH * (candle_light * (1.0 - cover));
         light = max(light, NIGHT_BLUE * 0.35);
+        // Keep the shapes of the surfaces while the candle adds its warm colour.
+        float lit_level = dot(light, vec3(0.2126, 0.7152, 0.0722));
+        light = mix(light, HEARTH * (lit_level * 1.75 + 0.12), 0.60 * min(candle_warmth, 1.0));
         // The player stays readable in the darkest corner.
         if (u_player.x > 0.5) {
             light = max(light, vec3(0.48, 0.50, 0.58) * (0.85 + 0.15 * sky));
@@ -323,7 +332,7 @@ void main() {
         }
         light = ambient + sun;
     }
-    if (v_floor == 1 && u_hearth_front.z > 0.5) {
+    if (v_floor == 1 && u_hearth_front.z > 0.5 && u_neutral.x < 0.5) {
         // A faint red reflection from the flame and the brightest embers on the floor in front.
         vec2 rel = v_w.xz - u_hearth.xz;
         float ahead = dot(rel, u_hearth_front.xy);
