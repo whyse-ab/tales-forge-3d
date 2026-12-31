@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'bobby/**']
+    branches: ['**']
     tags: ['v*']
   pull_request:
 
@@ -24,7 +24,7 @@ jobs:
       - name: Build and test
         run: ./build.sh
       - name: Label the build
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/bobby/'))
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -50,7 +50,7 @@ jobs:
           page.write_text(text.replace(old, f'<div id="fps" data-build="{label}">{label}</div>'))
           PY
       - name: Upload the site
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/bobby/'))
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
         uses: actions/upload-artifact@v7
         with:
           name: web
@@ -58,7 +58,7 @@ jobs:
           if-no-files-found: error
 
   deploy:
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/bobby/'))
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
     needs: build
     runs-on: ubuntu-latest
     concurrency:
@@ -82,7 +82,7 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v5
       - name: Set the Pages status
-        if: startsWith(github.ref, 'refs/heads/bobby/')
+        if: github.ref != 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
