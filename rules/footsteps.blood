@@ -8,6 +8,10 @@ pub const WALK_SPEED: f32 = 2.6
 priv const LIFT: f32 = 0.028
 priv const CLEARANCE: f32 = 0.035
 priv const SETTLE_TIME: f32 = 0.13
+// Seconds over which the speed for step length follows changes in walking speed.
+priv const SPEED_TIME: f32 = 0.20
+// A foot left behind catches up in this part of a normal step.
+priv const CATCH_UP: f32 = 0.25
 
 @derive(Copy, Eq)
 pub enum Mode { Rest, Walk, Settle }
@@ -39,6 +43,10 @@ pub struct Footsteps {
     priv length: f32
     // Nominal length of one step at the speed of the last planned step, in metres.
     priv step: f32 = 1.0
+    // Smoothed walking speed in metres per second.
+    priv speed: f32 = 0.0
+    // The swinging foot is catching up after it was out of reach.
+    priv catching: bool = false
 }
 
 priv fn wrap(a: f32) -> f32 {
@@ -89,6 +97,7 @@ pub fn engaged(f: Footsteps) -> bool {
 }
 
 priv fn begin(mut f: Footsteps, i: u64, to: rules.mesh.V3, yaw: f32) {
+    f.catching = false
     let p = f.feet[i]
     f.feet[i] = Foot { pos: p.pos, yaw: p.yaw, swinging: true, from: p.pos, from_yaw: p.yaw, to: to, to_yaw: yaw }
     f.active = i
@@ -159,9 +168,68 @@ priv fn settle_next(mut f: Footsteps) -> bool {
     true
 }
 
+// Returns the foot farthest beyond the reach of its leg.
+priv fn lagging(f: Footsteps) -> Option<u64> {
+    if !engaged(f) { return .None }
+    let e0 = rules.skeleton.foot_excess(home(f, 0), f.feet[0].pos, f.scale, f.amount)
+    let e1 = rules.skeleton.foot_excess(home(f, 1), f.feet[1].pos, f.scale, f.amount)
+    // A small tolerance keeps floating-point rounding from starting a step.
+    let tolerance = 0.0005 * f.scale
+    if e0 <= tolerance && e1 <= tolerance { return .None }
+    if e0 >= e1 { return .Some(0u64) }
+    .Some(1u64)
+}
+
+// Puts the other swinging foot down so that only one foot swings.
+priv fn support(mut f: Footsteps, i: u64) {
+    let other = 1 - i
+    let p = f.feet[other]
+    if p.swinging {
+        f.feet[other] = planted(rules.mesh.v3(p.pos.x, 0.0, p.pos.z), p.yaw)
+    }
+}
+
+// Advances a catching foot along its swing until its leg reaches it.
+priv fn catch_up(mut f: Footsteps) {
+    let i = f.active
+    if !f.catching || !f.feet[i].swinging { return }
+    let h = home(f, i)
+    if rules.skeleton.foot_excess(h, f.feet[i].pos, f.scale, f.amount) <= 0.0 { return }
+    let saved = f.progress
+    let to = f.feet[i].to
+    if rules.skeleton.foot_excess(h, to, f.scale, f.amount) > 0.0 { return }
+    let lo = saved
+    let hi = 0.999f32
+    f.progress = hi
+    arc(mut f)
+    if rules.skeleton.foot_excess(h, f.feet[i].pos, f.scale, f.amount) > 0.0 {
+        f.progress = 1.0
+        arc(mut f)
+        return
+    }
+    for _ in 0..12 {
+        f.progress = (lo + hi) * 0.5
+        arc(mut f)
+        if rules.skeleton.foot_excess(h, f.feet[i].pos, f.scale, f.amount) > 0.0 {
+            lo = f.progress
+        } else {
+            hi = f.progress
+        }
+    }
+    f.progress = hi
+    arc(mut f)
+}
+
 // Moves the body to x, z facing yaw. dt drives only the steps taken while standing still.
 pub fn update(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
     if dt <= 0.0 { return }
+    advance_body(mut f, x, z, yaw, dt)
+    catch_up(mut f)
+}
+
+priv fn advance_body(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
+    // A foot that was out of reach in the previous frame starts a new step now.
+    let late = lagging(f)
     let old_x = f.x
     let old_z = f.z
     let old_yaw = f.yaw
@@ -179,9 +247,26 @@ pub fn update(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
         // A large turn in one frame is a change of direction, with a straight path after it.
         let bend = if std.f32.abs(turn) > 0.5 { 0.0f32 } else { turn }
         let curvature = std.f32.clamp(bend / dist, -2.0, 2.0)
-        let step = step_length(f.scale, dist / dt)
-        f.step = step
+        let sample = dist / dt
         if f.mode != .Walk {
+            f.speed = sample
+        } else {
+            f.speed += (sample - f.speed) * dt / (SPEED_TIME + dt)
+        }
+        let step = step_length(f.scale, f.speed)
+        f.step = step
+        if late is .Some(i) {
+            f.mode = .Walk
+            support(mut f, i)
+            let length = step * CATCH_UP
+            // Land beside the facing body and ahead along the direction of travel.
+            let ahead = length + step * 0.25
+            let h = at(f, i, old_x, old_z, yaw, 0.0)
+            let to = rules.mesh.v3(h.x + std.f32.sin(direction) * ahead, 0.0, h.z + std.f32.cos(direction) * ahead)
+            begin(mut f, i, to, yaw)
+            f.length = length
+            f.catching = true
+        } else if f.mode != .Walk {
             let was = f.mode
             f.mode = .Walk
             let i = if was == .Settle {
@@ -220,7 +305,12 @@ pub fn update(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
         return
     }
 
-    if f.mode == .Walk {
+    if late is .Some(i) {
+        f.mode = .Settle
+        support(mut f, i)
+        begin(mut f, i, home(f, i), yaw)
+        f.catching = true
+    } else if f.mode == .Walk {
         f.mode = .Settle
         let i = f.active
         if f.feet[i].swinging {

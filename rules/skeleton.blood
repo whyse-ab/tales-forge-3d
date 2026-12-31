@@ -22,6 +22,11 @@ pub const RIGHT_SHIN: u64 = 14
 pub const RIGHT_FOOT: u64 = 15
 pub const HUMANOID_BONES: u64 = 16
 
+// Largest hip drop in reference units: the largest drop of the gait strips at normal walk speed
+// plus a small margin (docs/decisions/0032-hip-drop-limit.md).
+pub const MAX_HIP_DROP: f32 = 0.090
+priv const ANKLE_HEIGHT: f32 = 0.09
+
 // One bone in a body plan: the bone it is attached to, its rest offset and its length.
 @derive(Copy)
 pub struct Bone {
@@ -372,6 +377,16 @@ priv fn hip_room(hip: rules.mesh.V3, ankle: rules.mesh.V3, reach: f32) -> f32 {
     ankle.y + std.f32.sqrt(std.f32.max(0.0, reach * reach - h * h))
 }
 
+// Distance by which a foot target lies beyond its leg when the hips are at the largest permitted drop.
+// under_hip is the floor point under the hip. Zero or less means that the leg reaches the foot.
+pub fn foot_excess(under_hip: rules.mesh.V3, foot: rules.mesh.V3, scale: f32, amount: f32) -> f32 {
+    let leg = (rules.character_surface.THIGH_LENGTH + rules.character_surface.SHIN_LENGTH) * scale
+    let hip_y = (rules.character_surface.HIP_Y - MAX_HIP_DROP * amount) * scale
+    let ankle = rules.mesh.v3(foot.x, under_hip.y + ANKLE_HEIGHT * scale + foot.y, foot.z)
+    let hip = rules.mesh.v3(under_hip.x, under_hip.y + hip_y, under_hip.z)
+    length(sub(ankle, hip)) - leg
+}
+
 // Lowers the hips and turns both legs so each foot reaches its world target.
 // The feet stay flat and face left_yaw and right_yaw. amount runs from 0 (rest) to 1 (walk).
 pub fn reach_feet(mut pose: Vec<Joint>, plan: BodyPlan, scale: f32, left: rules.mesh.V3, right: rules.mesh.V3, left_yaw: f32, right_yaw: f32, amount: f32) {
@@ -386,7 +401,7 @@ pub fn reach_feet(mut pose: Vec<Joint>, plan: BodyPlan, scale: f32, left: rules.
     }
     let hip_y = plan.bones[HIPS].rest.y
     let targets = [left, right]
-    let ankle_height = 0.09 * scale
+    let ankle_height = ANKLE_HEIGHT * scale
     let ankles = [
         rules.mesh.v3(targets[0].x, root.offset.y + ankle_height + targets[0].y, targets[0].z),
         rules.mesh.v3(targets[1].x, root.offset.y + ankle_height + targets[1].y, targets[1].z),
@@ -401,6 +416,7 @@ pub fn reach_feet(mut pose: Vec<Joint>, plan: BodyPlan, scale: f32, left: rules.
         let needed = hips[i].y - hip_room(hips[i], ankles[i], reach)
         drop = std.f32.max(drop, needed)
     }
+    drop = std.f32.min(drop, MAX_HIP_DROP * scale * amount)
     put(mut pose, HIPS, 0.0, 0.0, 0.0, rules.mesh.v3(0.0, -drop, 0.0))
     let yaws = [left_yaw, right_yaw]
     for i in 0u64..2u64 {
