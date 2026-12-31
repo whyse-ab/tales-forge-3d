@@ -13,4 +13,4 @@
 
 - Offset shells give crisp garment edges and smooth silhouettes without body-to-cloth seam hacks.
 - One shared hair shell keeps future styles to parameter changes.
-- Staying within 1,000–3,000 triangles per character keeps the inn fast when shadows draw every character twice.
+- Staying within 1,000–3,000 triangles per character keeps the inn fast when shadows draw every character twice. (Triangle budget superseded by [0037](0037-mac-is-the-target.md).)

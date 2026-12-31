@@ -5,13 +5,13 @@
 
 ## Decision
 
-- Measure the stress scene with the current characters before #42 and #43. The measurements set the per-character triangle budget for those issues.
+- Measure the stress scene with the current characters before #42 and #43. The measurements set the per-character triangle budget for those issues. (Triangle budget superseded by [0037](0037-mac-is-the-target.md).)
 - The stress scene uses the same place generator, characters and renderer as the inn.
 - Leaves are cut-out cards. The scene pass and the shadow pass use the same leaf mask and discard the other pixels.
 - One sun casts shadows with one depth pass. The shadows apply to the clearing, and the inn keeps its light.
 - The sight cut (#29) applies to the camera view. The shadow pass keeps the full leaf shapes, so camera movement leaves the shadows unchanged.
 - Measure on GitHub Pages. After #43, open the same URLs and add a second set of rows.
-- Targets: at least 60 fps on the Mac. We build the full version and scale down for weaker devices only when needed (Fredrik, 2026-12-30). The iPhone is measured and recorded, and a separate issue follows if it drops below 30 fps.
+- Targets: at least 60 fps on the Mac. We build the full version and scale down for weaker devices only when needed (Fredrik, 2026-12-30). The iPhone is measured and recorded, and a separate issue follows if it drops below 30 fps. (iPhone requirement superseded by [0037](0037-mac-is-the-target.md).)
 
 ## Results
 

@@ -31,4 +31,4 @@ Judge every change by one question: does it make the next change easier or harde
 
 ## Frame budget
 
-To be set from the measurements in [decision 0018](decisions/0018-stress-scene-and-sun-shadows.md).
+The only performance gate is the Mac holding 60 fps or better in the stress scene and in the inn, measured by Fredrik ([decision 0037](decisions/0037-mac-is-the-target.md)). Record measurements in [decision 0018](decisions/0018-stress-scene-and-sun-shadows.md).

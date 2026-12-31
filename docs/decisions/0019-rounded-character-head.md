@@ -8,7 +8,7 @@
 
 - Characters use a turned round head. The shader paints the face on the front hemisphere in head-local coordinates.
 - The head, arms, hands, legs, torso and skirt are turned shapes with smooth normals, for standing and seated characters.
-- The arm, hand, leg and torso sizes follow the character's Look. Each character has 1,000–3,000 triangles.
+- The arm, hand, leg and torso sizes follow the character's Look. Each character has 1,000–3,000 triangles. (Triangle budget superseded by [0037](0037-mac-is-the-target.md).)
 
 ## Why
 
