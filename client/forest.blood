@@ -1,5 +1,5 @@
 // Trees of a clearing: turned trunks and cards whose leaf shapes come from a mask.
-namespace inn.forest
+namespace client.forest
 
 // Both the scene pass and the shadow pass use this same mask.
 pub const LEAF_MASK: str = """
@@ -60,7 +60,7 @@ pub fn trunks(mut out: Vec<f32>, clearing: rules.stress.Clearing) {
     for t in clearing.trees {
         let tone = random(0, 8, t.seed)
         rules.mesh.shaped(mut out, trunk, rules.mesh.v3(t.x, 0.0, t.z),
-            rules.mesh.v3(t.radius, t.height, t.radius), inn.props.shade(rules.mesh.OAK, 0.65 + tone * 0.25))
+            rules.mesh.v3(t.radius, t.height, t.radius), client.props.shade(rules.mesh.OAK, 0.65 + tone * 0.25))
     }
     rules.mesh.set_material(mut out, start, rules.mesh.WOOD_Y)
 }

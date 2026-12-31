@@ -20,7 +20,7 @@ You need Blood 0.0.28, `clang` and `wasm-ld`. If `clang` or `wasm-ld` is not on 
 ./build.sh
 ```
 
-The script runs `blood test`, `blood check` and `blood lint`, then writes `web/inn.wasm`.
+The script runs `blood test`, `blood check` and `blood lint`, then writes `web/client.wasm`.
 
 While trying a look, use `./build.sh --quick` and render the one view you are changing. Run the full `./build.sh` once before pushing. CI makes the full contact sheet.
 
@@ -87,7 +87,7 @@ Pull requests that change assets, the mood board, its palette or their tools run
 ## Layout
 
 - `rules/`: the place, the camera, collision, click-to-go walks, Brenna's talk, blinking, the surface texture, the meshes and the prop and character shapes, with unit tests.
-- `inn/`: the browser build. It builds the space in code and draws the space and the characters with WebGL2.
+- `client/`: the browser build. It builds the space in code and draws the space and the characters with WebGL2.
 - `web/`: the static page and the JavaScript host that connects Blood to WebGL2.
 
 ## Docs

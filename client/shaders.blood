@@ -1,0 +1,344 @@
+// The vertex shader and the fragment shader of the space.
+namespace client.shaders
+
+pub const VS: str = """
+#version 300 es
+layout(location=0) in vec3 a_pos;
+layout(location=1) in vec3 a_normal;
+layout(location=2) in vec3 a_colour;
+layout(location=3) in float a_material;
+uniform mat4 u_view_proj;
+flat out int v_material;
+flat out int v_floor;
+flat out int v_roof;
+out float v_wear;
+flat out int v_crack;
+out vec3 v_n;
+out vec3 v_c;
+out vec3 v_w;
+out vec2 v_uv;
+void main() {
+    // Leaf cards come first in a clearing's mesh. Each card has six vertices.
+    vec2 corners[6] = vec2[6](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0),
+                              vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
+    v_uv = corners[gl_VertexID % 6];
+    v_n = a_normal;
+    v_c = a_colour;
+    v_w = a_pos;
+    int material = int(floor(a_material + 0.5));
+    v_crack = 0;
+    v_wear = 0.0;
+    if (material >= 16 && material < 32) {
+        float mark = a_material - float(material);
+        v_crack = mark >= 0.25 ? 1 : 0;
+        v_wear = (mark - float(v_crack) * 0.25) * 5.0;
+    }
+    v_roof = material >= 32 ? 1 : 0;
+    if (material >= 32) material -= 32;
+    v_floor = material >= 16 ? 1 : 0;
+    v_material = material >= 16 ? material - 16 : material;
+    gl_Position = u_view_proj * vec4(a_pos, 1.0);
+}
+"""
+
+pub const FS: str = """
+#version 300 es
+precision highp float;
+in vec3 v_n;
+in vec3 v_c;
+in vec3 v_w;
+uniform vec4 u_hearth;
+// xy: direction of the hearth opening. z: 1 when the place has a hearth.
+uniform vec4 u_hearth_front;
+// xy: centre of the front of the hearth. z: half width. w: top of the chimney breast.
+uniform vec4 u_hearth_face;
+uniform vec4 u_flicker;
+uniform vec4 u_neutral;
+uniform vec4 u_character;
+uniform vec4 u_camera;
+uniform vec4 u_brenna;
+uniform vec4 u_brenna_camera;
+// xy: width and depth of the place. z: candle count. w: 1 for exterior dusk light.
+uniform vec4 u_space;
+uniform vec4 u_candles[${rules.candle_lights.LIMIT}];
+uniform vec4 u_outer_doors[4];
+uniform vec4 u_player;
+// x: 1 in the play view, where the walls facing the camera decide which roof timbers show.
+uniform vec4 u_play_roof;
+// xy: centre of the space. zw: direction towards the walls facing the camera.
+uniform vec4 u_roof_side;
+uniform sampler2D u_surface;
+flat in int v_material;
+flat in int v_floor;
+flat in int v_roof;
+in float v_wear;
+flat in int v_crack;
+in vec2 v_uv;
+out vec4 o;
+${client.forest.LEAF_MASK}
+${client.sun_shadow.RECEIVE}
+
+// The same tube as rules.sight_cut: from a character's chest to the camera.
+float cut_amount(vec3 p, vec4 character, vec3 camera) {
+    if (character.w < 0.5) return 0.0;
+    vec3 axis = camera - character.xyz;
+    float span = max(length(axis), 0.00001);
+    vec3 dir = axis / span;
+    vec3 rel = p - character.xyz;
+    float along = dot(rel, dir);
+    if (along <= ${rules.sight_cut.SOLID} || along > span) return 0.0;
+    vec3 off = rel - dir * along;
+    float start = ${rules.sight_cut.RADIUS_START};
+    float end = ${rules.sight_cut.RADIUS_END};
+    if (v_roof == 1) {
+        // The vertical direction of the body, as the camera sees it.
+        vec3 body = vec3(0.0, 1.0, 0.0) - dir * dir.y;
+        float t = clamp(dot(off, body) / max(body.y, 0.00001), ${rules.sight_cut.BODY_LOW}, ${rules.sight_cut.BODY_HIGH});
+        off -= body * t;
+        start = ${rules.sight_cut.ROOF_RADIUS_START};
+        end = ${rules.sight_cut.ROOF_RADIUS_END};
+    }
+    float radial = length(off);
+    return (1.0 - smoothstep(start, end, radial)) * smoothstep(${rules.sight_cut.SOLID}, ${rules.sight_cut.ENTRY_END}, along);
+}
+
+// Removes roof timbers in front of the hearth face with a clean edge.
+bool hearth_cut(vec3 p) {
+    if (v_roof != 1 || u_hearth_front.z < 0.5) return false;
+    vec3 dir = normalize(u_camera.xyz - u_character.xyz);
+    vec2 front = u_hearth_front.xy;
+    float facing = dot(dir.xz, front);
+    if (facing <= 0.05) return false;
+    float distance_front = dot(p.xz - u_hearth_face.xy, front);
+    if (distance_front < -0.05) return false;
+    vec3 q = p - dir * (distance_front / facing);
+    float lateral = dot(q.xz - u_hearth_face.xy, vec2(front.y, -front.x));
+    return abs(lateral) <= u_hearth_face.z + 0.40 && q.y >= -0.20 && q.y <= u_hearth_face.w + 0.55;
+}
+
+bool sight_cut(vec3 p) {
+    if (hearth_cut(p)) return true;
+    bool play_roof = v_roof == 1 && u_play_roof.x > 0.5;
+    if (play_roof) {
+        // The same line as rules.roof_beams.camera_side_hides, with a clean edge.
+        if (dot(p.xz - u_roof_side.xy, u_roof_side.zw) > 0.0) return true;
+    }
+    // On the far side, roof timbers also clear the line from the camera to the player and Brenna.
+    if (u_character.w < 0.5 || v_floor == 1) return false;
+    float cut = max(cut_amount(p, u_character, u_camera.xyz), cut_amount(p, u_brenna, u_brenna_camera.xyz));
+    if (v_roof == 1 && !play_roof) {
+        // The same fade as rules.sight_cut.roof_fade.
+        vec3 dir = normalize(u_camera.xyz - u_character.xyz);
+        vec3 rel = p - u_character.xyz;
+        float h = max(length(dir.xz), 0.00001);
+        float screen_x = (rel.x * dir.z - rel.z * dir.x) / h;
+        float screen_y = -dot(rel.xz, dir.xz) * dir.y / h + rel.y * h - (${rules.sight_cut.ROOF_FADE_CENTER});
+        float distance_to_far = length(vec2(screen_x, screen_y));
+        cut = max(cut, 1.0 - smoothstep(${rules.sight_cut.ROOF_FADE_START}, ${rules.sight_cut.ROOF_FADE_END}, distance_to_far));
+    }
+    if (v_roof == 1) return cut >= 0.5;
+    const float bayer[16] = float[16](
+        0.0, 8.0, 2.0, 10.0,
+        12.0, 4.0, 14.0, 6.0,
+        3.0, 11.0, 1.0, 9.0,
+        15.0, 7.0, 13.0, 5.0);
+    ivec2 pixel = ivec2(gl_FragCoord.xy) % 4;
+    float threshold = (bayer[pixel.y * 4 + pixel.x] + 0.5) / 16.0;
+    return cut > threshold;
+}
+${client.characters.SHADER}
+${client.smoke.SHADER}
+
+// Reads the shared texture from the three main directions and blends by the normal.
+vec4 triplanar(vec3 p, vec3 n) {
+    vec3 w = abs(n);
+    w = w * w;
+    w = w * w;
+    w /= max(w.x + w.y + w.z, 0.00001);
+    vec4 a = texture(u_surface, vec2(p.z, p.y));
+    vec4 b = texture(u_surface, vec2(p.x, p.z));
+    vec4 c = texture(u_surface, vec2(p.x, p.y));
+    return a * w.x + b * w.y + c * w.z;
+}
+
+// The material is set on each vertex: 0 plain, 1 stone, 2 plaster, 3 to 5 wood along x, y or z.
+float surface_detail(vec3 p, vec3 n) {
+    if (v_material == 0 || v_material >= 6) return 1.0;
+    if (v_material >= 3) {
+        // Turn the coordinates so that the first texture axis follows the length of the wood.
+        if (v_material == 4) {
+            p = p.yxz;
+            n = n.yxz;
+        } else if (v_material == 5) {
+            p = p.zyx;
+            n = n.zyx;
+        }
+        vec4 t = triplanar(p * 0.5, n);
+        return 1.0 + (t.g - 0.5) * 0.55 + (t.r - 0.5) * 0.12;
+    }
+    vec4 t = triplanar(p * 0.25, n);
+    if (v_material == 1 && v_floor == 1) {
+        // Only some flagstones have thin, faint cracks. Worn stone has softer blotches.
+        float crack = v_crack == 1 ? t.a * (1.0 - 0.4 * v_wear) : 0.0;
+        return 1.0 + (t.r - 0.5) * 0.18 * (1.0 - 0.5 * v_wear) - crack * 0.16;
+    }
+    if (v_material == 1) {
+        return 1.0 + (t.r - 0.5) * 0.42 - t.b * 0.48;
+    }
+    return 1.0 + (t.r - 0.5) * 0.32;
+}
+
+void main() {
+    vec3 n = normalize(v_n);
+    float pixel = max(length(dFdx(v_w)), length(dFdy(v_w)));
+    if (v_material == 13 && outside_leaves(v_uv)) discard;
+    if (sight_cut(v_w)) discard;
+    vec3 to_h = u_hearth.xyz - v_w;
+    float d = length(to_h);
+    // Soft light wraps around every head and reaches its top.
+    // Both sides of every head receive the same light.
+    bool head = v_material == 7 || v_material == 11;
+    vec3 head_right = vec3(u_head_facing.z, 0.0, -u_head_facing.x);
+    vec3 mirrored = n - 2.0 * dot(n, head_right) * head_right;
+    vec3 direction = to_h / d;
+    float diffuse = max(dot(n, direction), 0.0);
+    if (v_material == 11) {
+        // Warm light falls on the side of the face that turns towards the fire.
+        vec3 centre_direction = normalize(u_hearth.xyz - u_head.xyz);
+        float side = clamp((dot(n, centre_direction) + 0.15) / 1.15, 0.0, 1.0);
+        diffuse = side * 1.15;
+    } else if (head) {
+        vec3 centre_direction = normalize(u_hearth.xyz - u_head.xyz);
+        float wrapped = 0.5 + 0.5 * max(dot(n, centre_direction), dot(mirrored, centre_direction));
+        diffuse = max(diffuse, wrapped * wrapped);
+    }
+    float sky = 0.5 + 0.5 * n.y;
+    vec3 light;
+    if (u_neutral.x > 0.5) {
+        // White light with soft directional shading shows each surface in its own colour.
+        float key = max(dot(n, normalize(vec3(-0.45, 0.75, 0.50))), 0.0);
+        if (head) {
+            key = 0.5 * (key + max(dot(mirrored, normalize(vec3(-0.45, 0.75, 0.50))), 0.0));
+        }
+        light = vec3(0.62 + 0.18 * sky + 0.20 * key);
+    } else {
+        const vec3 HEARTH = vec3(0.949, 0.647, 0.255);
+        const vec3 NIGHT_BLUE = vec3(0.106, 0.125, 0.188);
+        const vec3 DUSK_BLUE = vec3(0.302, 0.404, 0.549);
+        float spread = 1.0 + 0.06 * d * d;
+        float warm = diffuse * u_hearth.w * u_flicker.x / (spread * spread);
+
+        float candle_light = 0.0;
+        float candle_warmth = 0.0;
+        float cover = 0.0;
+        int count = int(u_space.z + 0.5);
+        for (int i = 0; i < ${rules.candle_lights.LIMIT}; i++) {
+            if (i >= count) break;
+            vec3 candle = u_candles[i].xyz;
+            vec2 delta = v_w.xz - candle.xz;
+            if (dot(delta, delta) >= 1.44) continue;
+            vec3 to_c = vec3(-delta.x, candle.y + 0.40 - v_w.y, -delta.y);
+            float pool = max(1.0 - dot(to_c, to_c) * 0.6944, 0.0);
+            float facing = clamp(0.40 + 0.60 * dot(n, to_c), 0.35, 1.0);
+            candle_light += 2.2 * pool * facing;
+            // The flame warms the tabletop and the nearest mugs.
+            float near = max(1.0 - dot(delta, delta) / 0.7225, 0.0);
+            float above = smoothstep(candle.y - 0.10, candle.y - 0.01, v_w.y)
+                * (1.0 - smoothstep(candle.y + 0.45, candle.y + 0.75, v_w.y));
+            candle_warmth += near * near * above;
+            vec2 edge = delta * vec2(1.25, 1.8182);
+            float below = clamp((candle.y - 0.05 - v_w.y) * 6.6667, 0.0, 1.0);
+            cover = max(cover, below * clamp((1.20 - dot(edge, edge)) * 1.10, 0.0, 1.0));
+        }
+
+        float dx = min(v_w.x, u_space.x - v_w.x);
+        float dz = min(v_w.z, u_space.y - v_w.z);
+        float corner = (1.0 - smoothstep(0.36, 2.2, dx)) * (1.0 - smoothstep(0.36, 2.2, dz));
+        float outer = 1.0 - smoothstep(0.36, 1.9, min(dx, dz));
+        float doorway = 0.0;
+        for (int i = 0; i < 4; i++) {
+            vec4 door = u_outer_doors[i];
+            if (door.w < 0.5) break;
+            vec2 delta = v_w.xz - door.xy;
+            doorway = max(doorway, 1.0 - smoothstep(0.09, 6.76, dot(delta, delta)));
+        }
+        float dusk = max(outer * 0.42, doorway * 0.65) * (1.0 - 0.55 * corner) * u_space.w;
+
+        vec3 ambient = NIGHT_BLUE * (0.65 + 0.35 * sky) * (1.0 - 0.30 * corner);
+        light = ambient + HEARTH * warm + DUSK_BLUE * dusk;
+        light *= 1.0 - 0.65 * cover;
+        light += HEARTH * (candle_light * (1.0 - cover));
+        light = max(light, NIGHT_BLUE * 0.35);
+        // Keep the shapes of the surfaces while the candle adds its warm colour.
+        float lit_level = dot(light, vec3(0.2126, 0.7152, 0.0722));
+        light = mix(light, HEARTH * (lit_level * 1.75 + 0.12), 0.60 * min(candle_warmth, 1.0));
+        // The player stays readable in the darkest corner.
+        if (u_player.x > 0.5) {
+            light = max(light, vec3(0.48, 0.50, 0.58) * (0.85 + 0.15 * sky));
+        }
+    }
+    if (u_sun_shadow.x > 0.5) {
+        // Sunlight for the clearing. Leaves receive light on both sides.
+        float facing = dot(n, u_sun.xyz);
+        if (v_material == 13) facing = abs(facing);
+        float direct = max(facing, 0.0) * sunlight(v_w, n);
+        vec3 ambient = vec3(0.25, 0.29, 0.34) * (0.85 + 0.15 * sky);
+        vec3 sun = vec3(0.88, 0.82, 0.68) * direct;
+        if (u_neutral.x > 0.5) {
+            ambient = vec3(0.38);
+            sun = vec3(0.62 * direct);
+        }
+        light = ambient + sun;
+    }
+    if (v_floor == 1 && u_hearth_front.z > 0.5 && u_neutral.x < 0.5) {
+        // A faint red reflection from the flame and the brightest embers on the floor in front.
+        vec2 rel = v_w.xz - u_hearth.xz;
+        float ahead = dot(rel, u_hearth_front.xy);
+        float across = dot(rel, vec2(-u_hearth_front.y, u_hearth_front.x));
+        vec2 pool = vec2(across / 1.65, (ahead - 0.05) / 1.35);
+        float red = 1.0 - smoothstep(0.0, 1.0, dot(pool, pool));
+        red *= red * u_flicker.x;
+        light = light * (1.0 - 0.25 * red) + vec3(0.95, 0.12, 0.04) * (0.55 * red);
+    }
+    vec3 base = surface_colour(v_c, v_w, n, pixel, v_material);
+    if (v_material == 2) {
+        // Plaster in shadow takes a warmer ochre tone.
+        float brightness = max(light.r, max(light.g, light.b));
+        float shadow = 1.0 - smoothstep(0.35, 0.95, brightness);
+        base *= mix(vec3(1.0), vec3(1.0, 0.91, 0.73), shadow);
+    }
+#ifdef CHARACTER_DETAIL
+    vec3 c = shade_character(base, light, v_w, n, pixel);
+#else
+    vec3 c = base * surface_detail(v_w, n) * light;
+#endif
+    if (v_roof == 1 && v_material >= 3 && v_material <= 5 && u_neutral.x < 0.5 && u_sun_shadow.x < 0.5) {
+        // Keep Dark timber at dusk, with shading, grain and compensation for the tone mapping.
+        float shade = 0.92 + 0.08 * (0.5 + 0.5 * n.y);
+        vec3 timber = base * shade * surface_detail(v_w, n);
+        c = vec3(1.16, 1.24, 1.40) * pow(timber, vec3(1.0 / 0.85)) * 0.68;
+    }
+    if (v_roof == 1 && v_material >= 3 && v_material <= 5 && u_play_roof.x > 0.5) {
+        // Darker, slightly hazy timber reads as a roof high above the floor furniture.
+        c = c * 0.72 + vec3(0.018, 0.014, 0.012);
+    }
+    float glow_mask = 0.0;
+    if (v_material == -1) {
+        // Soot absorbs most of the light that reaches the firebox.
+        c = base * (0.22 + 0.12 * min(light, vec3(2.0)));
+    } else if (v_material == 14 || v_material == 15) {
+        bool bright = v_material == 15;
+        c = v_c * (bright ? 1.55 : 0.95) * (0.85 + 0.15 * u_flicker.x);
+        glow_mask = bright ? 1.0 : 0.0;
+    }
+    if (v_material == -2) {
+        // Candle flames use the other side of alpha = 1, so the glow pass can tell them from the fire.
+        glow_mask = -1.0;
+    }
+    vec3 shaded = pow(c, vec3(0.85));
+    if (u_smoke_view.w > 0.5) {
+        shaded = add_smoke(shaded, v_w);
+    }
+    o = vec4(shaded, 1.0 - glow_mask);
+}
+"""

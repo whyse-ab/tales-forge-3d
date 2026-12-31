@@ -1,5 +1,5 @@
 // Draws the characters and paints their surfaces.
-namespace inn.characters
+namespace client.characters
 
 pub const SHADER: str = """
 uniform vec4 u_skin;
@@ -336,28 +336,28 @@ vec3 shade_character(vec3 base, vec3 light, vec3 world, vec3 n, float pixel) {
 """
 
 // Compiles the shared lighting with the surface detail of the characters.
-pub fn create_program(vs: str, fs: str) -> u32 needs { inn.host.Gl } {
+pub fn create_program(vs: str, fs: str) -> u32 needs { client.host.Gl } {
     let source = std.text.replace(fs, "#version 300 es", "#version 300 es\n#define CHARACTER_DETAIL")
-    inn.host.Gl.program(std.bytes.of_str(vs), std.bytes.of_str(source))
+    client.host.Gl.program(std.bytes.of_str(vs), std.bytes.of_str(source))
 }
 
 // Selects the character program for the characters of this frame.
-pub fn begin(p: u32, cam: rules.camera.Cam) needs { inn.host.Gl } {
-    inn.host.Gl.use_program(p)
-    inn.host.Gl.set(p, std.bytes.of_str("u_view"), -cam.fwd.x, -cam.fwd.y, -cam.fwd.z, 0.0)
+pub fn begin(p: u32, cam: rules.camera.Cam) needs { client.host.Gl } {
+    client.host.Gl.use_program(p)
+    client.host.Gl.set(p, std.bytes.of_str("u_view"), -cam.fwd.x, -cam.fwd.y, -cam.fwd.z, 0.0)
 }
 
 priv fn flag(on: bool) -> f32 {
     if on { 1.0 } else { 0.0 }
 }
 
-priv fn colour(p: u32, name: str, value: u32) needs { inn.host.Gl } {
+priv fn colour(p: u32, name: str, value: u32) needs { client.host.Gl } {
     let c = rules.mesh.rgb(value)
-    inn.host.Gl.set(p, std.bytes.of_str(name), c.x, c.y, c.z, 1.0)
+    client.host.Gl.set(p, std.bytes.of_str(name), c.x, c.y, c.z, 1.0)
 }
 
 // Draws one character with the colours of their Look and the coordinates of their head.
-pub fn draw(p: u32, character: rules.characters.Character, opened: f32) needs { inn.host.Gl } {
+pub fn draw(p: u32, character: rules.characters.Character, opened: f32) needs { client.host.Gl } {
     colour(p, "u_skin", character.look.skin)
     colour(p, "u_hair", character.look.hair)
     colour(p, "u_dress", character.look.dress)
@@ -366,18 +366,18 @@ pub fn draw(p: u32, character: rules.characters.Character, opened: f32) needs { 
     colour(p, "u_apron", character.look.apron_colour)
     let h = character.head
     let f = character.facing
-    inn.host.Gl.set(p, std.bytes.of_str("u_head"), h.x, h.y, h.z, opened)
-    inn.host.Gl.set(p, std.bytes.of_str("u_head_facing"), f.x, f.y, f.z, 0.0)
+    client.host.Gl.set(p, std.bytes.of_str("u_head"), h.x, h.y, h.z, opened)
+    client.host.Gl.set(p, std.bytes.of_str("u_head_facing"), f.x, f.y, f.z, 0.0)
     let look = character.look
-    inn.host.Gl.set(p, std.bytes.of_str("u_head_shape"), look.head_width / 2.0, look.head_depth / 2.0,
+    client.host.Gl.set(p, std.bytes.of_str("u_head_shape"), look.head_width / 2.0, look.head_depth / 2.0,
         flag(look.hair_style == .PinnedUp), flag(look.face == .Lined))
     let scale = rules.characters.scale_of(look.stature)
-    inn.host.Gl.set(p, std.bytes.of_str("u_eyes"), flag(look.eyes == .Small), scale, 0.0, 0.0)
+    client.host.Gl.set(p, std.bytes.of_str("u_eyes"), flag(look.eyes == .Small), scale, 0.0, 0.0)
     let body = character.body
     let seated = if character.seated { 1.0 } else { 0.0 }
-    inn.host.Gl.set(p, std.bytes.of_str("u_body"), body.root.x, body.root.y, body.root.z, look.build_width)
-    inn.host.Gl.set(p, std.bytes.of_str("u_body_pose"), body.facing_x, seated, body.facing_z, 1.0)
-    inn.host.Gl.set(p, std.bytes.of_str("u_body_arms"), character.arm_right, character.arm_left, flag(look.apron), 0.0)
-    inn.host.Gl.set(p, std.bytes.of_str("u_body_depth"), rules.characters.body_depth(look.build_width), 0.0, 0.0, 0.0)
-    inn.host.Gl.draw_range(character.start, character.end - character.start)
+    client.host.Gl.set(p, std.bytes.of_str("u_body"), body.root.x, body.root.y, body.root.z, look.build_width)
+    client.host.Gl.set(p, std.bytes.of_str("u_body_pose"), body.facing_x, seated, body.facing_z, 1.0)
+    client.host.Gl.set(p, std.bytes.of_str("u_body_arms"), character.arm_right, character.arm_left, flag(look.apron), 0.0)
+    client.host.Gl.set(p, std.bytes.of_str("u_body_depth"), rules.characters.body_depth(look.build_width), 0.0, 0.0, 0.0)
+    client.host.Gl.draw_range(character.start, character.end - character.start)
 }

@@ -1,5 +1,5 @@
 // Soft glow from the fire and candles, and ACES filmic tone mapping.
-namespace inn.glow
+namespace client.glow
 
 @derive(Copy)
 pub struct Glow { pub blur: u32, pub finish: u32, pub layout: u32 }
@@ -83,44 +83,44 @@ void main() {
 }
 """
 
-pub fn create() -> Glow needs { inn.host.Gl } {
+pub fn create() -> Glow needs { client.host.Gl } {
     Glow {
-        blur: inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(BLUR)),
-        finish: inn.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FINISH)),
-        layout: inn.host.Gl.layout(),
+        blur: client.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(BLUR)),
+        finish: client.host.Gl.program(std.bytes.of_str(VS), std.bytes.of_str(FINISH)),
+        layout: client.host.Gl.layout(),
     }
 }
 
-pub fn finish(g: Glow, w: u32, h: u32, flicker: f32, neutral: bool) needs { inn.host.Gl } {
+pub fn finish(g: Glow, w: u32, h: u32, flicker: f32, neutral: bool) needs { client.host.Gl } {
     let bw = if w / 4 > 0 { w / 4 } else { 1 }
     let bh = if h / 4 > 0 { h / 4 } else { 1 }
-    inn.host.Gl.bind_layout(g.layout)
+    client.host.Gl.bind_layout(g.layout)
 
     let b = g.blur
-    inn.host.Gl.use_program(b)
-    inn.host.Gl.post(2)
+    client.host.Gl.use_program(b)
+    client.host.Gl.post(2)
     let hearth = rules.mesh.rgb(rules.mesh.HEARTH)
     let ember = rules.mesh.rgb(rules.mesh.EMBER)
-    inn.host.Gl.set(b, std.bytes.of_str("u_hearth_colour"), hearth.x, hearth.y, hearth.z, 0.0)
-    inn.host.Gl.set(b, std.bytes.of_str("u_ember_colour"), ember.x, ember.y, ember.z, 0.0)
-    inn.host.Gl.set_texture(b, std.bytes.of_str("u_source"), 0, 1)
-    inn.host.Gl.set(b, std.bytes.of_str("u_pass"), 1.35 / bw.to_f32(), 0.0, 1.0, 0.0)
-    inn.host.Gl.draw(3)
+    client.host.Gl.set(b, std.bytes.of_str("u_hearth_colour"), hearth.x, hearth.y, hearth.z, 0.0)
+    client.host.Gl.set(b, std.bytes.of_str("u_ember_colour"), ember.x, ember.y, ember.z, 0.0)
+    client.host.Gl.set_texture(b, std.bytes.of_str("u_source"), 0, 1)
+    client.host.Gl.set(b, std.bytes.of_str("u_pass"), 1.35 / bw.to_f32(), 0.0, 1.0, 0.0)
+    client.host.Gl.draw(3)
 
-    inn.host.Gl.post(3)
-    inn.host.Gl.set_texture(b, std.bytes.of_str("u_source"), 0, 2)
-    inn.host.Gl.set(b, std.bytes.of_str("u_pass"), 0.0, 1.35 / bh.to_f32(), 0.0, 0.0)
-    inn.host.Gl.draw(3)
+    client.host.Gl.post(3)
+    client.host.Gl.set_texture(b, std.bytes.of_str("u_source"), 0, 2)
+    client.host.Gl.set(b, std.bytes.of_str("u_pass"), 0.0, 1.35 / bh.to_f32(), 0.0, 0.0)
+    client.host.Gl.draw(3)
 
     let f = g.finish
-    inn.host.Gl.use_program(f)
-    inn.host.Gl.post(0)
-    inn.host.Gl.set_texture(f, std.bytes.of_str("u_source"), 0, 3)
-    inn.host.Gl.set_texture(f, std.bytes.of_str("u_scene"), 1, 1)
-    inn.host.Gl.set(f, std.bytes.of_str("u_hearth_colour"), hearth.x, hearth.y, hearth.z, 0.0)
+    client.host.Gl.use_program(f)
+    client.host.Gl.post(0)
+    client.host.Gl.set_texture(f, std.bytes.of_str("u_source"), 0, 3)
+    client.host.Gl.set_texture(f, std.bytes.of_str("u_scene"), 1, 1)
+    client.host.Gl.set(f, std.bytes.of_str("u_hearth_colour"), hearth.x, hearth.y, hearth.z, 0.0)
     // Neutral review light shows the assets with their own colours.
     let strength = if neutral { 0.0f32 } else { flicker }
-    inn.host.Gl.set(f, std.bytes.of_str("u_flicker"), strength, 0.0, 0.0, 0.0)
-    inn.host.Gl.draw(3)
-    inn.host.Gl.post(4)
+    client.host.Gl.set(f, std.bytes.of_str("u_flicker"), strength, 0.0, 0.0, 0.0)
+    client.host.Gl.draw(3)
+    client.host.Gl.post(4)
 }

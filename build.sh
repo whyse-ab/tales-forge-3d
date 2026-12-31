@@ -25,5 +25,5 @@ else
     blood lint
 fi
 mkdir -p web
-blood build inn --target wasm32-unknown-unknown --emit cdylib --release -o web/inn.wasm
-echo "Built web/inn.wasm with Blood $have"
+blood build client --target wasm32-unknown-unknown --emit cdylib --release -o web/client.wasm
+echo "Built web/client.wasm with Blood $have"
