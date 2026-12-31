@@ -273,6 +273,7 @@ try {
         { view: "side", title: "Stopping, side view", brenna: false, change: 2 },
         { view: "side", title: "Slow walk 91_10, side view", brenna: false, change: 4 },
         { view: "side", title: "Run 139_10, side view", brenna: false, change: 5 },
+        { view: "play", title: "Run 139_10, play camera, middle zoom", brenna: false, change: 5 },
         { view: "side", title: "Woman walk 144_33, side view", brenna: true, change: 6 },
         { view: "front", title: "Turning in place 90 degrees, front view", brenna: false, change: 3 },
         { view: "side", title: "Sit 143_18 on inn chair, side view", brenna: false, change: 7, seconds: 2.50 },

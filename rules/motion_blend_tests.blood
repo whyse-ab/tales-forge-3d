@@ -64,7 +64,9 @@ test "each walker's speed chooses its dominant gait and changes blend smoothly" 
         let w = stress.walkers[i]
         let look = rules.characters.stress_look(w.seed, i)
         let m = rules.gait_curves.mix(w.radius * w.speed, look.stature)
-        assert m.slow > 0.5 && m.slow > m.walk && m.slow > m.run && m.slow > m.idle
+        assert m.walk > 0.5 && m.walk > m.slow && m.walk > m.run && m.walk > m.idle
+        let slow = rules.gait_curves.mix(rules.gait_curves_data.SLOW_WALK_SPEED, look.stature)
+        assert slow.slow > 0.99
     }
     for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
         let walk = rules.gait_curves.mix(rules.footsteps.WALK_SPEED, look.stature)
@@ -114,7 +116,19 @@ test "new fitted gaits stay within their recorded fit error of the source clips"
             // At the measured speed of its clip, the game shows that clip.
             let shared = phase - rules.gait_curves.source_phase(gait, 0.0)
             let shown = rules.gait_curves.pose(shared, gait_speed(gait), look)
-            assert difference(shown, p) < 0.0001
+            if gait == rules.gait_curves.Gait.Run {
+                // Running keeps the fitted clip, but each upper arm goes farther back.
+                assert difference(shown, p, 1, rules.skeleton.LEFT_UPPER_ARM) < 0.0001
+                assert difference(shown, p, rules.skeleton.LEFT_FOREARM, rules.skeleton.RIGHT_UPPER_ARM) < 0.0001
+                assert difference(shown, p, rules.skeleton.RIGHT_FOREARM, 16) < 0.0001
+                for b in [rules.skeleton.LEFT_UPPER_ARM, rules.skeleton.RIGHT_UPPER_ARM] {
+                    assert shown[b].pitch > p[b].pitch
+                    assert std.f32.abs(turn(shown[b].yaw, p[b].yaw)) < 0.0001
+                    assert std.f32.abs(turn(shown[b].roll, p[b].roll)) < 0.0001
+                }
+            } else {
+                assert difference(shown, p) < 0.0001
+            }
         }
     }
 }
@@ -193,7 +207,7 @@ test "half and double walking speed give strides between the fitted gaits" {
                 let t = (std.f32.min(speed, walking) - walk_speed) / (run_speed - walk_speed)
                 let base = std.f32.lerp(walk, rules.gait_curves_data.RUN_STRIDE, t)
                 let u = std.f32.clamp((speed - walking) / (run_speed - walking), 0.0, 1.0)
-                std.f32.lerp(base, rules.gait_curves_data.RUN_STRIDE * 1.25, u * u * (3.0 - 2.0 * u))
+                std.f32.lerp(base, rules.gait_curves_data.RUN_STRIDE * rules.gait_curves_data.RUN_STRIDE_FACTOR, u * u * (3.0 - 2.0 * u))
             }
             let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
             let (stride, cadence) = measure(f, look, speed, .None)
@@ -430,6 +444,10 @@ test "Brenna walking to the hearth uses the woman walk and keeps her boots on th
     let dt = 1.0f32 / 60.0
     let compared: u64 = 0
     let different: u64 = 0
+    let hand_low = [100.0f32, 100.0f32]
+    let hand_high = [-100.0f32, -100.0f32]
+    let arm_low = [100.0f32, 100.0f32]
+    let arm_high = [-100.0f32, -100.0f32]
     let arrived = false
     for _ in 0..1800 {
         rules.walk.step(mut w, inn, rules.footsteps.WALK_SPEED * dt)
@@ -447,6 +465,9 @@ test "Brenna walking to the hearth uses the woman walk and keeps her boots on th
             let idle = rules.gait_curves.single(.Idle, f.idle_phase, look)
             let apart = 0.0f32
             for b in 1u64..10u64 {
+                if b == rules.skeleton.LEFT_UPPER_ARM || b == rules.skeleton.RIGHT_UPPER_ARM {
+                    continue
+                }
                 for c in 0u64..3u64 {
                     let rest = m.idle * angle(idle[b], c) + m.slow * angle(slow[b], c) + m.run * angle(run[b], c)
                     let own = rest + m.walk * angle(woman[b], c)
@@ -454,6 +475,24 @@ test "Brenna walking to the hearth uses the woman walk and keeps her boots on th
                     assert std.f32.abs(turn(angle(p[b], c), own)) < 0.001
                     apart = std.f32.max(apart, std.f32.abs(turn(angle(p[b], c), other)))
                 }
+            }
+            // Brenna swings her arms away from her skirt and brings each hand forward.
+            let world = rules.skeleton.solve(rules.characters.body_plan(look), p)
+            let root = world[rules.skeleton.ROOT]
+            let scale = rules.characters.scale_of(look.stature)
+            for i in 0u64..2u64 {
+                let upper = if i == 0 { rules.skeleton.LEFT_UPPER_ARM } else { rules.skeleton.RIGHT_UPPER_ARM }
+                let thigh = if i == 0 { rules.skeleton.LEFT_THIGH } else { rules.skeleton.RIGHT_THIGH }
+                let side = if i == 0 { -1.0f32 } else { 1.0f32 }
+                let shoulder = world[upper].origin
+                let arm = local_point(root, world[upper + 1].origin, shoulder, scale)
+                let hand = local_point(root, world[upper + 2].origin, world[thigh].origin, scale)
+                assert side * arm.x > 0.04
+                let swing = std.f32.atan2(arm.z, -arm.y)
+                arm_low[i] = std.f32.min(arm_low[i], swing)
+                arm_high[i] = std.f32.max(arm_high[i], swing)
+                hand_low[i] = std.f32.min(hand_low[i], hand.z)
+                hand_high[i] = std.f32.max(hand_high[i], hand.z)
             }
             compared += 1
             if apart > 0.01 { different += 1 }
@@ -466,6 +505,13 @@ test "Brenna walking to the hearth uses the woman walk and keeps her boots on th
     assert arrived
     assert compared > 30
     assert different > 10
+    for i in 0u64..2u64 {
+        assert hand_high[i] > 0.20
+        assert hand_low[i] < 0.10
+        assert arm_high[i] > 0.15
+        assert arm_low[i] < -0.15
+        assert arm_high[i] - arm_low[i] < 0.65
+    }
 }
 
 test "stature chooses the woman's walk and a skirt does not" {
@@ -518,22 +564,48 @@ test "stress walkers turn no more than a normal walking turn" {
                 let bend = std.f32.abs(turn(rules.stress.yaw(w, t + dt), rules.stress.yaw(w, t)))
                 // The straight chord is a little shorter than the arc walked in dt.
                 assert bend / distance <= normal_walking_turn + 0.001
-                assert distance / dt > 0.4 && distance / dt <= rules.footsteps.WALK_SPEED
+                assert distance / dt > 0.4 && distance / dt <= rules.footsteps.WALK_SPEED * 1.05 + 0.001
             }
+        }
+    }
+}
+
+test "stress walkers move at walking pace with the same gait mix as the inn player" {
+    let target = rules.footsteps.WALK_SPEED
+    for seed in [0u32, 1u32, 162u32] {
+        let scene = rules.stress.generate(seed, 0, 1.0, false)
+        for i in 0..scene.walkers.len() {
+            let w = scene.walkers[i]
+            let linear = w.radius * w.speed
+            assert std.f32.abs(linear - target) <= target * 0.05 + 0.0001
+            let look = rules.characters.stress_look(w.seed, i)
+            let inn_look = if look.stature == rules.characters.WOMAN_STATURE {
+                rules.characters.brenna_look(1)
+            } else {
+                rules.characters.player_look()
+            }
+            let a = rules.gait_curves.mix(linear, look.stature)
+            let b = rules.gait_curves.mix(linear, inn_look.stature)
+            assert std.f32.abs(a.idle - b.idle) < 0.00001
+            assert std.f32.abs(a.slow - b.slow) < 0.00001
+            assert std.f32.abs(a.walk - b.walk) < 0.00001
+            assert std.f32.abs(a.run - b.run) < 0.00001
         }
     }
 }
 
 // Range of the forward angle of each upper arm over one cycle, in radians.
 priv fn arm_ranges(look: rules.characters.Look, speed: f32) -> [f32; 2] {
+    let uppers = [rules.skeleton.LEFT_UPPER_ARM, rules.skeleton.RIGHT_UPPER_ARM]
+    let forearms = [rules.skeleton.LEFT_FOREARM, rules.skeleton.RIGHT_FOREARM]
     let low = [100.0f32, 100.0f32]
     let high = [-100.0f32, -100.0f32]
     for k in 0..32 {
         let p = rules.gait_curves.pose(k.to_f32() / 32.0, speed, look)
         let w = rules.skeleton.solve(rules.characters.body_plan(look), p)
         for i in 0u64..2u64 {
-            let upper = w[4 + 3 * i].origin
-            let elbow = w[5 + 3 * i].origin
+            let upper = w[uppers[i]].origin
+            let elbow = w[forearms[i]].origin
             let a = std.f32.atan2(elbow.z - upper.z, upper.y - elbow.y)
             low[i] = std.f32.min(low[i], a)
             high[i] = std.f32.max(high[i], a)
@@ -542,22 +614,69 @@ priv fn arm_ranges(look: rules.characters.Look, speed: f32) -> [f32; 2] {
     [high[0] - low[0], high[1] - low[1]]
 }
 
-test "running has a flight phase between longer strides" {
+// Forward-and-back travel of each hand relative to the hips over one cycle, in metres.
+priv fn hand_ranges(look: rules.characters.Look, speed: f32) -> [f32; 2] {
+    let hands = [rules.skeleton.LEFT_HAND, rules.skeleton.RIGHT_HAND]
+    let low = [100.0f32, 100.0f32]
+    let high = [-100.0f32, -100.0f32]
+    for k in 0..32 {
+        let p = rules.gait_curves.pose(k.to_f32() / 32.0, speed, look)
+        let w = rules.skeleton.solve(rules.characters.body_plan(look), p)
+        let hips_z = w[rules.skeleton.HIPS].origin.z
+        for i in 0u64..2u64 {
+            let dz = w[hands[i]].origin.z - hips_z
+            low[i] = std.f32.min(low[i], dz)
+            high[i] = std.f32.max(high[i], dz)
+        }
+    }
+    [high[0] - low[0], high[1] - low[1]]
+}
+
+// Average forward offset of the upper chest (shoulder line) relative to the hips over one cycle, in metres.
+priv fn chest_lean(look: rules.characters.Look, speed: f32) -> f32 {
+    let total = 0.0f32
+    for k in 0..16 {
+        let f = rules.footsteps.review(0.0, 0.0, 0.0, rules.characters.scale_of(look.stature), look.build_width, k.to_f32() / 16.0, speed, look.stature)
+        let w = solved(f, look)
+        let chest_top_z = 0.5 * (w[rules.skeleton.LEFT_UPPER_ARM].origin.z + w[rules.skeleton.RIGHT_UPPER_ARM].origin.z)
+        total += chest_top_z - w[rules.skeleton.HIPS].origin.z
+    }
+    total / 16.0
+}
+
+test "running has a flight phase between longer strides and walking keeps a foot down" {
     let dt = 1.0f32 / 240.0
-    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+    let scene = rules.stress.generate(1, 0, 1.0, false)
+    for idx in [0u64, 1u64] {
+        let look = rules.characters.stress_look(scene.walkers[idx].seed, idx)
         let speed = rules.gait_curves_data.RUN_SPEED
         let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
-        let count: u64 = 0
+        let flights: u64 = 0
+        let steps: u64 = 0
+        let step_had_flight = false
+        let prev_active = f.active
         let airborne = false
         for frame in 1..=240 {
             rules.footsteps.update(mut f, 0.0, speed * dt * frame.to_f32(), 0.0, dt)
             let p = character(f, look)
             let now = rules.gait_curves.lowest_boot_y(p, look) > 0.005
-            if frame > 60 && now && !airborne { count += 1 }
+            if frame > 60 {
+                if f.active != prev_active {
+                    if steps > 0 {
+                        assert step_had_flight
+                    }
+                    steps += 1
+                    step_had_flight = false
+                }
+                if now { step_had_flight = true }
+                if now && !airborne { flights += 1 }
+            }
+            prev_active = f.active
             airborne = now
             feet_on_floor(f, look)
         }
-        assert count >= 2
+        assert steps >= 2
+        assert flights >= 2
         let walk = if look.stature == rules.characters.WOMAN_STATURE {
             rules.gait_curves_data.WOMAN_WALK_STRIDE
         } else {
@@ -565,44 +684,89 @@ test "running has a flight phase between longer strides" {
         }
         assert rules.gait_curves.stride(speed, look.stature) > walk * 1.4
         assert rules.gait_curves.stride(speed, look.stature) > rules.gait_curves_data.RUN_STRIDE
+
+        // At walking speed, no frame has both soles more than 5 mm off the ground.
+        let wf = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+        let walk_speed = rules.footsteps.WALK_SPEED
+        for frame in 1..=240 {
+            rules.footsteps.update(mut wf, 0.0, walk_speed * dt * frame.to_f32(), 0.0, dt)
+            let p = character(wf, look)
+            assert rules.gait_curves.lowest_boot_y(p, look) <= 0.005
+        }
     }
 }
 
 test "running leans forward with a level head and bent arms against the legs" {
-    let look = rules.characters.player_look()
-    let speed = rules.gait_curves_data.RUN_SPEED
-    let together = 0.0f32
-    let opposite = 0.0f32
+    let scene = rules.stress.generate(1, 0, 1.0, false)
+    let look = rules.characters.stress_look(scene.walkers[0].seed, 0)
+    let walk_speed = rules.gait_curves_data.WALK_SPEED
+    let run_speed = rules.gait_curves_data.RUN_SPEED
+    let mid_speed = 0.5 * (walk_speed + run_speed)
+
+    // Lean blends smoothly from upright at walk speed to forward at run speed.
+    let walk_lean = chest_lean(look, walk_speed)
+    let mid_lean = chest_lean(look, mid_speed)
+    let run_lean = chest_lean(look, run_speed)
+    assert std.f32.abs(walk_lean) < 0.005
+    assert run_lean > 0.02
+    assert mid_lean > walk_lean && mid_lean < run_lean
+    let prev_lean = walk_lean
+    for step in 1..=8 {
+        let s = walk_speed + (run_speed - walk_speed) * step.to_f32() / 8.0
+        let cur = chest_lean(look, s)
+        assert cur >= prev_lean - 0.001
+        assert cur - prev_lean < 0.02
+        prev_lean = cur
+    }
+
+    let elbow_together = 0.0f32
+    let elbow_opposite = 0.0f32
+    let wrist_together = 0.0f32
+    let wrist_opposite = 0.0f32
     for k in 0..16 {
-        let f = rules.footsteps.review(0.0, 0.0, 0.0, rules.characters.scale_of(look.stature), look.build_width, k.to_f32() / 16.0, speed, look.stature)
+        let f = rules.footsteps.review(0.0, 0.0, 0.0, rules.characters.scale_of(look.stature), look.build_width, k.to_f32() / 16.0, run_speed, look.stature)
         let w = solved(f, look)
         let hips = w[rules.skeleton.HIPS].origin
+        let chest = w[rules.skeleton.CHEST].origin
         let head = w[rules.skeleton.HEAD].origin
+        assert chest.z - hips.z > 0.003
+        assert w[rules.skeleton.CHEST].up.z > 0.15
         assert head.z - hips.z > 0.04
         assert std.f32.abs(w[rules.skeleton.HEAD].up.z) < 0.06
         let legs = w[rules.skeleton.LEFT_FOOT].origin.z - w[rules.skeleton.RIGHT_FOOT].origin.z
-        let left = w[5].origin.z - w[4].origin.z
-        let right = w[8].origin.z - w[7].origin.z
-        together += legs * (left - right)
-        opposite += std.f32.abs(legs * (left - right))
+        let left_elbow = w[rules.skeleton.LEFT_FOREARM].origin.z - w[rules.skeleton.LEFT_UPPER_ARM].origin.z
+        let right_elbow = w[rules.skeleton.RIGHT_FOREARM].origin.z - w[rules.skeleton.RIGHT_UPPER_ARM].origin.z
+        elbow_together += legs * (left_elbow - right_elbow)
+        elbow_opposite += std.f32.abs(legs * (left_elbow - right_elbow))
+        let left_wrist = w[rules.skeleton.LEFT_HAND].origin.z - w[rules.skeleton.LEFT_UPPER_ARM].origin.z
+        let right_wrist = w[rules.skeleton.RIGHT_HAND].origin.z - w[rules.skeleton.RIGHT_UPPER_ARM].origin.z
+        wrist_together += legs * (left_wrist - right_wrist)
+        wrist_opposite += std.f32.abs(legs * (left_wrist - right_wrist))
         let p = character(f, look)
-        assert p[5].pitch < -0.8
-        assert p[8].pitch < -0.8
+        assert p[rules.skeleton.LEFT_FOREARM].pitch < -0.8
+        assert p[rules.skeleton.RIGHT_FOREARM].pitch < -0.8
     }
-    // Over the cycle, each arm pumps against the leg on the same side.
-    assert together < -0.8 * opposite
+    // Over the cycle, each elbow and wrist pumps against the leg on the same side.
+    assert elbow_together < -0.8 * elbow_opposite
+    assert wrist_together < -0.8 * wrist_opposite
 }
 
 test "Brenna swings both arms softly and less than the man walks" {
     let man = rules.characters.player_look()
     let woman = rules.characters.brenna_look(1)
+    let min_fraction = 0.5f32
     let men = arm_ranges(man, rules.gait_curves_data.WALK_SPEED)
+    let men_hands = hand_ranges(man, rules.gait_curves_data.WALK_SPEED)
     for speed in [rules.gait_curves_data.WOMAN_WALK_SPEED, rules.footsteps.WALK_SPEED] {
         let women = arm_ranges(woman, speed)
+        let women_hands = hand_ranges(woman, speed)
         let moving_man = if speed == rules.footsteps.WALK_SPEED { arm_ranges(man, speed) } else { men }
+        let moving_man_hands = if speed == rules.footsteps.WALK_SPEED { hand_ranges(man, speed) } else { men_hands }
         for i in 0u64..2u64 {
             assert women[i] > 0.35
             assert women[i] < moving_man[i]
+            assert women_hands[i] >= moving_man_hands[i] * min_fraction
+            assert women_hands[i] < moving_man_hands[i]
         }
     }
 }
@@ -630,4 +794,136 @@ test "stopping a run during flight lowers both feet smoothly" {
             assert flat(f.feet[i].pos, rules.footsteps.home(f, i)) < 0.001
         }
     }
+}
+
+// Position of a point in the frame of a bone, relative to origin, in reference units.
+priv fn local_point(frame: rules.skeleton.BoneTransform, point: rules.mesh.V3, origin: rules.mesh.V3, scale: f32) -> rules.mesh.V3 {
+    let x = point.x - origin.x
+    let y = point.y - origin.y
+    let z = point.z - origin.z
+    rules.mesh.v3(
+        (x * frame.right.x + y * frame.right.y + z * frame.right.z) / scale,
+        (x * frame.up.x + y * frame.up.y + z * frame.up.z) / scale,
+        (x * frame.forward.x + y * frame.forward.y + z * frame.forward.z) / scale,
+    )
+}
+
+test "running swings each wrist behind its hip and keeps both wrists below the chest" {
+    let scene = rules.stress.generate(1, 0, 1.0, false)
+    assert scene.walkers.len() > 0
+    for i in 0..scene.walkers.len() {
+        let look = rules.characters.stress_look(scene.walkers[i].seed, i)
+        let behind = [false, false]
+        for k in 0..16 {
+            let p = rules.gait_curves.pose(k.to_f32() / 16.0, rules.gait_curves_data.RUN_SPEED, look)
+            let w = rules.skeleton.solve(rules.characters.body_plan(look), p)
+            let chest = 0.5 * (w[rules.skeleton.CHEST].origin.y + w[rules.skeleton.HEAD].origin.y)
+            for side in 0u64..2u64 {
+                let wrist = if side == 0 { rules.skeleton.LEFT_HAND } else { rules.skeleton.RIGHT_HAND }
+                let hip = if side == 0 { rules.skeleton.LEFT_THIGH } else { rules.skeleton.RIGHT_THIGH }
+                assert w[wrist].origin.y < chest
+                if w[wrist].origin.z < w[hip].origin.z {
+                    behind[side] = true
+                }
+            }
+        }
+        assert behind[0] && behind[1]
+    }
+}
+
+test "walking keeps the upper-arm angles of the fitted curves" {
+    let scene = rules.stress.generate(1, 0, 1.0, false)
+    assert scene.walkers.len() > 0
+    for i in 0..scene.walkers.len() {
+        let walker = scene.walkers[i]
+        let look = rules.characters.stress_look(walker.seed, i)
+        let walk = if look.stature == rules.characters.WOMAN_STATURE {
+            rules.gait_curves.Gait.WomanWalk
+        } else {
+            rules.gait_curves.Gait.Walk
+        }
+        for speed in [gait_speed(walk), rules.footsteps.WALK_SPEED] {
+            let m = rules.gait_curves.mix(speed, look.stature)
+            for k in 0..8 {
+                let phase = k.to_f32() / 8.0
+                let a = rules.gait_curves.single(walk, rules.gait_curves.source_phase(walk, phase), look)
+                let r = rules.gait_curves.single(.Run, rules.gait_curves.source_phase(.Run, phase), look)
+                for transition in [0.5f32, 1.0f32] {
+                    let idle = rules.gait_curves.single(.Idle, 0.0, look)
+                    let p = rules.gait_curves.blended(phase, speed, transition, look, 0.0, 0.0, 0.0, 0.0)
+                    for b in [rules.skeleton.LEFT_UPPER_ARM, rules.skeleton.RIGHT_UPPER_ARM] {
+                        for c in 0u64..3u64 {
+                            let expected = transition * (m.walk * angle(a[b], c) + m.run * angle(r[b], c))
+                                + (1.0 - transition) * angle(idle[b], c)
+                            assert std.f32.abs(angle(p[b], c) - expected) < 0.0001
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The cloak of a moving character, in the frame of its chest.
+priv fn moving_cloak(look: rules.characters.Look, speed: f32) -> Vec<rules.mesh.V3> {
+    let scale = rules.characters.scale_of(look.stature)
+    let f = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, 0.25, speed, look.stature)
+    let mesh: Vec<f32> = []
+    let cs: Vec<rules.characters.Character> = []
+    rules.characters.walking(mut mesh, f, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look, mut cs)
+    let p = rules.characters.walking_pose(f, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look)
+    let chest = rules.skeleton.solve(rules.characters.body_plan(look), p)[rules.skeleton.CHEST]
+    let cloak: Vec<rules.mesh.V3> = []
+    for i in 0..(mesh.len() / rules.mesh.STRIDE) {
+        let k = i * rules.mesh.STRIDE
+        if mesh[k + 9] == rules.mesh.CHARACTER_CLOAK {
+            cloak.push(local_point(chest, rules.mesh.v3(mesh[k], mesh[k + 1], mesh[k + 2]), chest.origin, scale))
+        }
+    }
+    move cloak
+}
+
+// The frontmost cloak point on one side, between the waist and the elbows.
+priv fn cloak_front(cloak: [rules.mesh.V3], side: f32) -> f32 {
+    let front = -100.0f32
+    let band = rules.character_surface.BODY_TOP - 0.36 - rules.character_surface.BELT_Y
+    for v in cloak {
+        if side * v.x > 0.0 && std.f32.abs(v.y - band) < 0.02 {
+            front = std.f32.max(front, v.z)
+        }
+    }
+    assert front > -100.0
+    front
+}
+
+test "running opens the cloak at the sides and walking keeps its usual shape" {
+    let scene = rules.stress.generate(1, 0, 1.0, false)
+    let checked: u64 = 0
+    for i in 0..scene.walkers.len() {
+        let look = rules.characters.stress_look(scene.walkers[i].seed, i)
+        if look.apron {
+            continue
+        }
+        checked += 1
+        let walking = moving_cloak(look, rules.footsteps.WALK_SPEED)
+        let running = moving_cloak(look, rules.gait_curves_data.RUN_SPEED)
+        let usual: Vec<f32> = []
+        rules.character_shells.cloak_shell(mut usual, rules.mesh.v3(0.0, -rules.character_surface.BELT_Y, 0.0), 0.0, look, false, 0.0, 0.0)
+        assert walking.len() > 0
+        assert walking.len() == usual.len() / rules.mesh.STRIDE
+        for j in 0..walking.len() {
+            let k = j * rules.mesh.STRIDE
+            assert std.f32.abs(walking[j].x - usual[k]) < 0.0001
+            assert std.f32.abs(walking[j].y - usual[k + 1]) < 0.0001
+            assert std.f32.abs(walking[j].z - usual[k + 2]) < 0.0001
+        }
+        for side in [-1.0f32, 1.0f32] {
+            let covered = cloak_front(walking, side)
+            let opened = cloak_front(running, side)
+            // Walking covers the front of each side; running pulls the cloak back toward the sides.
+            assert covered > 0.10
+            assert opened < covered - 0.10
+        }
+    }
+    assert checked > 0
 }

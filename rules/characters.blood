@@ -423,6 +423,7 @@ pub fn build_standing(
     look: Look,
     mut characters: Vec<Character>,
     walk_amount: f32 = 0.0,
+    run: f32 = 0.0,
 ) {
     let begin = out.len()
     let scale = scale_of(look.stature)
@@ -482,7 +483,7 @@ pub fn build_standing(
     if look.apron {
         rules.character_shells.apron_shell(mut out, rules.mesh.v3(0.0, -belt_y, 0.0), 0.0, look)
     } else {
-        rules.character_shells.cloak_shell(mut out, rules.mesh.v3(0.0, -belt_y, 0.0), 0.0, look, false, 0.0)
+        rules.character_shells.cloak_shell(mut out, rules.mesh.v3(0.0, -belt_y, 0.0), 0.0, look, false, 0.0, run)
     }
     rules.skeleton.transform_mesh(mut out, shell_start, chest_tf, scale)
     if look.skirt && look.apron {
@@ -531,7 +532,8 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, arm_swing: f32, arm
 // A standing or walking character whose feet reach the world targets in steps.
 pub fn walking(mut out: Vec<f32>, steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, sway: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0, idle_offset: f32 = 0.0, frozen: bool = false, talk_weight: f32 = 0.0, talk_phase: f32 = 0.0) {
     let pose = walking_pose(steps, x, z, yaw, sway, arm_r, turn, look, arm_l, idle_offset, frozen, talk_weight, talk_phase)
-    build_standing(mut out, pose, look, mut characters, steps.blend)
+    let run = rules.gait_curves.run_amount(steps.speed) * steps.blend
+    build_standing(mut out, pose, look, mut characters, steps.blend, run)
     if talk_weight > 0.0 {
         let last = characters.len() - 1
         characters[last].clip = .Some(.TalkExplain)

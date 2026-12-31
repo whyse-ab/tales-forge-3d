@@ -89,13 +89,15 @@ pub fn generate(seed: u32, tree_count: u32, leaves: f32, shadows: bool) -> Clear
     let xs = [10.0f32, 3.0, 10.0, 17.0, 3.0, 17.0, 3.0, 7.7, 12.3, 17.0]
     let zs = [10.0f32, 3.0, 3.0, 3.0, 10.0, 10.0, 17.0, 17.0, 17.0, 17.0]
     for i in 0..CHARACTERS {
+        let radius = 2.0 + random(i, 3, seed) * 0.1
+        // Linear speed matches WALK_SPEED with a random spread of at most +/-5%.
+        let pace = rules.footsteps.WALK_SPEED * (0.95 + random(i, 5, seed) * 0.10)
         walkers.push(Walker {
             x: xs[i] + (random(i, 1, seed) - 0.5) * 0.4,
             z: zs[i] + (random(i, 2, seed) - 0.5) * 0.4,
-            radius: 2.0 + random(i, 3, seed) * 0.1,
+            radius: radius,
             phase: random(i, 4, seed) * std.f32.TAU,
-            // Angular speed for a walking pace of 0.52 to 0.57 m/s.
-            speed: (0.52 + random(i, 5, seed) * 0.05) / (2.0 + random(i, 3, seed) * 0.1),
+            speed: pace / radius,
             seed: own_seed(seed, i.to_u32() + 1, 0),
         })
     }

@@ -40,7 +40,7 @@ priv fn gait_stride(gait: Gait) -> f32 {
         .Walk => rules.gait_curves_data.WALK_STRIDE,
         .WomanWalk => rules.gait_curves_data.WOMAN_WALK_STRIDE,
         // Flight adds distance to the short, quick steps of the captured run.
-        .Run => rules.gait_curves_data.RUN_STRIDE * 1.25,
+        .Run => rules.gait_curves_data.RUN_STRIDE * rules.gait_curves_data.RUN_STRIDE_FACTOR,
     }
 }
 
@@ -150,6 +150,16 @@ pub fn pose(phase: f32, speed: f32, look: rules.characters.Look, idle_phase: f32
     blended(phase, speed, 1.0, look, idle_phase, x, z, yaw)
 }
 
+// Share of the full run above normal walking speed.
+pub fn run_amount(speed: f32) -> f32 {
+    let walking = rules.footsteps.WALK_SPEED
+    let t = std.f32.clamp((speed - walking) / (rules.gait_curves_data.RUN_SPEED - walking), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+// Backward shift of each running upper arm, in radians.
+priv const RUN_ARM_BACK: f32 = std.f32.PI / 4.0
+
 // transition runs from 0 (idle) to 1 (the gait of this speed) when a character starts and stops.
 pub fn blended(phase: f32, speed: f32, transition: f32, look: rules.characters.Look, idle_phase: f32, x: f32, z: f32, yaw: f32) -> Vec<rules.skeleton.Joint> {
     let v: [f32; 51] = [0.0; 51]
@@ -159,6 +169,10 @@ pub fn blended(phase: f32, speed: f32, transition: f32, look: rules.characters.L
     add(.SlowWalk, phase, transition * m.slow, mut v)
     add(walk_gait(look.stature), phase, transition * m.walk, mut v)
     add(.Run, phase, transition * m.run, mut v)
+    // The running arms move back above walking speed; walking arms keep their forward swing.
+    let back = RUN_ARM_BACK * m.run * transition * run_amount(speed)
+    v[rules.skeleton.LEFT_UPPER_ARM * 3] += back
+    v[rules.skeleton.RIGHT_UPPER_ARM * 3] += back
     build(v, look, x, z, yaw)
 }
 

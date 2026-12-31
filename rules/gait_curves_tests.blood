@@ -42,7 +42,7 @@ priv fn expected_stride(speed: f32, stature: f32) -> f32 {
     let slow_stride = rules.gait_curves_data.SLOW_WALK_STRIDE
     let walk = if stature == rules.characters.WOMAN_STATURE { rules.gait_curves_data.WOMAN_WALK_SPEED } else { rules.gait_curves_data.WALK_SPEED }
     let walk_stride = if stature == rules.characters.WOMAN_STATURE { rules.gait_curves_data.WOMAN_WALK_STRIDE } else { rules.gait_curves_data.WALK_STRIDE }
-    let running = rules.gait_curves_data.RUN_STRIDE * 1.25
+    let running = rules.gait_curves_data.RUN_STRIDE * rules.gait_curves_data.RUN_STRIDE_FACTOR
     let base_speed = std.f32.min(speed, rules.footsteps.WALK_SPEED)
     let base = if base_speed <= slow {
         between(base_speed, 0.0, 0.0, slow, slow_stride)
