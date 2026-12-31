@@ -29,3 +29,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0023](0023-shared-sight-cut-for-the-player-and-brenna.md) | Shared sight cut for the player and Brenna |
 | [0024](0024-human-heights-and-seven-heads-scale.md) | Human heights and seven-heads scale |
 | [0025](0025-quick-build-for-trying-looks.md) | Quick build for trying looks |
+| [0026](0026-blood-upgrade-cadence.md) | Blood upgrade cadence |

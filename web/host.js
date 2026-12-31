@@ -57,6 +57,9 @@ function fail(message) {
   console.error(message);
 }
 
+// Blood 0.0.27 and later retire a wasm instance after a trap, so the game cannot continue.
+window.addEventListener("error", () => fail("The game stopped. Reload the page."));
+
 if (!gl) fail("This browser has no WebGL2.");
 
 let e = null;
