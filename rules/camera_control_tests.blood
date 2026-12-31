@@ -144,7 +144,7 @@ test "the close camera turns around the character and keeps the character in the
 test "the middle view at the bar shows Brenna's face in every quarter on a wide screen" {
     let inn = rules.place.default_inn()
     let b = rules.place.bar(inn)
-    let brenna = rules.place.serving_spot(inn)
+    let brenna = rules.place.serving_spot(inn).get()?
     let player = at(brenna.x, b.z0 - 0.45)
     for aspect in [1.3333334f32, 1.7777778f32] {
         for q in 0..4 {

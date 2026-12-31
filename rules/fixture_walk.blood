@@ -1,8 +1,11 @@
 // Walks to the fixtures of a place, and one arrival for each completed walk.
 namespace rules.fixture_walk
 
-pub fn serving_stranger(place: rules.place_gen.GeneratedPlace) -> rules.walk.FixtureWalk {
-    rules.walk.new(rules.place.serving_spot(place), 3.1416)
+pub fn serving_stranger(place: rules.place_gen.GeneratedPlace) -> Option<rules.walk.FixtureWalk> {
+    match rules.place.serving_spot(place) {
+        .Some(spot) => .Some(rules.walk.new(spot, 3.1416))
+        .None => .None
+    }
 }
 
 pub fn distance(a: rules.place.Spot, b: rules.place.Spot) -> f32 {

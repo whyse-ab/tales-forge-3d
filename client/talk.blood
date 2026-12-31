@@ -3,7 +3,10 @@ namespace client.talk
 
 // The player talks to the serving stranger at the serving fixture, or beside the stranger after the stranger leaves it.
 pub fn can_talk(g: client.Game) -> bool {
-    rules.fixture_walk.can_talk(g.place, g.player.spot, g.stranger, g.talk.live)
+    match g.stranger {
+        .Some(st) => rules.fixture_walk.can_talk(g.place, g.player.spot, st.walk, g.talk.live)
+        .None => false
+    }
 }
 
 @export("command")
@@ -11,7 +14,14 @@ pub fn command(h: u64, character: [u8], command: [u8]) -> u32 {
     let g = std.hot.box_take<client.Game>(h)
     let who = std.text.from_utf8_lossy(character)
     let line = std.text.from_utf8_lossy(command)
-    let started = g.talk.live && rules.fixture_walk.receive(mut g.stranger, g.place, who, line)
+    let started = match g.stranger.take() {
+        .Some(st) => {
+            let received = g.talk.live && rules.fixture_walk.receive(mut st.walk, g.place, who, line)
+            g.stranger = .Some(move st)
+            received
+        }
+        .None => false
+    }
     std.hot.box_put<client.Game>(h, move g)
     if started { 1 } else { 0 }
 }
@@ -22,7 +32,14 @@ pub fn command(h: u64, character: [u8], command: [u8]) -> u32 {
 pub fn take_arrival(h: u64, who: u32) -> u32 {
     let g = std.hot.box_take<client.Game>(h)
     let target: rules.walk.Target = if who == 1 {
-        rules.walk.take_arrival(mut g.stranger)
+        match g.stranger.take() {
+            .Some(st) => {
+                let arrival = rules.walk.take_arrival(mut st.walk)
+                g.stranger = .Some(move st)
+                arrival
+            }
+            .None => .None
+        }
     } else {
         rules.walk.take_arrival(mut g.player)
     }

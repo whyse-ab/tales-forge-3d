@@ -255,7 +255,7 @@ test "a chair stops walking, and a tap behind the chair goes around it" {
 test "walking up to the customer side of the bar starts Brenna's talk" {
     let inn = rules.place.default_inn()
     let b = rules.place.bar(inn)
-    let br = rules.place.serving_spot(inn)
+    let br = rules.place.serving_spot(inn).get()?
     assert br.z > b.z1 && br.z < inn.depth - rules.place_gen.WALL_T
     assert br.x > b.x0 && br.x < b.x1
     assert !rules.collision.blocked(inn, br.x, br.z)

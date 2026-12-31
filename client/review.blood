@@ -11,7 +11,10 @@ pub fn drawn_camera(g: client.Game) -> rules.camera.Cam {
     } else if g.view == 3 {
         rules.camera.wood()
     } else if g.view == 4 {
-        rules.camera.brenna(rules.place.serving_spot(g.place))
+        match rules.place.serving_spot(g.place) {
+            .Some(spot) => rules.camera.brenna(spot)
+            .None => client.current_camera(g)
+        }
     } else if g.view == 12 {
         rules.camera.under_tree(g.place.clearing)
     } else if g.view == 13 || g.view == 14 {
@@ -92,10 +95,21 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
         }
         g.player.spot = rules.place.Spot { x: review_steps.x, z: review_steps.z }
         if g.gait_brenna {
-            g.stranger.spot = at
-            g.stranger.yaw = walk_yaw
-            g.stranger.phase = .Walking
-            g.stranger_steps = review_steps
+            // The gait review shows its character at the point chosen for this stride.
+            match g.stranger.take() {
+                .Some(st) => {
+                    st.walk.spot = at
+                    st.walk.yaw = walk_yaw
+                    st.walk.phase = .Walking
+                    st.steps = move review_steps
+                    g.stranger = .Some(move st)
+                }
+                .None => {
+                    let walk = rules.walk.new(at, walk_yaw)
+                    walk.phase = .Walking
+                    g.stranger = .Some(client.Stranger { walk: move walk, steps: move review_steps })
+                }
+            }
         } else {
             g.player_steps = review_steps
         }
@@ -110,8 +124,16 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
         client.stress_steps_at(mut g, g.time, 30)
     } else if !is_gait(g) {
         g.player_steps = rules.characters.new_footsteps(g.player.spot.x, g.player.spot.z, g.player.yaw, rules.characters.player_look())
-        let face = if g.stranger.phase != .Standing { g.stranger.yaw } else { 3.1416f32 }
-        g.stranger_steps = rules.characters.new_footsteps(g.stranger.spot.x, g.stranger.spot.z, face, rules.characters.brenna_look(g.seed))
+        // A gait review can show its own character in a place with no serving spot.
+        if rules.place.serving_spot(g.place) is .None { g.stranger = .None }
+        match g.stranger.take() {
+            .Some(st) => {
+                let face = if st.walk.phase != .Standing { st.walk.yaw } else { 3.1416f32 }
+                st.steps = rules.characters.new_footsteps(st.walk.spot.x, st.walk.spot.z, face, rules.characters.brenna_look(g.seed))
+                g.stranger = .Some(move st)
+            }
+            .None => {}
+        }
     }
     provide { client.host.Gl } {
         if changed && g.ready {

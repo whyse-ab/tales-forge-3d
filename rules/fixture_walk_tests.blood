@@ -19,8 +19,8 @@ fn valley_fixture(inn: rules.place_gen.GeneratedPlace, id: str) -> rules.walk.Ta
 
 test "the keeper starts a walk to the hearth when the server sends /go" {
     let inn = rules.place.default_inn()
-    let w = rules.fixture_walk.serving_stranger(inn)
-    let start = rules.place.serving_spot(inn)
+    let w = rules.fixture_walk.serving_stranger(inn).get()?
+    let start = rules.place.serving_spot(inn).get()?
     assert w.phase == .Standing
     assert rules.fixture_walk.receive(mut w, inn, "innkeep", "/go hearth")
     assert w.phase == .Walking
@@ -32,7 +32,7 @@ test "the keeper starts a walk to the hearth when the server sends /go" {
 
 test "the keeper walks around furniture and a second command keeps the same walk" {
     let inn = rules.place.default_inn()
-    let w = rules.fixture_walk.serving_stranger(inn)
+    let w = rules.fixture_walk.serving_stranger(inn).get()?
     let start = w.spot
     assert rules.fixture_walk.receive(mut w, inn, "innkeep", "/go hearth")
     rules.walk.step(mut w, inn, 0.5)
@@ -54,7 +54,7 @@ test "the keeper walks around furniture and a second command keeps the same walk
 test "the keeper arrives beside the hearth and gives the arrival once" {
     for seed in [1u32, 2u32, 9u32] {
         let inn = rules.place.create(seed)
-        let w = rules.fixture_walk.serving_stranger(inn)
+        let w = rules.fixture_walk.serving_stranger(inn).get()?
         assert rules.fixture_walk.receive(mut w, inn, "innkeep", "/go hearth")
         let arrivals: u64 = 0
         for _ in 0..400 {
@@ -74,7 +74,7 @@ test "the keeper arrives beside the hearth and gives the arrival once" {
 
 test "a command for an unknown fixture or another character does nothing" {
     let inn = rules.place.default_inn()
-    let w = rules.fixture_walk.serving_stranger(inn)
+    let w = rules.fixture_walk.serving_stranger(inn).get()?
     let start = w.spot
     assert !rules.fixture_walk.receive(mut w, inn, "innkeep", "/go nonexistent")
     assert !rules.fixture_walk.receive(mut w, inn, "innkeep", "/go main_door")
@@ -96,7 +96,7 @@ test "furniture between the keeper and the hearth makes her walk around it" {
     let x = (h.x0 + h.x1) * 0.5
     let table = rules.place.Box2 { x0: x - 0.6, z0: h.z0 - 1.8, x1: x + 0.6, z1: h.z0 - 1.2 }
     inn.colliders.push(table)
-    let w = rules.fixture_walk.serving_stranger(inn)
+    let w = rules.fixture_walk.serving_stranger(inn).get()?
     w.spot = rules.place.Spot { x: x, z: h.z0 - 2.8 }
     assert !rules.collision.blocked(inn, w.spot.x, w.spot.z)
     assert rules.fixture_walk.receive(mut w, inn, "innkeep", "/go hearth")
@@ -164,7 +164,7 @@ test "the keeper and the player arrive in front of the hearth for different seed
         let inn = rules.place.create(seed)
         let f = open_hearth(inn)
         assert f.kind == .OpenHearth
-        let k = rules.fixture_walk.serving_stranger(inn)
+        let k = rules.fixture_walk.serving_stranger(inn).get()?
         let p = rules.walk.new(rules.place.player_start(inn), 0.0)
         assert rules.fixture_walk.receive(mut k, inn, "innkeep", "/go hearth")
         assert rules.fixture_walk.start(mut p, inn, valley_fixture(inn, "hearth"))

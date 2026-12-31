@@ -48,52 +48,61 @@ pub fn bar(inn: rules.place_gen.GeneratedPlace) -> Box2 {
 
 // The serving stranger stands on the side of the serving fixture opposite to the player.
 // With a wall behind that side, the stranger stands between the fixture and the wall.
-pub fn serving_spot(place: rules.place_gen.GeneratedPlace) -> Spot {
+pub fn serving_spot(place: rules.place_gen.GeneratedPlace) -> Option<Spot> {
     let target = rules.fixture_walk.serving_destination(place)
-    let .Some(d) = rules.fixture_walk.destination(place, target) else { return Spot { x: place.width * 0.5, z: place.depth * 0.5 } }
-    let .Some(f) = rules.fixture_walk.drawn(place, target) else { return Spot { x: place.width * 0.5, z: place.depth * 0.5 } }
+    let .Some(d) = rules.fixture_walk.destination(place, target) else { return .None }
+    let .Some(f) = rules.fixture_walk.drawn(place, target) else { return .None }
     let back = rules.place_gen.opposite(d.approach)
     let unit = rules.place_gen.side_point(f, back, 0.0, 1.0)
     let dx = unit.x - f.cx
     let dz = unit.z - f.cz
+
+    // Walls follow the axes of the place. Measure along the axis nearest to the back side.
+    let dir = if std.f32.abs(dz) >= std.f32.abs(dx) {
+        Spot { x: 0.0, z: if dz > 0.0 { 1.0f32 } else { -1.0f32 } }
+    } else {
+        Spot { x: if dx > 0.0 { 1.0f32 } else { -1.0f32 }, z: 0.0 }
+    }
+    let positive = dir.x + dir.z > 0.0
     let b = rules.place_gen.fixture_box(f)
-    let cx = (b.x0 + b.x1) * 0.5
-    let cz = (b.z0 + b.z1) * 0.5
+    let centre = Spot { x: (b.x0 + b.x1) * 0.5, z: (b.z0 + b.z1) * 0.5 }
+    let edge = back_line(centre, dir, if positive { Spot { x: b.x1, z: b.z1 } } else { Spot { x: b.x0, z: b.z0 } })
 
-    // The nearest wall behind the serving fixture, as the coordinate along the direction to that wall.
-    if std.f32.abs(dz) >= std.f32.abs(dx) {
-        if dz > 0.0 {
-            let wall = place.depth
-            for w in place.walls {
-                if w.horizontal && w.z0 >= b.z1 && w.x0 <= cx && w.x1 >= cx && w.z0 < wall { wall = w.z0 }
-            }
-            if wall - b.z1 <= 2.5 { return Spot { x: cx, z: (b.z1 + wall) * 0.5 } }
-            return Spot { x: cx, z: b.z1 + behind(wall - b.z1) }
-        }
-        let wall: f32 = 0.0
-        for w in place.walls {
-            if w.horizontal && w.z1 <= b.z0 && w.x0 <= cx && w.x1 >= cx && w.z1 > wall { wall = w.z1 }
-        }
-        return Spot { x: cx, z: b.z0 - behind(b.z0 - wall) }
-    }
-    if dx > 0.0 {
-        let wall = place.width
-        for w in place.walls {
-            if !w.horizontal && w.x0 >= b.x1 && w.z0 <= cz && w.z1 >= cz && w.x0 < wall { wall = w.x0 }
-        }
-        return Spot { x: b.x1 + behind(wall - b.x1), z: cz }
-    }
-    let wall: f32 = 0.0
+    // The nearest wall behind the serving fixture, starting at the boundary of the place.
+    let wall = back_line(centre, dir, if positive { Spot { x: place.width, z: place.depth } } else { Spot { x: 0.0, z: 0.0 } })
+    let middle = across_dir(dir, centre)
     for w in place.walls {
-        if !w.horizontal && w.x1 <= b.x0 && w.z0 <= cz && w.z1 >= cz && w.x1 > wall { wall = w.x1 }
+        if w.horizontal != (dir.z != 0.0) { continue }
+        let c0 = Spot { x: w.x0, z: w.z0 }
+        let c1 = Spot { x: w.x1, z: w.z1 }
+        let candidate = back_line(centre, dir, if positive { c0 } else { c1 })
+        let a0 = across_dir(dir, c0)
+        let a1 = across_dir(dir, c1)
+        if along_dir(dir, candidate) >= along_dir(dir, edge) &&
+           std.f32.min(a0, a1) <= middle && std.f32.max(a0, a1) >= middle &&
+           along_dir(dir, candidate) < along_dir(dir, wall) {
+            wall = candidate
+        }
     }
-    Spot { x: b.x0 - behind(b.x0 - wall), z: cz }
+    let gap = std.f32.abs(wall.x - edge.x) + std.f32.abs(wall.z - edge.z)
+    if gap <= 2.5 {
+        return .Some(Spot { x: (edge.x + wall.x) * 0.5, z: (edge.z + wall.z) * 0.5 })
+    }
+    let away = RADIUS + 0.18
+    .Some(Spot { x: edge.x + dir.x * away, z: edge.z + dir.z * away })
 }
 
-// Between the fixture and a nearby wall, or right behind the fixture when the wall is far away.
-fn behind(wall_gap: f32) -> f32 {
-    if wall_gap <= 2.5 { wall_gap * 0.5 } else { RADIUS + 0.18 }
+// The point on the line behind the centre, at the depth of p.
+fn back_line(centre: Spot, dir: Spot, p: Spot) -> Spot {
+    Spot {
+        x: if dir.x != 0.0 { p.x } else { centre.x },
+        z: if dir.z != 0.0 { p.z } else { centre.z },
+    }
 }
+
+fn along_dir(dir: Spot, p: Spot) -> f32 { dir.x * p.x + dir.z * p.z }
+
+fn across_dir(dir: Spot, p: Spot) -> f32 { dir.z * p.x - dir.x * p.z }
 
 // The seated guest sits on the first chair and faces its table.
 pub fn guest(inn: rules.place_gen.GeneratedPlace) -> Spot {

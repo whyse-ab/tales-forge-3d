@@ -48,7 +48,10 @@ fn walk_and_talk(place: rules.place_gen.GeneratedPlace, talk: rules.place.Spot) 
     let arrivals = reports(mut player, place)
     assert arrivals.is_empty()
     assert rules.fixture_walk.distance(player.spot, talk) < 0.001
-    let stranger = rules.fixture_walk.serving_stranger(place)
+    let .Some(stranger) = rules.fixture_walk.serving_stranger(place) else {
+        assert false
+        return rules.talk.new(false)
+    }
     let near = rules.fixture_walk.can_talk(place, player.spot, stranger, true)
     let t = rules.talk.step(rules.talk.set_live(rules.talk.new(true), true), near, 0.1, 2.0)
     rules.talk.start_live(t)
@@ -61,7 +64,10 @@ fn visit_all(place: rules.place_gen.GeneratedPlace) {
         return
     }
     let player = rules.walk.new(rules.place.player_start(place), 0.0)
-    let stranger = rules.fixture_walk.serving_stranger(place)
+    let .Some(stranger) = rules.fixture_walk.serving_stranger(place) else {
+        assert false
+        return
+    }
     assert !place.destinations.is_empty()
     for i in 0..place.destinations.len() {
         let d = place.destinations[i].clone()
@@ -86,14 +92,14 @@ fn visit_all(place: rules.place_gen.GeneratedPlace) {
 test "the player walks to the Valley Inn bar and talks to Brenna, and both characters visit every fixture" {
     let place = rules.place.create(rules.valley_inn_data.description().default_seed)
     let b = rules.place.bar(place)
-    let br = rules.place.serving_spot(place)
+    let br = rules.place.serving_spot(place).get()?
     assert br.z > b.z1 && br.x > b.x0 && br.x < b.x1
     let t = walk_and_talk(place, rules.place.Spot { x: b.x1 - 0.5, z: b.z0 - 0.6 })
     assert t.phase is .Waiting
     assert rules.talk.scroll_shown(rules.talk.receive_reply(t))
 
     let player = rules.walk.new(rules.place.player_start(place), 0.0)
-    let stranger = rules.fixture_walk.serving_stranger(place)
+    let stranger = rules.fixture_walk.serving_stranger(place).get()?
     for name in ["hearth", "bar counter"] {
         let target = rules.fixture_walk.named(place, name)
         assert target != .None
@@ -108,7 +114,7 @@ test "the player walks to the Valley Inn bar and talks to Brenna, and both chara
 
 test "a second place with its own serving stranger and fixtures works with the same rules" {
     let place = load(rules.test_workshop_data.description())
-    let spot = rules.place.serving_spot(place)
+    let spot = rules.place.serving_spot(place).get()?
     assert !rules.collision.blocked(place, spot.x, spot.z)
     let serving = rules.fixture_walk.serving_destination(place)
     assert serving != .None
@@ -118,7 +124,7 @@ test "a second place with its own serving stranger and fixtures works with the s
     assert t.phase is .Waiting
     assert rules.talk.scroll_shown(rules.talk.receive_reply(t))
 
-    let stranger = rules.fixture_walk.serving_stranger(place)
+    let stranger = rules.fixture_walk.serving_stranger(place).get()?
     assert !rules.fixture_walk.receive(mut stranger, place, "player", "/go ${place.destinations[0].go}")
     visit_all(place)
 
@@ -138,7 +144,7 @@ test "a place with no serving stranger loads, the player walks and talk is unava
     let d = rules.test_workshop_data.description()
     d.serving_stranger = .None
     let place = load(d)
-    let stranger = rules.fixture_walk.serving_stranger(place)
+    let stranger = rules.fixture_walk.serving_stranger(place).get()?
     let player = rules.walk.new(rules.place.player_start(place), 0.0)
     for i in 0..place.destinations.len() {
         let target = rules.walk.Target.Fixture(i)
@@ -163,10 +169,13 @@ test "a place with no serving stranger loads, the player walks and talk is unava
     empty.destinations.clear()
     let bare = load(empty)
     let start = rules.place.player_start(bare)
-    let spot = rules.place.serving_spot(bare)
+    assert rules.place.serving_spot(bare) is .None
+    assert rules.fixture_walk.serving_stranger(bare) is .None
+    // The player walks beside a fixture that remains in this place.
+    let spot = on_approach(place, rules.walk.Target.Fixture(0), 0.6)
     let route = rules.walk.steps(bare, start, spot)
     assert route.found
-    assert !rules.fixture_walk.can_talk(bare, start, rules.fixture_walk.serving_stranger(bare), true)
+    assert !rules.fixture_walk.can_talk(bare, start, player, true)
 }
 
 test "a tap beside a fixture in the second place reports it only in live mode and doors keep their meaning" {
@@ -226,7 +235,7 @@ test "removing the serving stranger from the Valley Inn removes the talk at the 
 
     let b = walk_and_talk(after, talk)
     assert b.phase is .Idle
-    let stranger = rules.fixture_walk.serving_stranger(after)
+    let stranger = rules.fixture_walk.serving_stranger(after).get()?
     let offline = rules.talk.step(rules.talk.new(true), rules.fixture_walk.can_talk(after, talk, stranger, false), 3.0, 2.0)
     assert offline.phase is .Idle
 
