@@ -235,17 +235,14 @@ priv fn attached_arm_part(
         let t = std.f32.max(0.0, std.f32.min(1.0, (y - low) / (high - low)))
         let shift = t * t * (3.0 - 2.0 * t)
         let slope = 6.0 * t * (1.0 - t) / (high - low)
-        // Under a cloak the upper arm rests close to the body, and the forearm comes forward.
-        let below = std.f32.max(0.0, std.f32.min(1.0, (shoulder.y - 0.27 - y) / 0.30))
+        // Under a cloak the upper arm rests close to the body.
         let tuck = if cloaked { 0.22 * std.f32.abs(shoulder.x) * (1.0 - shift) } else { 0.0 }
-        let forward = if cloaked { 0.18 * below } else { 0.0 }
         let px = out[k] - side * (inward * shift + tuck) - bone_origin.x
         let py = y - bone_origin.y
-        let pz = out[k + 2] + forward - bone_origin.z
+        let pz = out[k + 2] - bone_origin.z
         let tuck_slope = if cloaked { -0.22 * std.f32.abs(shoulder.x) * slope } else { 0.0 }
-        let bend = if cloaked && below > 0.0 && below < 1.0 { -0.60f32 } else { 0.0f32 }
         let nx = out[k + 3]
-        let ny = out[k + 4] + side * (inward * slope + tuck_slope) * nx - bend * out[k + 5]
+        let ny = out[k + 4] + side * (inward * slope + tuck_slope) * nx
         let nz = out[k + 5]
         let len = std.f32.sqrt(nx * nx + ny * ny + nz * nz)
         out[k] = px
@@ -331,22 +328,35 @@ pub fn new_footsteps(x: f32, z: f32, yaw: f32, look: Look) -> rules.footsteps.Fo
     rules.footsteps.new(x, z, yaw, scale_of(look.stature), look.build_width)
 }
 
-// Builds a walking pose whose feet reach the stored world targets.
-pub fn walking_pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, arm_swing: f32, arm_r: f32, turn: f32, look: Look, arm_l: f32 = 0.0) -> Vec<rules.skeleton.Joint> {
-    let pose = standing_pose(x, z, yaw, arm_swing, arm_r, turn, look, arm_l)
-    if rules.footsteps.engaged(steps) {
-        let l = steps.feet[0]
-        let r = steps.feet[1]
-        rules.skeleton.reach_feet(mut pose, body_plan(look), scale_of(look.stature), l.pos, r.pos, l.yaw, r.yaw, steps.amount)
+// Builds a standing or walking pose from the fitted curves, with feet on the stored world targets.
+// sway and the arm gestures add to the arms; turn adds to the head.
+pub fn walking_pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, sway: f32, arm_r: f32, turn: f32, look: Look, arm_l: f32 = 0.0, idle_offset: f32 = 0.0, frozen: bool = false) -> Vec<rules.skeleton.Joint> {
+    let idle = if frozen { idle_offset } else { steps.idle_phase + idle_offset }
+    let pose = rules.gait_curves.blended(steps.phase, steps.blend, look, idle, x, z, yaw)
+    if sway != 0.0 || arm_r != 0.0 {
+        let j = pose[rules.skeleton.RIGHT_UPPER_ARM]
+        rules.skeleton.set_joint(mut pose, rules.skeleton.RIGHT_UPPER_ARM, std.f32.clamp(j.pitch - sway - arm_r, -3.0, 3.0), j.yaw, j.roll)
     }
+    if sway != 0.0 || arm_l != 0.0 {
+        let j = pose[rules.skeleton.LEFT_UPPER_ARM]
+        rules.skeleton.set_joint(mut pose, rules.skeleton.LEFT_UPPER_ARM, std.f32.clamp(j.pitch + sway + arm_l, -3.0, 3.0), j.yaw, j.roll)
+    }
+    if turn != 0.0 {
+        let h = pose[rules.skeleton.HEAD]
+        let head_yaw = std.f32.rem_euclid(h.yaw + turn + std.f32.PI, std.f32.TAU) - std.f32.PI
+        rules.skeleton.set_joint(mut pose, rules.skeleton.HEAD, h.pitch, head_yaw, h.roll)
+    }
+    let l = steps.feet[0]
+    let r = steps.feet[1]
+    rules.skeleton.reach_feet(mut pose, body_plan(look), scale_of(look.stature), l.pos, r.pos, l.yaw, r.yaw, steps.amount)
     move pose
 }
 
 // Shifts the lower part of a skirt or apron with the boot on the same side.
 // The cloth stays fixed at the waist.
-priv fn skirt_hem(mut out: Vec<f32>, start: u64, world: [rules.skeleton.BoneTransform], scale: f32, look: Look, walk_clip: bool = false) {
+priv fn skirt_hem(mut out: Vec<f32>, start: u64, world: [rules.skeleton.BoneTransform], scale: f32, look: Look, walk_amount: f32 = 0.0) {
     let hips = world[rules.skeleton.HIPS]
-    if !walk_clip && hips.origin.y >= rules.character_surface.HIP_Y * scale + world[rules.skeleton.ROOT].origin.y - 0.000001 {
+    if walk_amount <= 0.0 {
         return
     }
     let root = world[rules.skeleton.ROOT]
@@ -366,20 +376,16 @@ priv fn skirt_hem(mut out: Vec<f32>, start: u64, world: [rules.skeleton.BoneTran
         let w = t * t * (3.0 - 2.0 * t)
         let lateral = (dx * root.right.x + dz * root.right.z) / std.f32.max(half * 2.0, 0.0001)
         let right = std.f32.clamp(0.5 + lateral * 0.5, 0.0, 1.0)
-        out[k] += w * 0.6 * std.f32.lerp(ldx, rdx, right)
-        if walk_clip {
-            // The forward boot pushes the front of the hem, and the back boot pulls the back.
-            let lf = ldx * root.forward.x + ldz * root.forward.z
-            let rf = rdx * root.forward.x + rdz * root.forward.z
-            let along = dx * root.forward.x + dz * root.forward.z
-            let half_depth = 0.18 * body_depth(look.build_width) * scale
-            let front = std.f32.clamp(0.5 + along / (2.0 * half_depth), 0.0, 1.0)
-            let shift = w * std.f32.lerp(std.f32.min(lf, rf), std.f32.max(lf, rf), front)
-            out[k] += shift * root.forward.x
-            out[k + 2] += shift * root.forward.z
-        } else {
-            out[k + 2] += w * 0.6 * std.f32.lerp(ldz, rdz, right)
-        }
+        let lf = ldx * root.forward.x + ldz * root.forward.z
+        let rf = rdx * root.forward.x + rdz * root.forward.z
+        let along = dx * root.forward.x + dz * root.forward.z
+        let half_depth = 0.18 * body_depth(look.build_width) * scale
+        let front = std.f32.clamp(0.5 + along / (2.0 * half_depth), 0.0, 1.0)
+        // The hem follows half of each step; its depth covers the ankles.
+        let shift = w * walk_amount * 0.5 * std.f32.lerp(std.f32.min(lf, rf), std.f32.max(lf, rf), front)
+        let side = std.f32.lerp(ldx * root.right.x + ldz * root.right.z, rdx * root.right.x + rdz * root.right.z, right)
+        out[k] += w * walk_amount * 0.6 * side * root.right.x + shift * root.forward.x
+        out[k + 2] += w * walk_amount * 0.6 * side * root.right.z + shift * root.forward.z
     }
 }
 
@@ -398,7 +404,7 @@ pub fn build_standing(
     pose: [rules.skeleton.Joint],
     look: Look,
     mut characters: Vec<Character>,
-    walk_clip: bool = false,
+    walk_amount: f32 = 0.0,
 ) {
     let begin = out.len()
     let scale = scale_of(look.stature)
@@ -417,7 +423,7 @@ pub fn build_standing(
         attached_part(mut out, world[rules.skeleton.HIPS], scale, .Skirt,
             rules.mesh.v3(0.0, 0.38 - rules.character_surface.HIP_Y, 0.0),
             rules.mesh.v3(0.46 * width, 0.68, 0.40 * depth), look.dress, rules.mesh.DRESS)
-        skirt_hem(mut out, skirt_start, world, scale, look, walk_clip)
+        skirt_hem(mut out, skirt_start, world, scale, look, walk_amount)
         let left_boot_local = rules.mesh.v3(0.0, -0.045, 0.15 * depth)
         let right_boot_local = rules.mesh.v3(0.0, -0.045, 0.15 * depth)
         attached_part(mut out, world[rules.skeleton.LEFT_FOOT], scale, .Boot, left_boot_local, rules.mesh.v3(0.11 * limb, 0.09, 0.22), boots)
@@ -462,7 +468,7 @@ pub fn build_standing(
     }
     rules.skeleton.transform_mesh(mut out, shell_start, chest_tf, scale)
     if look.skirt && look.apron {
-        skirt_hem(mut out, shell_start, world, scale, look, walk_clip)
+        skirt_hem(mut out, shell_start, world, scale, look, walk_amount)
     }
 
     // Arms split at the elbow into upper arm, forearm and hand.
@@ -489,9 +495,8 @@ pub fn build_standing(
                 shoulder, elbow, side, look.sleeves, rules.mesh.SLEEVES, true)
         }
         let hx = if look.apron { -0.020 * width * side } else { -0.020 * width * side - 0.22 * shoulder.x }
-        let hz = if look.apron { 0.0f32 } else { 0.18f32 }
         attached_part(mut out, world[hand_bone], scale, .Hand,
-            rules.mesh.v3(hx, 0.0, hz), rules.mesh.v3(0.075 * limb, 0.09 * limb, 0.08 * limb),
+            rules.mesh.v3(hx, 0.0, 0.0), rules.mesh.v3(0.075 * limb, 0.09 * limb, 0.08 * limb),
             look.skin, rules.mesh.SKIN)
     }
 
@@ -505,10 +510,10 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, arm_swing: f32, arm
     build_standing(mut out, pose, look, mut characters)
 }
 
-// A walking character whose feet reach the world targets in steps.
-pub fn walking(mut out: Vec<f32>, steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, arm_swing: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0) {
-    let pose = walking_pose(steps, x, z, yaw, arm_swing, arm_r, turn, look, arm_l)
-    build_standing(mut out, pose, look, mut characters)
+// A standing or walking character whose feet reach the world targets in steps.
+pub fn walking(mut out: Vec<f32>, steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, sway: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0, idle_offset: f32 = 0.0, frozen: bool = false) {
+    let pose = walking_pose(steps, x, z, yaw, sway, arm_r, turn, look, arm_l, idle_offset, frozen)
+    build_standing(mut out, pose, look, mut characters, steps.blend)
 }
 
 // Builds a seated bone pose on a chair at SEAT_HEIGHT, facing yaw.

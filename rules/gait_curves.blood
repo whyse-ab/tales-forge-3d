@@ -1,0 +1,144 @@
+// Walking and standing poses from Fourier curves fitted to motion capture.
+namespace rules.gait_curves
+
+pub fn cycle(phase: f32) -> f32 {
+    let p = std.f32.rem_euclid(phase, 1.0)
+    if p >= 1.0 { 0.0 } else { p }
+}
+
+pub fn weight(speed: f32) -> f32 {
+    let t = std.f32.clamp(speed / rules.footsteps.WALK_SPEED, 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+priv fn accumulate(data: [f32], k: u64, phase: f32, first: u64, end: u64, weight: f32, mut out: [f32; 51]) {
+    let width = 1 + 2 * k
+    let a = std.f32.TAU * cycle(phase)
+    let c1 = std.f32.cos(a)
+    let s1 = std.f32.sin(a)
+    for ch in first..end {
+        out[ch] += weight * data[ch * width]
+    }
+    let c = c1
+    let s = s1
+    for h in 0..k {
+        for ch in first..end {
+            let b = ch * width + 1 + 2 * h
+            out[ch] += weight * (data[b] * c + data[b + 1] * s)
+        }
+        let next_c = c * c1 - s * s1
+        s = s * c1 + c * s1
+        c = next_c
+    }
+}
+
+pub fn walk(phase: f32) -> [f32; 51] {
+    let out: [f32; 51] = [0.0; 51]
+    accumulate(rules.gait_curves_data.WALK, rules.gait_curves_data.WALK_HARMONICS, phase, 3, 51, 1.0, mut out)
+    out
+}
+
+pub fn idle(phase: f32) -> [f32; 51] {
+    let out: [f32; 51] = [0.0; 51]
+    accumulate(rules.gait_curves_data.IDLE, rules.gait_curves_data.IDLE_HARMONICS, phase, 3, 51, 1.0, mut out)
+    out
+}
+
+// Returns the 16-bone pose. phase is the stride phase of the walk; idle_phase is the time phase of the idle.
+pub fn pose(phase: f32, speed: f32, look: rules.characters.Look, idle_phase: f32 = 0.0, x: f32 = 0.0, z: f32 = 0.0, yaw: f32 = 0.0) -> Vec<rules.skeleton.Joint> {
+    blended(phase, weight(speed), look, idle_phase, x, z, yaw)
+}
+
+pub fn blended(phase: f32, w: f32, look: rules.characters.Look, idle_phase: f32, x: f32, z: f32, yaw: f32) -> Vec<rules.skeleton.Joint> {
+    let v: [f32; 51] = [0.0; 51]
+    if w < 1.0 {
+        accumulate(rules.gait_curves_data.IDLE, rules.gait_curves_data.IDLE_HARMONICS, idle_phase, 3, 51, 1.0 - w, mut v)
+    }
+    if w > 0.0 {
+        accumulate(rules.gait_curves_data.WALK, rules.gait_curves_data.WALK_HARMONICS, phase, 3, 51, w, mut v)
+    }
+    let scale = rules.characters.scale_of(look.stature)
+    let p = rules.skeleton.rest_pose(rules.characters.body_plan(look))
+    rules.skeleton.set_joint(mut p, rules.skeleton.ROOT, 0.0, wrap(yaw), 0.0, rules.mesh.v3(x, 0.0, z))
+    for b in 1u64..rules.skeleton.HUMANOID_BONES {
+        let k = b * 3
+        let offset = if b == rules.skeleton.HIPS {
+            rules.mesh.v3(v[48] * scale, v[49] * scale, v[50] * scale)
+        } else {
+            rules.mesh.v3(0.0, 0.0, 0.0)
+        }
+        rules.skeleton.set_joint(mut p, b, v[k], v[k + 1], v[k + 2], offset)
+    }
+    move p
+}
+
+priv fn wrap(a: f32) -> f32 {
+    std.f32.rem_euclid(a + std.f32.PI, std.f32.TAU) - std.f32.PI
+}
+
+// Phase of the walk where foot i starts to swing forward. Each swing lasts half a stride.
+pub fn swing_start(i: u64) -> f32 {
+    rules.gait_curves_data.LEFT_SWING_START + 0.5 * i.to_f32()
+}
+
+// Height of free foot i at swing progress t, from the fitted walk.
+pub fn swing_lift(i: u64, t: f32) -> f32 {
+    let k = rules.gait_curves_data.WALK_HARMONICS
+    let a = std.f32.PI * std.f32.clamp(t, 0.0, 1.0)
+    let c1 = std.f32.cos(a)
+    let s1 = std.f32.sin(a)
+    let c = c1
+    let s = s1
+    let y = 0.0f32
+    for h in 0u64..k {
+        y += rules.gait_curves_data.SWING[i * k + h] * s
+        let next_c = c * c1 - s * s1
+        s = s * c1 + c * s1
+        c = next_c
+    }
+    std.f32.max(0.0, y)
+}
+
+// Lowest world Y of one boot box in a solved skeleton.
+priv fn solved_boot_y(world: [rules.skeleton.BoneTransform], look: rules.characters.Look, bone: u64) -> f32 {
+    let scale = rules.characters.scale_of(look.stature)
+    let depth = rules.characters.body_depth(look.build_width)
+    let cy = if look.skirt { -0.045f32 } else { -0.04f32 }
+    let cz = if look.skirt { 0.15f32 * depth } else { 0.035f32 }
+    let hx = 0.055f32 * look.limb_size
+    let hy = if look.skirt { 0.045f32 } else { 0.05f32 }
+    let hz = 0.11f32
+
+    let min_y = 1000.0f32
+    let tf = world[bone]
+    for sx in [-1.0f32, 1.0f32] {
+        for sy in [-1.0f32, 1.0f32] {
+            for sz in [-1.0f32, 1.0f32] {
+                let p = rules.skeleton.transform_point(
+                    tf,
+                    rules.mesh.v3(sx * hx, cy + sy * hy, cz + sz * hz),
+                    scale,
+                )
+                if p.y < min_y {
+                    min_y = p.y
+                }
+            }
+        }
+    }
+    min_y
+}
+
+// Lowest world Y of one boot box for a pose and character look.
+pub fn boot_y(pose: [rules.skeleton.Joint], look: rules.characters.Look, bone: u64) -> f32 {
+    let world = rules.skeleton.solve(rules.characters.body_plan(look), pose)
+    solved_boot_y(world, look, bone)
+}
+
+// Lowest world Y of either boot box for a solved pose and character look.
+pub fn lowest_boot_y(pose: [rules.skeleton.Joint], look: rules.characters.Look) -> f32 {
+    let world = rules.skeleton.solve(rules.characters.body_plan(look), pose)
+    std.f32.min(
+        solved_boot_y(world, look, rules.skeleton.LEFT_FOOT),
+        solved_boot_y(world, look, rules.skeleton.RIGHT_FOOT),
+    )
+}

@@ -157,30 +157,17 @@ pub fn solve(plan: BodyPlan, pose: [Joint]) -> Vec<BoneTransform> {
             bone.rest.y + j.offset.y,
             bone.rest.z + j.offset.z,
         )
-        let lr = rules.mesh.v3(1.0, 0.0, 0.0)
-        let lu = rules.mesh.v3(0.0, 1.0, 0.0)
-        let lf = rules.mesh.v3(0.0, 0.0, 1.0)
-        if j.pitch != 0.0 || j.yaw != 0.0 || j.roll != 0.0 {
-            let cp = std.f32.cos(j.pitch)
-            let sp = std.f32.sin(j.pitch)
-            let cy = std.f32.cos(j.yaw)
-            let sy = std.f32.sin(j.yaw)
-            let cr = std.f32.cos(j.roll)
-            let sr = std.f32.sin(j.roll)
-            lr = rules.mesh.v3(cr * cy + sr * sp * sy, sr * cp, -cr * sy + sr * sp * cy)
-            lu = rules.mesh.v3(-sr * cy + cr * sp * sy, cr * cp, sr * sy + cr * sp * cy)
-            lf = rules.mesh.v3(cp * sy, -sp, cp * cy)
-        }
+        let local_axes = joint_axes(j, local_t)
         if bone.attached_to < 0 {
-            world.push(BoneTransform { origin: local_t, right: lr, up: lu, forward: lf })
+            world.push(local_axes)
         } else {
             let base = world[bone.attached_to.to_u64()]
             let delta = rotate_vec(base, local_t)
             world.push(BoneTransform {
                 origin: rules.mesh.v3(base.origin.x + delta.x, base.origin.y + delta.y, base.origin.z + delta.z),
-                right: rotate_vec(base, lr),
-                up: rotate_vec(base, lu),
-                forward: rotate_vec(base, lf),
+                right: rotate_vec(base, local_axes.right),
+                up: rotate_vec(base, local_axes.up),
+                forward: rotate_vec(base, local_axes.forward),
             })
         }
     }
@@ -392,7 +379,38 @@ pub fn foot_excess(under_hip: rules.mesh.V3, foot: rules.mesh.V3, scale: f32, am
     length(sub(ankle, hip)) - leg
 }
 
+// Lowest permitted hip offset: the hip-drop cap, or the small drop of the idle hips at rest.
+priv fn hip_limit(scale: f32, amount: f32, curve_y: f32, raised: f32) -> f32 {
+    let idle = std.f32.max(0.0, -curve_y) + std.f32.max(0.0, raised)
+    std.f32.min(MAX_HIP_DROP * scale, std.f32.max(MAX_HIP_DROP * scale * amount, idle))
+}
+
+// Orientation of one joint in the space of its parent.
+priv fn joint_axes(j: Joint, origin: rules.mesh.V3) -> BoneTransform {
+    if j.pitch == 0.0 && j.yaw == 0.0 && j.roll == 0.0 {
+        return BoneTransform {
+            origin: origin,
+            right: rules.mesh.v3(1.0, 0.0, 0.0),
+            up: rules.mesh.v3(0.0, 1.0, 0.0),
+            forward: rules.mesh.v3(0.0, 0.0, 1.0),
+        }
+    }
+    let cp = std.f32.cos(j.pitch)
+    let sp = std.f32.sin(j.pitch)
+    let cy = std.f32.cos(j.yaw)
+    let sy = std.f32.sin(j.yaw)
+    let cr = std.f32.cos(j.roll)
+    let sr = std.f32.sin(j.roll)
+    BoneTransform {
+        origin: origin,
+        right: rules.mesh.v3(cr * cy + sr * sp * sy, sr * cp, -cr * sy + sr * sp * cy),
+        up: rules.mesh.v3(-sr * cy + cr * sp * sy, cr * cp, sr * sy + cr * sp * cy),
+        forward: rules.mesh.v3(cp * sy, -sp, cp * cy),
+    }
+}
+
 // Lowers the hips and turns both legs so each foot reaches its world target.
+// The hips keep the turn and the horizontal offset of the pose.
 // The feet stay flat and face left_yaw and right_yaw. amount runs from 0 (rest) to 1 (walk).
 pub fn reach_feet(mut pose: Vec<Joint>, plan: BodyPlan, scale: f32, left: rules.mesh.V3, right: rules.mesh.V3, left_yaw: f32, right_yaw: f32, amount: f32) {
     let root = Joint { yaw: pose[ROOT].yaw, offset: pose[ROOT].offset }
@@ -404,6 +422,14 @@ pub fn reach_feet(mut pose: Vec<Joint>, plan: BodyPlan, scale: f32, left: rules.
         up: rules.mesh.v3(0.0, 1.0, 0.0),
         forward: rules.mesh.v3(sy, 0.0, cy),
     }
+    let hips_joint = pose[HIPS]
+    let local_axes = joint_axes(hips_joint, ZERO)
+    let axes = BoneTransform {
+        origin: root.offset,
+        right: rotate_vec(frame, local_axes.right),
+        up: rotate_vec(frame, local_axes.up),
+        forward: rotate_vec(frame, local_axes.forward),
+    }
     let hip_y = plan.bones[HIPS].rest.y
     let targets = [left, right]
     let ankle_height = ANKLE_HEIGHT * scale
@@ -411,18 +437,26 @@ pub fn reach_feet(mut pose: Vec<Joint>, plan: BodyPlan, scale: f32, left: rules.
         rules.mesh.v3(targets[0].x, root.offset.y + ankle_height + targets[0].y, targets[0].z),
         rules.mesh.v3(targets[1].x, root.offset.y + ankle_height + targets[1].y, targets[1].z),
     ]
-    let hip0 = transform_point(frame, rules.mesh.v3(plan.bones[LEFT_THIGH].rest.x, hip_y, 0.0), 1.0)
-    let hip1 = transform_point(frame, rules.mesh.v3(plan.bones[RIGHT_THIGH].rest.x, hip_y, 0.0), 1.0)
-    let hips = [hip0, hip1]
+    let centre = transform_point(frame, rules.mesh.v3(hips_joint.offset.x, hip_y + hips_joint.offset.y, hips_joint.offset.z), 1.0)
+    let l = rotate_vec(axes, plan.bones[LEFT_THIGH].rest)
+    let r = rotate_vec(axes, plan.bones[RIGHT_THIGH].rest)
+    let hips = [
+        rules.mesh.v3(centre.x + l.x, centre.y + l.y, centre.z + l.z),
+        rules.mesh.v3(centre.x + r.x, centre.y + r.y, centre.z + r.z),
+    ]
     // Lower the hips only as far as the legs need to reach the feet with a small bend.
     let reach = plan.bones[LEFT_THIGH].length + plan.bones[LEFT_SHIN].length - 0.004 * scale * amount
-    let drop = 0.0f32
+    let lower = 0.0f32
     for i in 0u64..2u64 {
         let needed = hips[i].y - hip_room(hips[i], ankles[i], reach)
-        drop = std.f32.max(drop, needed)
+        lower = std.f32.max(lower, needed)
     }
-    drop = std.f32.min(drop, MAX_HIP_DROP * scale * amount)
-    put(mut pose, HIPS, 0.0, 0.0, 0.0, rules.mesh.v3(0.0, -drop, 0.0))
+    // At rest, the turned hips of the idle curves can lower by their own small offset
+    // and by the height that their turn raises one leg joint.
+    let limit = hip_limit(scale, amount, hips_joint.offset.y, std.f32.max(l.y, r.y))
+    let y = std.f32.max(hips_joint.offset.y - lower, -limit)
+    let drop = hips_joint.offset.y - y
+    put(mut pose, HIPS, hips_joint.pitch, hips_joint.yaw, hips_joint.roll, rules.mesh.v3(hips_joint.offset.x, y, hips_joint.offset.z))
     let yaws = [left_yaw, right_yaw]
     for i in 0u64..2u64 {
         let thigh = if i == 0 { LEFT_THIGH } else { RIGHT_THIGH }
@@ -431,7 +465,7 @@ pub fn reach_feet(mut pose: Vec<Joint>, plan: BodyPlan, scale: f32, left: rules.
         let hip = rules.mesh.v3(hips[i].x, hips[i].y - drop, hips[i].z)
         let leg = two_joint(hip, ankles[i], frame.forward, plan.bones[thigh].length, plan.bones[shin].length)
         let upper = basis(unit(sub(hip, leg.knee)), frame.forward)
-        let lower = basis(unit(sub(leg.knee, leg.foot)), frame.forward)
+        let bottom = basis(unit(sub(leg.knee, leg.foot)), frame.forward)
         let fy = yaws[i]
         let flat = BoneTransform {
             origin: root.offset,
@@ -439,8 +473,8 @@ pub fn reach_feet(mut pose: Vec<Joint>, plan: BodyPlan, scale: f32, left: rules.
             up: rules.mesh.v3(0.0, 1.0, 0.0),
             forward: rules.mesh.v3(std.f32.sin(fy), 0.0, std.f32.cos(fy)),
         }
-        orient(mut pose, thigh, frame, upper)
-        orient(mut pose, shin, upper, lower)
-        orient(mut pose, foot, lower, flat)
+        orient(mut pose, thigh, axes, upper)
+        orient(mut pose, shin, upper, bottom)
+        orient(mut pose, foot, bottom, flat)
     }
 }

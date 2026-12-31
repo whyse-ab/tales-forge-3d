@@ -1,0 +1,309 @@
+// Fitted walking and standing motion at the character and footsteps boundary.
+namespace rules.gait_curves_tests
+
+priv fn angles(j: rules.skeleton.Joint, c: u64) -> f32 {
+    if c == 0 { j.pitch } else if c == 1 { j.yaw } else { j.roll }
+}
+
+priv fn pose_at(walk: bool, phase: f32, look: rules.characters.Look) -> Vec<rules.skeleton.Joint> {
+    if walk {
+        rules.gait_curves.pose(phase, rules.footsteps.WALK_SPEED, look)
+    } else {
+        rules.gait_curves.pose(0.0, 0.0, look, phase)
+    }
+}
+
+// Largest change of any local joint angle, taking the shorter turn around the circle.
+priv fn difference(a: [rules.skeleton.Joint], b: [rules.skeleton.Joint], end: u64 = 16) -> f32 {
+    let worst = 0.0f32
+    for bone in 1u64..end {
+        for c in 0u64..3u64 {
+            let d = std.f32.rem_euclid(angles(a[bone], c) - angles(b[bone], c) + std.f32.PI, std.f32.TAU) - std.f32.PI
+            worst = std.f32.max(worst, std.f32.abs(d))
+        }
+    }
+    worst
+}
+
+priv fn character(f: rules.footsteps.Footsteps, look: rules.characters.Look, offset: f32 = 0.0, frozen: bool = false) -> Vec<rules.skeleton.Joint> {
+    rules.characters.walking_pose(f, f.x, f.z, f.yaw, 0.0, 0.0, 0.0, look, 0.0, offset, frozen)
+}
+
+priv fn forward(mut f: rules.footsteps.Footsteps, distance: f32, speed: f32) {
+    rules.footsteps.update(mut f, f.x, f.z + distance, 0.0, distance / speed)
+}
+
+priv fn gap(a: rules.mesh.V3, b: rules.mesh.V3) -> f32 {
+    std.f32.hypot(a.x - b.x, a.z - b.z)
+}
+
+test "fitted walk and idle stay within the recorded fit error of the source clips" {
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        let scale = rules.characters.scale_of(look.stature)
+        for walk in [true, false] {
+            let source = if walk { rules.gait_source_tests.walk() } else { rules.gait_source_tests.idle() }
+            let bound = if walk { rules.gait_curves_data.WALK_ANGLE_ERROR } else { rules.gait_curves_data.IDLE_ANGLE_ERROR }
+            let hip_bound = if walk { rules.gait_curves_data.WALK_HIP_ERROR } else { rules.gait_curves_data.IDLE_HIP_ERROR }
+            let frames = source.len() / 51
+            assert frames > 0
+            for i in 0u64..frames {
+                let p = pose_at(walk, i.to_f32() / frames.to_f32(), look)
+                assert p.len() == 16
+                for b in 1u64..16u64 {
+                    for c in 0u64..3u64 {
+                        assert std.f32.abs(angles(p[b], c) - source[i * 51 + b * 3 + c]) <= bound + 0.00002
+                    }
+                }
+                let h = p[rules.skeleton.HIPS].offset
+                assert std.f32.abs(h.x / scale - source[i * 51 + 48]) <= hip_bound + 0.00002
+                assert std.f32.abs(h.y / scale - source[i * 51 + 49]) <= hip_bound + 0.00002
+                assert std.f32.abs(h.z / scale - source[i * 51 + 50]) <= hip_bound + 0.00002
+            }
+        }
+    }
+}
+
+test "walk and idle curves close the loop smoothly" {
+    let look = rules.characters.player_look()
+    for walk in [true, false] {
+        let first = pose_at(walk, 0.0, look)
+        let last = pose_at(walk, 1.0, look)
+        assert difference(first, last) < 0.00001
+        assert std.f32.abs(first[1].offset.x - last[1].offset.x) < 0.00001
+        assert std.f32.abs(first[1].offset.y - last[1].offset.y) < 0.00001
+        assert std.f32.abs(first[1].offset.z - last[1].offset.z) < 0.00001
+        let n: u64 = if walk { 34 } else { 48 }
+        let inner = 0.0f32
+        let previous = pose_at(walk, 0.0, look)
+        for i in 1u64..n {
+            let p = pose_at(walk, i.to_f32() / n.to_f32(), look)
+            inner = std.f32.max(inner, difference(previous, p))
+            previous = move p
+        }
+        assert difference(previous, first) <= inner + 0.00001
+    }
+
+    // Walk across the seam: the change of each upper body bone stays within the changes of the stride.
+    let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+    let stride = 2.0 * rules.footsteps.step_length(f.scale, rules.footsteps.WALK_SPEED)
+    for _ in 0..128 {
+        forward(mut f, stride / 64.0, rules.footsteps.WALK_SPEED)
+    }
+    let inner = 0.0f32
+    let seam = 0.0f32
+    let crossings: u64 = 0
+    let previous = character(f, look)
+    for _ in 0..128 {
+        let before = f.phase
+        forward(mut f, stride / 64.0, rules.footsteps.WALK_SPEED)
+        let p = character(f, look)
+        let d = difference(previous, p, 10)
+        if f.phase < before {
+            seam = std.f32.max(seam, d)
+            crossings += 1
+        } else {
+            inner = std.f32.max(inner, d)
+        }
+        previous = move p
+    }
+    assert crossings >= 1
+    assert seam <= inner + 0.00001
+}
+
+test "planted feet keep their world positions at normal and stress speeds" {
+    let dt = 1.0f32 / 60.0
+    let stress = rules.stress.generate(1, 0, 1.0, false)
+    let slow = stress.walkers[1].radius * stress.walkers[1].speed
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        for speed in [rules.footsteps.WALK_SPEED, slow] {
+            let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+            let previous = rules.skeleton.solve(rules.characters.body_plan(look), character(f, look))
+            let anchored = [previous[12].origin, previous[15].origin]
+            let was = [true, true]
+            let per: [f32; 2] = [0.0, 0.0]
+            let worst = 0.0f32
+            let worst_total = 0.0f32
+            let stances: u64 = 0
+            for frame in 1..=240 {
+                rules.footsteps.update(mut f, 0.0, speed * dt * frame.to_f32(), 0.0, dt)
+                let w = rules.skeleton.solve(rules.characters.body_plan(look), character(f, look))
+                for i in 0u64..2u64 {
+                    let p = w[12 + i * 3].origin
+                    if !f.feet[i].swinging {
+                        if was[i] {
+                            per[i] += gap(previous[12 + i * 3].origin, p)
+                            worst = std.f32.max(worst, gap(anchored[i], p))
+                            worst_total = std.f32.max(worst_total, per[i])
+                        } else {
+                            anchored[i] = p
+                            per[i] = 0.0
+                            stances += 1
+                        }
+                    }
+                    was[i] = !f.feet[i].swinging
+                }
+                previous = move w
+            }
+            assert stances >= 4
+            // Main slides by floating-point rounding only: at most 0.000001 m per stance.
+            assert worst <= 0.000001
+            assert worst_total <= 0.000001
+            let _ = dbg((look.stature, speed, worst, worst_total))
+        }
+    }
+}
+
+test "stride phase follows the distance walked at half, normal and double speed" {
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        for factor in [0.5f32, 1.0, 2.0] {
+            let speed = rules.footsteps.WALK_SPEED * factor
+            let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+            let stride = rules.gait_curves_data.WALK_STRIDE * f.scale * std.f32.sqrt(std.f32.min(factor, 1.0))
+            assert std.f32.abs(2.0 * rules.footsteps.step_length(f.scale, speed) - stride) < 0.00001
+            for _ in 0..160 {
+                forward(mut f, stride / 32.0, speed)
+            }
+            let start = f.phase
+            let time_idle = f.idle_phase
+            for _ in 0..8 {
+                forward(mut f, stride / 32.0, speed)
+            }
+            let quarter = std.f32.rem_euclid(f.phase - start, 1.0)
+            assert std.f32.abs(quarter - 0.25) < 0.002
+            for _ in 0..24 {
+                forward(mut f, stride / 32.0, speed)
+            }
+            let back = std.f32.rem_euclid(f.phase - start + 0.5, 1.0) - 0.5
+            assert std.f32.abs(back) < 0.002
+            assert f.idle_phase != time_idle
+        }
+    }
+}
+
+test "speed blends idle into walk smoothly and back" {
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+        let rest = character(f, look)
+        let idle = rules.gait_curves.pose(0.0, 0.0, look, f.idle_phase)
+        assert difference(rest, idle, 10) < 0.00001
+        assert std.f32.abs(rules.gait_curves.weight(0.0)) < 0.000001
+        assert std.f32.abs(rules.gait_curves.weight(rules.footsteps.WALK_SPEED) - 1.0) < 0.000001
+        let half = rules.gait_curves.weight(rules.footsteps.WALK_SPEED * 0.5)
+        assert half > 0.0 && half < 1.0
+
+        let dt = 1.0f32 / 60.0
+        let previous = rest
+        let worst = 0.0f32
+        // Rest, walk slowly, walk at full speed, slow down, then stop.
+        let speeds = [0.65f32, 1.3, 2.6, 1.3, 0.65]
+        for speed in speeds {
+            for _ in 0..60 {
+                rules.footsteps.update(mut f, f.x, f.z + speed * dt, 0.0, dt)
+                let p = character(f, look)
+                worst = std.f32.max(worst, difference(previous, p, 10))
+                previous = move p
+            }
+            if speed == rules.footsteps.WALK_SPEED {
+                assert std.f32.abs(f.blend - 1.0) < 0.0001
+                let walk = rules.gait_curves.pose(f.phase, speed, look, f.idle_phase)
+                // The speed approaches WALK_SPEED through an exponential average.
+                assert difference(previous, walk, 10) < 0.0002
+            }
+        }
+        for _ in 0..120 {
+            rules.footsteps.update(mut f, f.x, f.z, 0.0, dt)
+            let p = character(f, look)
+            worst = std.f32.max(worst, difference(previous, p, 10))
+            previous = move p
+        }
+        assert f.mode == .Rest
+        assert f.blend == 0.0
+        let final_idle = rules.gait_curves.pose(f.phase, 0.0, look, f.idle_phase)
+        assert difference(previous, final_idle, 10) < 0.00001
+        // Less than 20 degrees per frame at 60 frames per second.
+        assert worst < 0.35
+    }
+}
+
+test "player and Brenna keep their boots on the floor while walking and standing" {
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+        let dt = 1.0f32 / 60.0
+        for frame in 0..300 {
+            if frame >= 60 && frame < 200 {
+                rules.footsteps.update(mut f, f.x, f.z + rules.footsteps.WALK_SPEED * dt, 0.0, dt)
+            } else {
+                rules.footsteps.update(mut f, f.x, f.z, 0.0, dt)
+            }
+            let p = character(f, look)
+            let low = rules.gait_curves.lowest_boot_y(p, look)
+            assert low >= -0.0005 && low <= 0.005
+            for i in 0u64..2u64 {
+                if !f.feet[i].swinging {
+                    let y = rules.gait_curves.boot_y(p, look, 12 + i * 3)
+                    assert y >= -0.0005 && y <= 0.005
+                }
+            }
+        }
+    }
+}
+
+test "standing characters live each at its own point while frozen views stay still" {
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        let f = rules.characters.new_footsteps(1.0, 2.0, 0.0, look)
+        let first = character(f, look)
+        let frozen = character(f, look, 0.5, true)
+        let initial = rules.skeleton.solve(rules.characters.body_plan(look), first)
+        let changed = 0.0f32
+        let separate = 0.0f32
+        for _ in 0..180 {
+            rules.footsteps.update(mut f, 1.0, 2.0, 0.0, 1.0 / 60.0)
+            let p = character(f, look)
+            let other = character(f, look, 0.5)
+            changed = std.f32.max(changed, difference(first, p))
+            separate = std.f32.max(separate, difference(p, other))
+            let w = rules.skeleton.solve(rules.characters.body_plan(look), p)
+            for bone in [rules.skeleton.LEFT_FOOT, rules.skeleton.RIGHT_FOOT] {
+                assert gap(w[bone].origin, initial[bone].origin) < 0.0001
+                assert std.f32.abs(w[bone].origin.y - initial[bone].origin.y) < 0.0001
+            }
+            assert difference(frozen, character(f, look, 0.5, true)) < 0.000001
+        }
+        assert changed > 0.001
+        assert separate > 0.001
+
+        let a = rules.footsteps.review(1.0, 2.0, 0.0, f.scale, look.build_width, 0.375)
+        let b = rules.footsteps.review(1.0, 2.0, 0.0, f.scale, look.build_width, 0.375)
+        assert difference(character(a, look), character(b, look)) == 0.0
+    }
+}
+
+test "both arms swing against the legs of the fitted walk" {
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        let scale = rules.characters.scale_of(look.stature)
+        let plan = rules.characters.body_plan(look)
+        let left_min = 100.0f32
+        let left_max = -100.0f32
+        let right_min = 100.0f32
+        let right_max = -100.0f32
+        for i in 0u64..16u64 {
+            let f = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, i.to_f32() / 16.0)
+            let w = rules.skeleton.solve(plan, character(f, look))
+            let legs = w[rules.skeleton.LEFT_FOOT].origin.z - w[rules.skeleton.RIGHT_FOOT].origin.z
+            let ls = w[rules.skeleton.LEFT_UPPER_ARM].origin
+            let rs = w[rules.skeleton.RIGHT_UPPER_ARM].origin
+            let lu = w[rules.skeleton.LEFT_FOREARM].origin.z - ls.z
+            let ru = w[rules.skeleton.RIGHT_FOREARM].origin.z - rs.z
+            if legs > 0.08 * scale { assert lu < 0.0 && ru > 0.0 }
+            if legs < -0.08 * scale { assert lu > 0.0 && ru < 0.0 }
+            let lz = (w[rules.skeleton.LEFT_HAND].origin.z - ls.z) / scale
+            let rz = (w[rules.skeleton.RIGHT_HAND].origin.z - rs.z) / scale
+            left_min = std.f32.min(left_min, lz)
+            left_max = std.f32.max(left_max, lz)
+            right_min = std.f32.min(right_min, rz)
+            right_max = std.f32.max(right_max, rz)
+        }
+        assert left_max - left_min > 0.25
+        assert right_max - right_min > 0.25
+    }
+}
