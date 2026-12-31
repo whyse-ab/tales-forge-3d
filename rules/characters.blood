@@ -267,8 +267,7 @@ priv fn attached_head(
     body_frame: rules.character_surface.Frame,
     scale: f32,
     look: Look,
-    arm_right: f32,
-    arm_left: f32,
+    pose: [rules.skeleton.Joint],
     left_foot: rules.mesh.V3,
     right_foot: rules.mesh.V3,
     seated: bool,
@@ -302,8 +301,8 @@ priv fn attached_head(
         look: look,
         body: body_frame,
         seated: seated,
-        arm_right: arm_right,
-        arm_left: arm_left,
+        arm_right: if seated { 0.0 } else { pose[rules.skeleton.RIGHT_UPPER_ARM].pitch },
+        arm_left: if seated { 0.0 } else { pose[rules.skeleton.LEFT_UPPER_ARM].pitch },
         left_foot: left_foot,
         right_foot: right_foot,
     })
@@ -341,17 +340,21 @@ pub fn standing_pose(x: f32, z: f32, yaw: f32, stride: f32, arm_r: f32, turn: f3
     move pose
 }
 
+// Body frame at height y. The solved root bone gives the position on the floor and the facing.
+priv fn root_frame(root: rules.skeleton.BoneTransform, y: f32) -> rules.character_surface.Frame {
+    rules.character_surface.Frame {
+        root: rules.shapes.point(root.origin.x, y, root.origin.z),
+        facing_x: root.forward.x,
+        facing_z: root.forward.z,
+    }
+}
+
 // Builds a standing character mesh by posing its 16-bone humanoid skeleton.
 pub fn build_standing(
     mut out: Vec<f32>,
-    x: f32,
-    z: f32,
-    yaw: f32,
     pose: [rules.skeleton.Joint],
     look: Look,
     mut characters: Vec<Character>,
-    arm_right: f32 = 0.0,
-    arm_left: f32 = 0.0,
 ) {
     let begin = out.len()
     let scale = scale_of(look.stature)
@@ -362,8 +365,9 @@ pub fn build_standing(
     let depth = body_depth(width)
     let limb = look.limb_size
 
-    let left_foot = rules.mesh.v3(x, 0.0, z)
-    let right_foot = rules.mesh.v3(x, 0.0, z)
+    let root = world[rules.skeleton.ROOT]
+    let left_foot = root.origin
+    let right_foot = root.origin
     if look.skirt {
         attached_part(mut out, world[rules.skeleton.HIPS], scale, .Skirt,
             rules.mesh.v3(0.0, 0.38 - rules.character_surface.HIP_Y, 0.0),
@@ -442,17 +446,14 @@ pub fn build_standing(
             look.skin, rules.mesh.SKIN)
     }
 
-    let body_frame = rules.character_surface.frame(x, 0.0, z, yaw)
-    attached_head(mut out, mut characters, begin, world[rules.skeleton.HEAD], body_frame, scale, look, arm_right, arm_left, left_foot, right_foot, false)
+    attached_head(mut out, mut characters, begin, world[rules.skeleton.HEAD], root_frame(root, root.origin.y), scale, look, pose, left_foot, right_foot, false)
 }
 
 // A standing character. stride swings the legs and arms, arm_r lifts the right arm (a gesture),
 // turn turns the head (a glance).
 pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0) {
     let pose = standing_pose(x, z, yaw, stride, arm_r, turn, look, arm_l)
-    let arm_right = -stride - arm_r
-    let arm_left = stride + arm_l
-    build_standing(mut out, x, z, yaw, pose, look, mut characters, arm_right, arm_left)
+    build_standing(mut out, pose, look, mut characters)
 }
 
 // Builds a seated bone pose on a chair at SEAT_HEIGHT, facing yaw.
@@ -507,10 +508,6 @@ pub fn seated_pose(x: f32, z: f32, yaw: f32, sway: f32, look: Look, body_lean: f
 // Builds a seated character mesh by posing its 16-bone humanoid skeleton.
 pub fn build_seated(
     mut out: Vec<f32>,
-    x: f32,
-    z: f32,
-    yaw: f32,
-    sway: f32,
     pose: [rules.skeleton.Joint],
     look: Look,
     mut characters: Vec<Character>,
@@ -520,6 +517,8 @@ pub fn build_seated(
     let plan = body_plan(look)
     let world = rules.skeleton.solve(plan, pose)
     let seat_y = rules.character_surface.SEAT_HEIGHT
+    // Read the seated sway from the head joint, which moves up and down with the shoulders.
+    let sway = pose[rules.skeleton.HEAD].offset.y / scale - (rules.character_surface.SEATED_TOP - seat_y - (rules.character_surface.BODY_TOP - rules.character_surface.BELT_Y))
     let width = look.build_width
     let depth = body_depth(width)
     let limb = look.limb_size
@@ -553,7 +552,6 @@ pub fn build_seated(
     let dy = -0.40f32
     let dz = 0.25f32
     let arm_len = std.f32.sqrt(dy * dy + dz * dz)
-    let arm_lean = std.f32.atan2(-dz, -dy)
     let half_arm = arm_len * 0.5
     for side in [-1.0f32, 1.0] {
         let upper_bone = if side < 0.0 { rules.skeleton.LEFT_UPPER_ARM } else { rules.skeleton.RIGHT_UPPER_ARM }
@@ -570,14 +568,14 @@ pub fn build_seated(
             rules.mesh.v3(ax, shoulder.y - half_arm * 1.5 - 0.0025, 0.0),
             rules.mesh.v3(0.095 * limb, half_arm + 0.055, 0.095 * limb),
             shoulder, elbow, side, look.sleeves, rules.mesh.SLEEVES)
-        let hand_local = rules.mesh.place(rules.mesh.v3(-0.01 * side, -0.020, 0.020), rules.mesh.v3(0.0, 0.0, 0.0), 0.0, -arm_lean)
+        let hand_local = rules.mesh.place(rules.mesh.v3(-0.01 * side, -0.020, 0.020), rules.mesh.v3(0.0, 0.0, 0.0), 0.0, -pose[upper_bone].pitch)
         attached_part(mut out, world[hand_bone], scale, .Hand,
             hand_local, rules.mesh.v3(0.075 * limb, 0.09 * limb, 0.08 * limb), look.skin, rules.mesh.SKIN)
     }
 
-    let body_frame = rules.character_surface.frame(x, seat_y + sway * scale, z, yaw)
-    let root = rules.mesh.v3(x, 0.0, z)
-    attached_head(mut out, mut characters, begin, world[rules.skeleton.HEAD], body_frame, scale, look, 0.0, 0.0, root, root, true)
+    let root = world[rules.skeleton.ROOT]
+    let body_frame = root_frame(root, root.origin.y + (seat_y + sway * scale))
+    attached_head(mut out, mut characters, begin, world[rules.skeleton.HEAD], body_frame, scale, look, pose, root.origin, root.origin, true)
 }
 
 // A seated character on a chair, facing yaw. sway moves the shoulders a little.
@@ -586,5 +584,5 @@ pub fn build_seated(
 pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look, mut characters: Vec<Character>,
     body_lean: f32 = 0.0, turn: f32 = 0.0, body_side: f32 = 0.0) {
     let pose = seated_pose(x, z, yaw, sway, look, body_lean, turn, body_side)
-    build_seated(mut out, x, z, yaw, sway, pose, look, mut characters)
+    build_seated(mut out, pose, look, mut characters)
 }

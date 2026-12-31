@@ -34,8 +34,8 @@ test "turning one bone moves only the parts attached to it" {
         let b: Vec<f32> = []
         let ca: Vec<rules.characters.Character> = []
         let cb: Vec<rules.characters.Character> = []
-        rules.characters.build_standing(mut a, 0.0, 0.0, 0.0, rest_pose, look, mut ca)
-        rules.characters.build_standing(mut b, 0.0, 0.0, 0.0, bent_pose, look, mut cb)
+        rules.characters.build_standing(mut a, rest_pose, look, mut ca)
+        rules.characters.build_standing(mut b, bent_pose, look, mut cb)
 
         assert a.len() == b.len()
         let moved: u64 = 0
