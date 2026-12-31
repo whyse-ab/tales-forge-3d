@@ -91,6 +91,25 @@ fn looking(target: rules.shapes.Point, eye: rules.shapes.Point, half_h: f32, min
     Cam { eye: eye, right: right, up: up, fwd: fwd, half_h: half_h, min_half_w: min_half_w }
 }
 
+// A close review camera for a walking character: from the side, or from the front.
+pub fn gait(character: rules.place.Spot, front: bool) -> Cam {
+    let target = rules.shapes.point(character.x, 0.70, character.z)
+    // A small rise shows the floor below the character.
+    let eye = if front {
+        rules.shapes.point(target.x, target.y + 0.9, target.z + 8.0)
+    } else {
+        rules.shapes.point(target.x - 8.0, target.y + 0.9, target.z)
+    }
+    looking(target, eye, 1.18, 1.18)
+}
+
+// Position of a point on the screen, from 0 to 1 across and from 0 to 1 down.
+pub fn project(c: Cam, p: rules.mesh.V3, aspect: f32) -> (f32, f32) {
+    let v = rules.shapes.point(p.x - c.eye.x, p.y - c.eye.y, p.z - c.eye.z)
+    let h = half_height(c, aspect)
+    ((dot(v, c.right) / (h * aspect) + 1.0) * 0.5, (1.0 - dot(v, c.up) / h) * 0.5)
+}
+
 // Column-major view-projection for WebGL.
 // On a tall phone screen, zoom out so the space still fits across.
 fn half_height(c: Cam, aspect: f32) -> f32 {

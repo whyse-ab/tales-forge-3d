@@ -35,8 +35,10 @@ pub struct Game {
     // 5 = the character beside the low south wall, 6 = the character behind the bar.
     // 7 to 10 = the play view at the middle zoom, from each of the four angles.
     // 11 = the stress scene from the normal camera, 12 = under the trees.
+    // 13 to 15 = the gait review: side, front and play camera.
     view: u32
     review: bool
+    gait_brenna: bool = false
     fire: inn.fire.Fire
     glow: inn.glow.Glow
 }
@@ -414,6 +416,12 @@ fn prepare(mut g: Game) needs { inn.host.Gl } {
     let mesh: Vec<f32> = []
     if g.view == 3 {
         inn.props.wood_review(mut mesh, g.seed)
+    } else if gait(g) {
+        let x = g.player.spot.x
+        let z = g.player.spot.z
+        let r = 20.0
+        rules.mesh.quad(mut mesh, rules.mesh.v3(x - r, 0.0, z - r), rules.mesh.v3(x - r, 0.0, z + r),
+            rules.mesh.v3(x + r, 0.0, z + r), rules.mesh.v3(x + r, 0.0, z - r), rules.mesh.rgb(0xb8b2a5))
     } else {
         g.shadow_static_count = inn.generated_space.build(mut mesh, g.place)
     }
@@ -501,6 +509,8 @@ fn set_cut(p: u32, g: Game, cam: rules.camera.Cam, on: bool) needs { inn.host.Gl
     }
 }
 
+fn gait(g: Game) -> bool { g.review && g.view >= 13 && g.view <= 15 }
+
 fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
     let out: Vec<f32> = []
     let characters: Vec<rules.characters.Character> = []
@@ -521,7 +531,7 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
     }
     let stride = if g.walking { std.f32.sin(g.walk_phase) * 0.55 } else { 0.0 }
     let bob = std.f32.sin(t * 1.6) * 0.02
-    if g.view != 4 {
+    if g.view != 4 && !(gait(g) && g.gait_brenna) {
         rules.characters.standing(mut out, g.player.spot.x, g.player.spot.z, g.player.yaw, stride, 0.0, 0.0, rules.characters.player_look(), mut characters)
     }
 
@@ -551,10 +561,17 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
     } else {
         rest
     }
+    if gait(g) && !g.gait_brenna {
+        return (move out, move characters)
+    }
     if g.view == 4 {
         rules.characters.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, rules.characters.brenna_look(g.seed), mut characters)
     } else {
         rules.characters.standing(mut out, b.x, b.z + bob, face, sway, gesture, turn, rules.characters.brenna_look(g.seed), mut characters)
+    }
+
+    if gait(g) {
+        return (move out, move characters)
     }
 
     // The seated guest, with a slow idle sway.
@@ -607,19 +624,7 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
     let p = g.program
     inn.host.Gl.use_program(p)
     let h = inn.generated_space.hearth_fire_pos(g.place)
-    let cam = if g.view == 1 {
-        rules.camera.fire(inn.generated_space.hearth(g.place))
-    } else if g.view == 2 {
-        rules.camera.stone(inn.generated_space.hearth(g.place))
-    } else if g.view == 3 {
-        rules.camera.wood()
-    } else if g.view == 4 {
-        rules.camera.brenna(rules.place.brenna(g.place))
-    } else if g.view == 12 {
-        rules.camera.under_tree(g.place.clearing)
-    } else {
-        current_camera(g)
-    }
+    let cam = drawn_camera(g)
     let vp = rules.camera.view_proj(cam, g.aspect)
     let fire_time = if g.talk.keep_moving { g.time } else { 1.0 }
     let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)
@@ -638,7 +643,7 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
         for i in 0..characters.len() {
             let character = characters[i]
             // Characters are in the order player, Brenna, guest, patrons. The Brenna review draws only Brenna.
-            let id = if g.view == 4 { 1u32 } else { i.to_u32() }
+            let id = if g.view == 4 || (gait(g) && g.gait_brenna) { 1u32 } else { i.to_u32() }
             let blink_seed = if outdoor { g.place.clearing.walkers[i].seed } else { g.seed }
             let opened = if g.talk.keep_moving { rules.blink.openness(g.time, blink_seed, id) } else { 1.0 }
             // The player and Brenna are never cut. The guest and the patrons can stand between the player and the camera.
@@ -651,7 +656,7 @@ fn draw(mut g: Game) needs { inn.host.Gl } {
                 inn.host.Gl.set(cp, std.bytes.of_str("u_player"), 0.0, 0.0, 0.0, 0.0)
             }
         }
-        if !outdoor { inn.fire.draw(g.fire, cam, vp, fire_time, g.seed, h) }
+        if !outdoor && !gait(g) { inn.fire.draw(g.fire, cam, vp, fire_time, g.seed, h) }
     }
     if hdr {
         inn.host.Gl.pass(2)
@@ -717,6 +722,33 @@ pub fn inn_stress(h: u64, seed: u32, trees: u32, leaves: f32, shadows: u32) {
     std.hot.box_put<Game>(h, move g)
 }
 
+fn drawn_camera(g: Game) -> rules.camera.Cam {
+    if g.view == 1 {
+        rules.camera.fire(inn.generated_space.hearth(g.place))
+    } else if g.view == 2 {
+        rules.camera.stone(inn.generated_space.hearth(g.place))
+    } else if g.view == 3 {
+        rules.camera.wood()
+    } else if g.view == 4 {
+        rules.camera.brenna(rules.place.brenna(g.place))
+    } else if g.view == 12 {
+        rules.camera.under_tree(g.place.clearing)
+    } else if g.view == 13 || g.view == 14 {
+        rules.camera.gait(g.player.spot, g.view == 14)
+    } else {
+        current_camera(g)
+    }
+}
+
+// Chooses the point in the stride, from 0 to 1, and the character of the gait review.
+@export("inn_gait")
+pub fn inn_gait(h: u64, phase: f32, brenna: u32) {
+    let g = std.hot.box_take<Game>(h)
+    g.walk_phase = std.f32.clamp(phase, 0.0, 1.0) * std.f32.TAU
+    g.gait_brenna = brenna != 0
+    std.hot.box_put<Game>(h, move g)
+}
+
 // Draws a review view at a fixed time. The seed changes the flame, the surface texture and the prop shapes.
 @export("inn_review")
 pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
@@ -752,6 +784,25 @@ pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
         g.player.spot = rules.place.Spot { x: g.place.width * 8.0 / 15.0, z: g.place.depth * 0.5 }
         g.player.yaw = 3.1416
         centre_camera(mut g)
+    } else if gait(g) {
+        let spot = rules.place.Spot { x: g.place.width * 0.5, z: g.place.depth * 0.5 }
+        g.camera.quarter = 0
+        g.camera.zoom = rules.camera_control.MIDDLE
+        g.focus = spot
+        let walk_yaw = if view == 15 {
+            let (_, right) = rules.camera.ground_axes(current_camera(g))
+            std.f32.atan2(right.x, right.z)
+        } else {
+            0.0f32
+        }
+        g.player.spot = spot
+        g.player.yaw = walk_yaw
+        g.walking = true
+        if g.gait_brenna {
+            g.keeper.spot = spot
+            g.keeper.yaw = walk_yaw
+            g.keeper.phase = .Walking
+        }
     } else if view == 6 {
         // Behind the bar, on its north side.
         let b = rules.place.bar(g.place)
@@ -766,6 +817,39 @@ pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
         draw(mut g)
     }
     std.hot.box_put<Game>(h, move g)
+}
+
+// Overlay data for the gait review, as fractions of the screen.
+// 0, 1 = ground point; 2 to 4 = left foot x, y and contact; 5 to 7 = right foot x, y and contact;
+// 8 = character height in metres. A foot is on the ground when its sole is at most 5 mm above it.
+@export("inn_gait_data")
+pub fn inn_gait_data(h: u64, index: u32) -> f32 {
+    let g = std.hot.box_take<Game>(h)
+    let cam = drawn_camera(g)
+    let (_, characters) = build_characters(g)
+    let value = if characters.len() == 1 && gait(g) {
+        let c = characters[0]
+        let ground = rules.mesh.v3(g.player.spot.x, 0.0, g.player.spot.z)
+        let (gx, gy) = rules.camera.project(cam, ground, g.aspect)
+        let (lx, ly) = rules.camera.project(cam, rules.mesh.v3(c.left_foot.x, 0.0, c.left_foot.z), g.aspect)
+        let (rx, ry) = rules.camera.project(cam, rules.mesh.v3(c.right_foot.x, 0.0, c.right_foot.z), g.aspect)
+        match index {
+            0 => gx
+            1 => gy
+            2 => lx
+            3 => ly
+            4 => if c.left_foot.y <= 0.005 { 1.0f32 } else { 0.0f32 }
+            5 => rx
+            6 => ry
+            7 => if c.right_foot.y <= 0.005 { 1.0f32 } else { 0.0f32 }
+            8 => c.look.stature
+            _ => 0.0f32
+        }
+    } else {
+        0.0f32
+    }
+    std.hot.box_put<Game>(h, move g)
+    value
 }
 
 @export("inn_resize")

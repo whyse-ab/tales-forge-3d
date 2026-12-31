@@ -404,3 +404,25 @@ test "non-positive or NaN stature clamps to MIN_STATURE with no NaN in the mesh"
         }
     }
 }
+
+test "standing characters record the soles of both boots" {
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        for stride in [0.0f32, 0.55, -0.55] {
+            let out: Vec<f32> = []
+            let cs: Vec<rules.characters.Character> = []
+            rules.characters.standing(mut out, 1.0, 2.0, 0.7, stride, 0.0, 0.0, look, mut cs)
+            let bottom = 10.0f32
+            for i in 0..(out.len() / rules.mesh.STRIDE) {
+                bottom = std.f32.min(bottom, out[i * rules.mesh.STRIDE + 1])
+            }
+            assert std.f32.abs(std.f32.min(cs[0].left_foot.y, cs[0].right_foot.y) - bottom) < 0.001
+            if stride == 0.0 || look.skirt {
+                assert std.f32.abs(cs[0].left_foot.y) < 0.001
+                assert std.f32.abs(cs[0].right_foot.y) < 0.001
+            } else {
+                assert cs[0].left_foot.y > 0.005
+                assert cs[0].right_foot.y > 0.005
+            }
+        }
+    }
+}

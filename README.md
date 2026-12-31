@@ -24,7 +24,7 @@ The script runs `blood test`, `blood check` and `blood lint`, then writes `web/i
 
 While trying a look, use `./build.sh --quick` and render the one view you are changing. Run the full `./build.sh` once before pushing. CI makes the full contact sheet.
 
-To render one asset, run `node tools/contact_sheet.mjs <asset>`. Valid names: `inn`, `fire`, `stone`, `wood`, `brenna`, `south-wall`, `bar`, `camera-0`, `camera-90`, `camera-180`, `camera-270`, `stress`, `stress-under`.
+To render one asset, run `node tools/contact_sheet.mjs <asset>`. Valid names: `inn`, `fire`, `stone`, `wood`, `brenna`, `south-wall`, `bar`, `camera-0`, `camera-90`, `camera-180`, `camera-270`, `stress`, `stress-under`, `gait`.
 
 ## Run
 
@@ -65,6 +65,7 @@ Open `?asset=inn&seed=2&light=neutral` to see one asset from a fixed camera at a
 - `asset=south-wall` shows the character beside the low south wall in the play view.
 - `asset=bar` shows the character behind the bar in the play view.
 - `asset=camera-0`, `asset=camera-90`, `asset=camera-180` and `asset=camera-270` show the play view at the middle zoom from four angles.
+- `asset=gait` shows one walking character on a plain floor, frozen at a chosen point in its stride. `view=side`, `view=front` and `view=play` select the camera. `phase` takes a number from 0 to 1 across one full stride. `character=brenna` shows Brenna; the default character is the player.
 - `seed` takes a whole number from 0 to 4294967295. The seed changes the flagstone floor, the chairs of the patrons, the props, the shape of the flame, the surface texture, the planks, the hearth rocks, the blink timing, and the shades of Brenna's hair and apron.
 - `light=dusk` uses the normal lighting and is the default when `light` is absent. `light=neutral` uses neutral white light for review only, so each asset keeps its own colours.
 
@@ -78,6 +79,8 @@ node tools/contact_sheet.mjs
 ```
 
 The script writes `contact-sheet.png` in the repository root. It shows the inn, the generated inn, the fire, the stone, the wood and Brenna, at dusk and in neutral light. Each asset has four seeds. One tile is labelled **extreme** and uses an existing seed at the edge of the asset's range. The seed definitions are in `tools/contact_sheet.mjs`. You can open each extreme seed in the browser like any other seed. The strip above the tiles shows the [mood board](docs/art/moodboard.png) and its palette as a reference. The palette comes from `docs/vision.md`.
+
+The full contact sheet ends with three gait strips: a close side view, a close front view and the play camera at middle zoom. Each strip has eight frames across one full stride. Coloured marks show the feet on the ground, within 5 mm of the floor. Run `node tools/contact_sheet.mjs gait` to render only these strips, or `node tools/contact_sheet.mjs gait brenna` to render Brenna.
 
 Pull requests that change assets, the mood board, its palette or their tools run the **Contact sheet** workflow. For pull requests from this repository, the workflow stores the image on the `contact-sheets` branch and shows it in one pull request comment. Each new push updates that comment. Pull requests from forks provide their sheet as a downloadable `contact-sheet` artifact, which is also available for every run.
 

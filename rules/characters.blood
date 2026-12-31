@@ -25,6 +25,9 @@ pub struct Character {
     // Swing of the right arm and of the left arm.
     pub arm_right: f32
     pub arm_left: f32
+    // Centre of the sole of each standing boot, in world space.
+    pub left_foot: rules.mesh.V3
+    pub right_foot: rules.mesh.V3
 }
 
 @derive(Copy, Eq)
@@ -267,6 +270,8 @@ fn head(mut out: Vec<f32>, mut characters: Vec<Character>, begin: u64, root: rul
         seated: false,
         arm_right: arm_right,
         arm_left: arm_left,
+        left_foot: root,
+        right_foot: root,
     })
 }
 
@@ -291,10 +296,18 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
     let width = look.build_width
     let depth = body_depth(width)
     let limb = look.limb_size
+    let left_foot = rules.mesh.v3(0.0, 0.0, 0.0)
+    let right_foot = rules.mesh.v3(0.0, 0.0, 0.0)
     if look.skirt {
         rounded(mut out, root, yaw, .Skirt, rules.mesh.v3(0.0, 0.38, 0.0), rules.mesh.v3(0.46 * width, 0.68, 0.40 * depth), 0.0, look.dress, rules.mesh.DRESS)
         for side in [-1.0f32, 1.0] {
-            rounded(mut out, root, yaw, .Boot, rules.mesh.v3(0.070 * side * width, 0.045, 0.15 * depth), rules.mesh.v3(0.11 * limb, 0.09, 0.22), 0.0, boots)
+            let boot = rules.mesh.v3(0.070 * side * width, 0.045, 0.15 * depth)
+            rounded(mut out, root, yaw, .Boot, boot, rules.mesh.v3(0.11 * limb, 0.09, 0.22), 0.0, boots)
+            if side < 0.0 {
+                left_foot = rules.mesh.v3(boot.x, boot.y - 0.045, boot.z)
+            } else {
+                right_foot = rules.mesh.v3(boot.x, boot.y - 0.045, boot.z)
+            }
         }
     } else {
         for side in [-1.0f32, 1.0] {
@@ -304,7 +317,13 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
             rounded(mut out, root, yaw, .Limb, leg, rules.mesh.v3(0.115 * limb, 0.36, 0.12 * limb), swing, 0x3a3028)
             // Boots stay level, and the swinging boot lifts from the floor.
             let ankle = rules.mesh.place(rules.mesh.v3(0.0, -0.26, 0.0), hip, 0.0, swing)
-            rounded(mut out, root, yaw, .Boot, rules.mesh.v3(ankle.x, ankle.y - 0.04, ankle.z + 0.035), rules.mesh.v3(0.11 * limb, 0.10, 0.22), 0.0, boots)
+            let boot = rules.mesh.v3(ankle.x, ankle.y - 0.04, ankle.z + 0.035)
+            rounded(mut out, root, yaw, .Boot, boot, rules.mesh.v3(0.11 * limb, 0.10, 0.22), 0.0, boots)
+            if side < 0.0 {
+                left_foot = rules.mesh.v3(boot.x, boot.y - 0.05, boot.z)
+            } else {
+                right_foot = rules.mesh.v3(boot.x, boot.y - 0.05, boot.z)
+            }
         }
         rounded(mut out, root, yaw, .Tunic, rules.mesh.v3(0.0, 0.505, 0.0), rules.mesh.v3(0.30 * width, 0.43, 0.23 * depth), 0.0, look.dress, rules.mesh.DRESS)
     }
@@ -344,6 +363,8 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r:
     scale_mesh(mut out, begin, root, scale)
     let last = characters.len() - 1
     characters[last].head = scale_point(characters[last].head, root, scale)
+    characters[last].left_foot = scale_point(rules.mesh.place(left_foot, root, yaw, 0.0), root, scale)
+    characters[last].right_foot = scale_point(rules.mesh.place(right_foot, root, yaw, 0.0), root, scale)
 }
 
 // Moves the upper body and its normals around the seat.

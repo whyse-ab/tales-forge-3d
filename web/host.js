@@ -36,6 +36,17 @@ const seed = Number(seedText);
 function validStressSeed() {
   return /^\d+$/.test(seedText) && seed <= 4294967295 ? seed : 1;
 }
+const gaitViews = new Map([["side", 13], ["front", 14], ["play", 15]]);
+let gaitFrame = {
+  view: gaitViews.get(params.get("view") ?? "side") ?? 13,
+  phase: numberParam("phase", 0, /^(\d+(\.\d*)?|\.\d+)$/, 0, 1),
+  brenna: params.get("character") === "brenna",
+};
+assets.set("gait", (exports, game, seed, light) => {
+  exports.inn_gait(game, gaitFrame.phase, gaitFrame.brenna ? 1 : 0);
+  exports.inn_review(game, seed, light === "neutral" ? 1 : 0, gaitFrame.view);
+});
+
 const light = params.get("light") ?? "dusk";
 const knownLight = light === "dusk" || light === "neutral";
 const review = knownLight && /^\d+$/.test(seedText) && seed <= 4294967295 ? assets.get(assetName) : null;
@@ -853,6 +864,18 @@ window.innDebug = {
   x: () => e.inn_x(game),
   z: () => e.inn_z(game),
   phase: () => e.inn_phase(game),
+  gait: (view, phase) => {
+    if (!review || assetName !== "gait") throw new Error("Open the gait review view first.");
+    gaitFrame = { ...gaitFrame, view: gaitViews.get(view) ?? gaitFrame.view, phase: phase ?? gaitFrame.phase };
+    drawReview();
+    return {
+      image: canvas.toDataURL("image/png"),
+      width: canvas.width,
+      height: canvas.height,
+      data: Array.from({ length: 9 }, (_, i) => e.inn_gait_data(game, i)),
+      name: gaitFrame.brenna ? "Brenna" : "Player",
+    };
+  },
   drawReview: () => {
     if (!review) return 0;
     const t0 = performance.now();
