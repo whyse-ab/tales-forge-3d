@@ -255,12 +255,15 @@ priv fn catch_up(mut f: Footsteps) {
 }
 
 // Moves the body to x, z facing yaw. dt drives only the steps taken while standing still.
-pub fn update(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
+pub fn update(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32, idle_moves: bool = true) {
     if dt <= 0.0 { return }
     let dist = std.f32.hypot(x - f.x, z - f.z)
     advance_body(mut f, x, z, yaw, dt)
     catch_up(mut f)
-    f.idle_phase = rules.gait_curves.cycle(f.idle_phase + dt / rules.gait_curves_data.IDLE_SECONDS)
+    // Frozen views and review views hold the idle phase still.
+    if idle_moves {
+        f.idle_phase = rules.gait_curves.cycle(f.idle_phase + dt / rules.gait_curves_data.IDLE_SECONDS)
+    }
     // Keep the walking blend while the feet settle after a stop, then return to idle.
     let target = if dist > 0.000001 {
         rules.gait_curves.weight(f.speed)

@@ -1014,6 +1014,7 @@ pub fn inn_tap(h: u64, ndc_x: f32, ndc_y: f32) {
 @export("inn_frame")
 pub fn inn_frame(h: u64, dt_in: f32) {
     let g = std.hot.box_take<Game>(h)
+    let idle_moves = g.talk.keep_moving && !g.review
     let dt = std.f32.clamp(dt_in, 0.0, 0.1)
     g.time += dt
     let angle_before = pose(g)
@@ -1031,10 +1032,10 @@ pub fn inn_frame(h: u64, dt_in: f32) {
         for i in 0..g.place.clearing.walkers.len() {
             let w = g.place.clearing.walkers[i]
             let p = rules.stress.spot(w, g.time)
-            rules.footsteps.update(mut g.stress_steps[i], p.x, p.z, rules.stress.yaw(w, g.time), dt)
+            rules.footsteps.update(mut g.stress_steps[i], p.x, p.z, rules.stress.yaw(w, g.time), dt, idle_moves)
         }
     } else {
-        rules.footsteps.update(mut g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, dt)
+        rules.footsteps.update(mut g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, dt, idle_moves)
     }
     if angle_before.c != angle_after.c || angle_before.s != angle_after.s {
         g.focus = rules.camera.orbit(g.focus, g.player.spot, angle_before, angle_after)
@@ -1048,7 +1049,7 @@ pub fn inn_frame(h: u64, dt_in: f32) {
     if was_idle && g.talk.phase is .Waiting { g.talks += 1 }
     if !g.place.clearing.active {
         let face = keeper_face(g)
-        rules.footsteps.update(mut g.keeper_steps, g.keeper.spot.x, g.keeper.spot.z, face, dt)
+        rules.footsteps.update(mut g.keeper_steps, g.keeper.spot.x, g.keeper.spot.z, face, dt, idle_moves)
     }
     provide { inn.host.Gl } { draw(mut g) }
     std.hot.box_put<Game>(h, move g)

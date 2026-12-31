@@ -157,30 +157,17 @@ pub fn solve(plan: BodyPlan, pose: [Joint]) -> Vec<BoneTransform> {
             bone.rest.y + j.offset.y,
             bone.rest.z + j.offset.z,
         )
-        let lr = rules.mesh.v3(1.0, 0.0, 0.0)
-        let lu = rules.mesh.v3(0.0, 1.0, 0.0)
-        let lf = rules.mesh.v3(0.0, 0.0, 1.0)
-        if j.pitch != 0.0 || j.yaw != 0.0 || j.roll != 0.0 {
-            let cp = std.f32.cos(j.pitch)
-            let sp = std.f32.sin(j.pitch)
-            let cy = std.f32.cos(j.yaw)
-            let sy = std.f32.sin(j.yaw)
-            let cr = std.f32.cos(j.roll)
-            let sr = std.f32.sin(j.roll)
-            lr = rules.mesh.v3(cr * cy + sr * sp * sy, sr * cp, -cr * sy + sr * sp * cy)
-            lu = rules.mesh.v3(-sr * cy + cr * sp * sy, cr * cp, sr * sy + cr * sp * cy)
-            lf = rules.mesh.v3(cp * sy, -sp, cp * cy)
-        }
+        let local_axes = joint_axes(j, local_t)
         if bone.attached_to < 0 {
-            world.push(BoneTransform { origin: local_t, right: lr, up: lu, forward: lf })
+            world.push(local_axes)
         } else {
             let base = world[bone.attached_to.to_u64()]
             let delta = rotate_vec(base, local_t)
             world.push(BoneTransform {
                 origin: rules.mesh.v3(base.origin.x + delta.x, base.origin.y + delta.y, base.origin.z + delta.z),
-                right: rotate_vec(base, lr),
-                up: rotate_vec(base, lu),
-                forward: rotate_vec(base, lf),
+                right: rotate_vec(base, local_axes.right),
+                up: rotate_vec(base, local_axes.up),
+                forward: rotate_vec(base, local_axes.forward),
             })
         }
     }
@@ -400,6 +387,14 @@ priv fn hip_limit(scale: f32, amount: f32, curve_y: f32, raised: f32) -> f32 {
 
 // Orientation of one joint in the space of its parent.
 priv fn joint_axes(j: Joint, origin: rules.mesh.V3) -> BoneTransform {
+    if j.pitch == 0.0 && j.yaw == 0.0 && j.roll == 0.0 {
+        return BoneTransform {
+            origin: origin,
+            right: rules.mesh.v3(1.0, 0.0, 0.0),
+            up: rules.mesh.v3(0.0, 1.0, 0.0),
+            forward: rules.mesh.v3(0.0, 0.0, 1.0),
+        }
+    }
     let cp = std.f32.cos(j.pitch)
     let sp = std.f32.sin(j.pitch)
     let cy = std.f32.cos(j.yaw)
