@@ -17,6 +17,18 @@ Judge every change by one question: does it make the next change easier or harde
 9. **Code is in English.** File and folder names, functions, uniforms, shader names and comments are in English. Blood World's Spanish names are not reused.
 10. **Domain words in code follow ex-tales-forge docs/vocabulary.md.** [Tales Forge's vocabulary](https://github.com/whyse-ab/ex-tales-forge/blob/main/docs/vocabulary.md) is the single source; it is linked, not copied. Use its words, such as character, place, route, item, inventory, offer, fact, chronicle and turn. Avoid npc, person, location, room, session, pack, parent and child.
 
+## Blood
+
+1. **Character composition.** A character owns its parts; parts that vary are closed enums matched in place. Use traits only for real shared behaviour and services only when pluggability is really needed.
+2. **Private state.** Keep state with invariants private to its home namespace; for example, only the skeleton's own functions change a pose.
+3. **Separate pose from mesh.** Each frame, copy only small pose data, never mesh data; characters are rebuilt on the CPU every frame, and copies cost time in the stress scene.
+4. **Opportunistic regrouping.** Regroup namespaces (for example under `rules.characters.*`) only when a PR is already working in that area; no rename-only PRs.
+5. **Elixir boundary.** Blood types never cross to Elixir; the browser client talks to ex-tales-forge only through the Phoenix channel with text commands like `/go hearth`.
+6. **Explicit states.** Use an enum when only one state can hold, instead of several booleans, and `Option` for a missing value instead of a sentinel such as 0 or -1.
+7. **Named matches.** Match every variant of our own enums by name instead of using `_`, so the compiler flags a newly added variant.
+8. **Honest failures.** Pass typed failures on to the caller that decides, and never use a fallback that hides a failure in a test or at a boundary.
+9. **Borrow by default.** Read data through plain parameters or views such as `get_view`, and copy data only when you need an independent copy.
+
 ## Frame budget
 
 To be set from the measurements in [decision 0018](decisions/0018-stress-scene-and-sun-shadows.md).
