@@ -1,4 +1,4 @@
-// Brenna's talk: she waits for the reply and keeps moving until it arrives.
+// Talk with the serving stranger: the stranger waits for the reply and keeps moving until it arrives.
 namespace rules.talk
 
 @derive(Copy, Eq)
@@ -31,7 +31,7 @@ pub fn set_live(t: Talk, live: bool) -> Talk {
     out
 }
 
-// near says whether the player stands at the bar in front of Brenna.
+// near says whether the player stands where the player can talk to the serving stranger.
 // delay is the simulated reply delay for a new offline talk, between 1 and 3 seconds.
 pub fn step(t: Talk, near: bool, dt: f32, delay: f32) -> Talk {
     let out = t
@@ -68,7 +68,7 @@ pub fn start_live(t: Talk) -> Talk {
     out
 }
 
-// A reply counts only while the player stands near Brenna and waits.
+// A reply counts only while the player stands near the serving stranger and waits.
 fn finish(t: Talk, fallback: bool) -> Talk {
     let out = t
     if out.live && out.near && out.phase is .Waiting {
@@ -82,7 +82,7 @@ pub fn receive_reply(t: Talk) -> Talk { finish(t, false) }
 
 pub fn receive_fallback(t: Talk) -> Talk { finish(t, true) }
 
-// True when Brenna stands still. She keeps moving while she waits, unless the
+// True when the serving stranger stands still. The stranger keeps moving while the reply is on its way, unless the
 // idle-during-reply behaviour is off (the rule check).
 pub fn frozen(t: Talk) -> bool {
     t.phase is .Waiting && !t.keep_moving

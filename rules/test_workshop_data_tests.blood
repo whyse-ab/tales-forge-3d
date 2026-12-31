@@ -1,0 +1,55 @@
+// Generated from places/test_workshop.json by tools/compile_place.py. Do not edit by hand.
+namespace rules.test_workshop_data
+
+pub fn description() -> rules.place_gen.PlaceDesc {
+    let rows: Vec<str> = [
+        "##############",
+        "#............#",
+        "#.....R......#",
+        "#............#",
+        "#...T........#",
+        "#............D",
+        "#...........B#",
+        "#............#",
+        "#............#",
+        "##############",
+    ]
+    let legend: Vec<rules.place_gen.LegendEntry> = [
+        rules.place_gen.LegendEntry { symbol: '#', kind: rules.place_gen.CellKind.Wall },
+        rules.place_gen.LegendEntry { symbol: 'D', kind: rules.place_gen.CellKind.Opening(rules.place_gen.OpeningKind.MainDoor) },
+        rules.place_gen.LegendEntry { symbol: 'R', kind: rules.place_gen.CellKind.Fixture(rules.place_gen.FixtureKind.Store) },
+        rules.place_gen.LegendEntry { symbol: 'T', kind: rules.place_gen.CellKind.Fixture(rules.place_gen.FixtureKind.Table) },
+        rules.place_gen.LegendEntry { symbol: 'B', kind: rules.place_gen.CellKind.Fixture(rules.place_gen.FixtureKind.Barrel) },
+        rules.place_gen.LegendEntry { symbol: '.', kind: rules.place_gen.CellKind.Floor },
+    ]
+    rules.place_gen.PlaceDesc {
+        cols: 14u64,
+        rows: 10u64,
+        cell_m: 1.0f32,
+        default_seed: 4u32,
+        materials: rules.place_gen.Materials {
+            floor: rules.place_gen.Material.Stone,
+            wall: rules.place_gen.Material.Plaster,
+            beam: rules.place_gen.Material.Wood,
+            fixture: rules.place_gen.Material.Wood,
+            hearth: rules.place_gen.Material.Stone,
+            door: rules.place_gen.Material.Wood,
+            stair: rules.place_gen.Material.Wood,
+        },
+        grid: move rows,
+        legend: move legend,
+        serving_stranger: .Some("tomas"),
+        destinations: [
+            rules.place_gen.Destination { id: "workbench", go: "work bench", kind: rules.place_gen.FixtureKind.Store, approach: rules.place_gen.Side.Back, taps_from_any_side: false, serves: true },
+            rules.place_gen.Destination { id: "reading_table", go: "reading table", kind: rules.place_gen.FixtureKind.Table, approach: rules.place_gen.Side.Right, taps_from_any_side: true, serves: false },
+            rules.place_gen.Destination { id: "oil_barrel", go: "oil barrel", kind: rules.place_gen.FixtureKind.Barrel, approach: rules.place_gen.Side.Left, taps_from_any_side: true, serves: false },
+        ],
+        text: rules.place_gen.PlaceText {
+            fallback: "",
+            rate_limited: "",
+            unavailable: "",
+            timeout: "",
+            arrival_title: "",
+        },
+    }
+}

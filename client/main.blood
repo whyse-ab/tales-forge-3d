@@ -6,11 +6,11 @@ pub const SPEED: f32 = rules.footsteps.WALK_SPEED
 pub struct Game {
     place: rules.place_gen.GeneratedPlace
     player: rules.walk.FixtureWalk
-    keeper: rules.walk.FixtureWalk
+    stranger: rules.walk.FixtureWalk
     talk: rules.talk.Talk
     time: f32
     player_steps: rules.footsteps.Footsteps
-    keeper_steps: rules.footsteps.Footsteps
+    stranger_steps: rules.footsteps.Footsteps
     stress_steps: Vec<rules.footsteps.Footsteps> = []
     gait_phase: f32 = 0.0
     gait_change: u32 = 0
@@ -176,12 +176,12 @@ fn set_cut(p: u32, g: Game, cam: rules.camera.Cam, on: bool) needs { client.host
     let flag = if on { 1.0f32 } else { 0.0f32 }
     client.host.Gl.set(p, std.bytes.of_str("u_character"), s.x, rules.camera.CHEST, s.z, flag)
     client.host.Gl.set(p, std.bytes.of_str("u_camera"), e.x, e.y, e.z, 0.0)
-    // The static surfaces also clear the view of Brenna, wherever she stands.
-    let b = if g.view == 4 { rules.place.brenna(g.place) } else { g.keeper.spot }
+    // The static surfaces also clear the view of the serving stranger.
+    let b = if g.view == 4 { rules.place.serving_spot(g.place) } else { g.stranger.spot }
     let be = rules.camera.sight_point(cam, b)
-    let bflag = if on && p == g.program && !g.place.clearing.active { 1.0f32 } else { 0.0f32 }
-    client.host.Gl.set(p, std.bytes.of_str("u_brenna"), b.x, rules.camera.CHEST, b.z, bflag)
-    client.host.Gl.set(p, std.bytes.of_str("u_brenna_camera"), be.x, be.y, be.z, 0.0)
+    let bflag = if on && p == g.program && !g.place.clearing.active && g.place.serving_stranger is .Some(_) { 1.0f32 } else { 0.0f32 }
+    client.host.Gl.set(p, std.bytes.of_str("u_stranger"), b.x, rules.camera.CHEST, b.z, bflag)
+    client.host.Gl.set(p, std.bytes.of_str("u_stranger_camera"), be.x, be.y, be.z, 0.0)
     let play_roof = on && !(g.review && g.view == 0) && !g.place.clearing.active
     client.host.Gl.set(p, std.bytes.of_str("u_play_roof"), if play_roof { 1.0f32 } else { 0.0f32 }, 0.0, 0.0, 0.0)
     if play_roof {
@@ -190,13 +190,13 @@ fn set_cut(p: u32, g: Game, cam: rules.camera.Cam, on: bool) needs { client.host
     }
 }
 
-// The facing of Brenna without her idle sway. Her feet follow this facing.
-fn keeper_face(g: Game) -> f32 {
-    let b = g.keeper.spot
-    if g.keeper.phase != .Walking && (g.talk.phase is .Waiting || g.talk.phase is .Showing) {
+// The facing of the serving stranger without the idle sway. The feet follow this facing.
+fn stranger_face(g: Game) -> f32 {
+    let b = g.stranger.spot
+    if g.stranger.phase != .Walking && (g.talk.phase is .Waiting || g.talk.phase is .Showing) {
         std.f32.atan2(g.player.spot.x - b.x, g.player.spot.z - b.z)
-    } else if g.keeper.phase != .Standing {
-        g.keeper.yaw
+    } else if g.stranger.phase != .Standing {
+        g.stranger.yaw
     } else {
         3.1416
     }
@@ -221,12 +221,12 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
         rules.characters.walking(mut out, g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, 0.0, 0.0, 0.0, rules.characters.player_look(), mut characters)
     }
 
-    // Brenna: idle loop, or a glance and a gesture while she waits for the reply.
-    let start = rules.place.brenna(g.place)
-    let b = if g.view == 4 { start } else { g.keeper.spot }
+    // The serving stranger: idle loop, or a glance and a gesture while the reply is on its way.
+    let start = rules.place.serving_spot(g.place)
+    let b = if g.view == 4 { start } else { g.stranger.spot }
     let frozen = rules.talk.frozen(g.talk)
     let waiting = g.talk.phase is .Waiting
-    let away = g.view != 4 && g.keeper.phase != .Standing
+    let away = g.view != 4 && g.stranger.phase != .Standing
     let sway = if frozen { 0.0 } else { std.f32.sin(t * 1.8) * 0.12 }
     let turn = if frozen { 0.0 } else if waiting { std.f32.sin(t * 2.4) * 0.6 } else { std.f32.sin(t * 0.7) * 0.35 }
     let gesture = if frozen {
@@ -238,22 +238,22 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
     } else {
         0.0f32
     }
-    // While Brenna walks, the fitted arm curves replace her idle arm sway and walking gesture.
-    let arm_rest = 1.0 - g.keeper_steps.blend
+    // While the serving stranger walks, the fitted arm curves replace the idle arm sway and walking gesture.
+    let arm_rest = 1.0 - g.stranger_steps.blend
     let arm_sway = sway * arm_rest
     let arm_gesture = if waiting { gesture } else { gesture * arm_rest }
-    let face = if g.keeper.phase != .Walking && (waiting || g.talk.phase is .Showing) {
-        keeper_face(g)
+    let face = if g.stranger.phase != .Walking && (waiting || g.talk.phase is .Showing) {
+        stranger_face(g)
     } else {
-        keeper_face(g) + sway * 0.5
+        stranger_face(g) + sway * 0.5
     }
     if client.review.is_gait(g) && !g.gait_brenna {
         return (move out, move characters)
     }
     if g.view == 4 {
         rules.characters.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, rules.characters.brenna_look(g.seed), mut characters)
-    } else {
-        rules.characters.walking(mut out, g.keeper_steps, b.x, b.z, face, arm_sway, arm_gesture, turn, rules.characters.brenna_look(g.seed), mut characters, 0.0, 0.5, frozen)
+    } else if g.place.serving_stranger is .Some(_) || client.review.is_gait(g) {
+        rules.characters.walking(mut out, g.stranger_steps, b.x, b.z, face, arm_sway, arm_gesture, turn, rules.characters.brenna_look(g.seed), mut characters, 0.0, 0.5, frozen)
     }
 
     if client.review.is_gait(g) {
@@ -328,11 +328,17 @@ pub fn draw(mut g: Game) needs { client.host.Gl } {
         if outdoor { client.sun_shadow.set(cp, g.place, sun_vp) }
         for i in 0..characters.len() {
             let character = characters[i]
-            // Characters are in the order player, Brenna, guest, patrons. The Brenna review draws only Brenna.
-            let id = if g.view == 4 || (client.review.is_gait(g) && g.gait_brenna) { 1u32 } else { i.to_u32() }
+            // Characters are in the order player, serving stranger, guest, patrons. The Brenna review draws only Brenna.
+            let id = if g.view == 4 || (client.review.is_gait(g) && g.gait_brenna) {
+                1u32
+            } else if !outdoor && !client.review.is_gait(g) && i > 0 && g.place.serving_stranger is .None {
+                i.to_u32() + 1
+            } else {
+                i.to_u32()
+            }
             let blink_seed = if outdoor { g.place.clearing.walkers[i].seed } else { g.seed }
             let opened = if g.talk.keep_moving { rules.blink.openness(g.time, blink_seed, id) } else { 1.0 }
-            // The player and Brenna are never cut. The guest and the patrons can stand between the player and the camera.
+            // The player and the serving stranger are always fully visible. The guest and the patrons can stand between the player and the camera.
             set_cut(cp, g, cam, cut && ((outdoor && id != 0) || (!outdoor && id >= 2)))
             if id == 0 {
                 client.host.Gl.set(cp, std.bytes.of_str("u_player"), 1.0, 0.0, 0.0, 0.0)
@@ -354,19 +360,19 @@ pub fn draw(mut g: Game) needs { client.host.Gl } {
 pub fn new(keep_moving: u32) -> u64 {
     let place = rules.place.default_inn()
     let start = rules.place.player_start(place)
-    let keeper = rules.fixture_walk.keeper(place)
-    let keeper_start = keeper.spot
+    let stranger = rules.fixture_walk.serving_stranger(place)
+    let stranger_start = stranger.spot
     let seed = place.seed
     let focus = rules.camera.follow(place.width, place.depth, start, start, 1.5, 0.0, true, rules.camera_control.fixed(0, rules.camera_control.MIDDLE))
     let g = Game {
         place: move place,
         player: rules.walk.new(start, 0.0),
-        keeper: move keeper,
+        stranger: move stranger,
         seed: seed,
         talk: rules.talk.new(keep_moving != 0),
         time: 0.0,
         player_steps: rules.characters.new_footsteps(start.x, start.z, 0.0, rules.characters.player_look()),
-        keeper_steps: rules.characters.new_footsteps(keeper_start.x, keeper_start.z, 3.1416, rules.characters.brenna_look(seed)),
+        stranger_steps: rules.characters.new_footsteps(stranger_start.x, stranger_start.z, 3.1416, rules.characters.brenna_look(seed)),
         talks: 0,
         keys: 0,
         focus: focus,
@@ -482,8 +488,8 @@ fn tapped_fixture(g: Game, ndc_x: f32, ndc_y: f32) -> rules.walk.Target {
         let p = rules.camera.plane_point(cam, ndc_x, ndc_y, g.aspect, y)
         for f in g.place.fixtures {
             if y <= f.height && rules.fixture_walk.gap(f, p) <= 0.0 {
-                if f.kind == .OpenHearth { return .Hearth }
-                if f.kind == .Bar { return .BarCounter }
+                let target = rules.fixture_walk.at_fixture(g.place, f)
+                if target != .None { return target }
             }
         }
     }
@@ -508,10 +514,8 @@ pub fn tap(h: u64, ndc_x: f32, ndc_y: f32) {
         .None
     } else if fixture != .None {
         fixture
-    } else if rules.fixture_walk.near_opening(g.place, to) {
-        .None
     } else {
-        rules.fixture_walk.beside(g.place, to)
+        rules.fixture_walk.floor_target(g.place, to, g.talk.live)
     }
     rules.walk.begin(mut g.player, g.place, move r, target)
     std.hot.box_put<Game>(h, move g)
@@ -532,7 +536,7 @@ pub fn frame(h: u64, dt_in: f32) {
         g.player.yaw = rules.stress.yaw(w, g.time)
     } else {
         step_move(mut g, dt)
-        rules.walk.step(mut g.keeper, g.place, SPEED * dt)
+        rules.walk.step(mut g.stranger, g.place, SPEED * dt)
     }
     if g.place.clearing.active {
         for i in 0..g.place.clearing.walkers.len() {
@@ -548,14 +552,14 @@ pub fn frame(h: u64, dt_in: f32) {
     }
     g.focus = rules.camera.follow(g.place.width, g.place.depth, g.focus, g.player.spot, g.aspect, dt, g.centre, angle_after)
     g.centre = false
-    let near = client.talk.near_keeper(g)
+    let near = client.talk.can_talk(g)
     let delay = 1.0 + (g.talks % 3).to_f32() * 0.9
     let was_idle = g.talk.phase is .Idle
     g.talk = rules.talk.step(g.talk, near, dt, delay)
     if was_idle && g.talk.phase is .Waiting { g.talks += 1 }
     if !g.place.clearing.active {
-        let face = keeper_face(g)
-        rules.footsteps.update(mut g.keeper_steps, g.keeper.spot.x, g.keeper.spot.z, face, dt, idle_moves)
+        let face = stranger_face(g)
+        rules.footsteps.update(mut g.stranger_steps, g.stranger.spot.x, g.stranger.spot.z, face, dt, idle_moves)
     }
     provide { client.host.Gl } { draw(mut g) }
     std.hot.box_put<Game>(h, move g)

@@ -1,0 +1,83 @@
+{
+  "id": "lantern_workshop",
+  "name": "Lantern Workshop",
+  "serving_stranger": "tomas",
+  "fixtures": [
+    {
+      "id": "workbench",
+      "kind": "store",
+      "go": "work bench",
+      "approach": "back",
+      "taps": "approach",
+      "serves": true
+    },
+    {
+      "id": "reading_table",
+      "kind": "table",
+      "go": "reading table",
+      "approach": "right",
+      "taps": "any"
+    },
+    {
+      "id": "oil_barrel",
+      "kind": "barrels",
+      "go": "oil barrel",
+      "approach": "left",
+      "taps": "any"
+    }
+  ],
+  "exits": [
+    {
+      "id": "main_door",
+      "symbol": "D",
+      "to": "lantern_yard",
+      "kind": "main_door"
+    }
+  ],
+  "materials": {
+    "floor": "stone",
+    "wall": "plaster",
+    "beam": "wood",
+    "fixture": "wood",
+    "hearth": "stone",
+    "door": "wood",
+    "stair": "wood"
+  },
+  "seed": 4,
+  "grid": {
+    "cell_m": 1,
+    "north_row": 0,
+    "legend": {
+      "#": {
+        "item": "wall"
+      },
+      "D": {
+        "item": "main door"
+      },
+      "R": {
+        "item": "store"
+      },
+      "T": {
+        "item": "table"
+      },
+      "B": {
+        "item": "barrels"
+      },
+      ".": {
+        "item": "floor"
+      }
+    },
+    "rows": [
+      "##############",
+      "#............#",
+      "#.....R......#",
+      "#............#",
+      "#...T........#",
+      "#............D",
+      "#...........B#",
+      "#............#",
+      "#............#",
+      "##############"
+    ]
+  }
+}

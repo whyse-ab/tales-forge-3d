@@ -1,11 +1,71 @@
 #!/usr/bin/env python3
-"""Converts places/valley_inn.json into Blood data in rules/valley_inn_data.blood."""
+"""Converts place files into Blood data. The second place is for tests only."""
 import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "places" / "valley_inn.json"
 DST = ROOT / "rules" / "valley_inn_data.blood"
+TEST_SRC = ROOT / "places" / "test_workshop.json"
+TEST_DST = ROOT / "rules" / "test_workshop_data_tests.blood"
+
+FIXTURE_MAP = {
+    "open_hearth": "OpenHearth",
+    "bar_desk": "Bar",
+    "barrels": "Barrel",
+    "table": "Table",
+    "store": "Store",
+}
+SIDE_MAP = {"front": "Front", "back": "Back", "left": "Left", "right": "Right"}
+
+
+def text_literal(value: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"Expected text, got {value!r}.")
+    return json.dumps(value, ensure_ascii=False).replace("$", "$$")
+
+
+def compile_destinations(data: dict) -> list:
+    result = []
+    ids = set()
+    commands = set()
+    serving = 0
+    for entry in data.get("fixtures", []):
+        ident = entry["id"]
+        command = entry.get("go", ident)
+        if not ident or not command:
+            raise ValueError("Each fixture needs an id and a /go text.")
+        if ident in ids or command in commands:
+            raise ValueError(f"Duplicate fixture id or /go text: {ident!r}.")
+        ids.add(ident)
+        commands.add(command)
+        kind = entry["kind"]
+        if kind not in FIXTURE_MAP:
+            raise ValueError(f"Unknown fixture kind: {kind}")
+        if entry["approach"] not in SIDE_MAP:
+            raise ValueError(f"Unknown approach side: {entry['approach']}")
+        taps = entry.get("taps", "any")
+        if taps not in ("any", "approach"):
+            raise ValueError(f"Unknown tap rule: {taps}")
+        serves = bool(entry.get("serves", False))
+        serving += int(serves)
+        result.append(
+            "        rules.place_gen.Destination { "
+            f"id: {text_literal(ident)}, go: {text_literal(command)}, "
+            f"kind: rules.place_gen.FixtureKind.{FIXTURE_MAP[kind]}, "
+            f"approach: rules.place_gen.Side.{SIDE_MAP[entry['approach']]}, "
+            f"taps_from_any_side: {str(taps == 'any').lower()}, "
+            f"serves: {str(serves).lower()} "
+            "},"
+        )
+    if serving > 1:
+        raise ValueError("A place has one serving fixture at most.")
+    if data.get("serving_stranger") is not None:
+        if not data["serving_stranger"]:
+            raise ValueError("serving_stranger must be a character id.")
+        if serving != 1:
+            raise ValueError("The serving stranger needs one serving fixture.")
+    return result
 
 MATERIAL_MAP = {
     "wood": "rules.place_gen.Material.Wood",
@@ -84,8 +144,8 @@ def mat(name: str) -> str:
     return MATERIAL_MAP[name]
 
 
-def main() -> None:
-    data = json.loads(SRC.read_text(encoding="utf-8"))
+def compile_place(src: Path, dst: Path, namespace: str) -> None:
+    data = json.loads(src.read_text(encoding="utf-8"))
     grid = data["grid"]
     rows = grid["rows"]
     row_count = len(rows)
@@ -105,8 +165,8 @@ def main() -> None:
     seed = int(data["seed"])
 
     lines = [
-        "// Generated from places/valley_inn.json by tools/compile_place.py. Do not edit by hand.",
-        "namespace rules.valley_inn_data",
+        f"// Generated from {src.relative_to(ROOT).as_posix()} by tools/compile_place.py. Do not edit by hand.",
+        f"namespace {namespace}",
         "",
         "pub fn description() -> rules.place_gen.PlaceDesc {",
         "    let rows: Vec<str> = [",
@@ -117,6 +177,15 @@ def main() -> None:
     lines.append("    let legend: Vec<rules.place_gen.LegendEntry> = [")
     for symbol, kind in cells.items():
         lines.append(f"        rules.place_gen.LegendEntry {{ symbol: {literal(symbol)}, kind: {kind} }},")
+    destinations = compile_destinations(data)
+    who = data.get("serving_stranger")
+    stranger = ".None" if who is None else f".Some({text_literal(who)})"
+    text_data = data.get("text", {})
+    fields = ("fallback", "rate_limited", "unavailable", "timeout", "arrival_title")
+    unknown = set(text_data) - set(fields)
+    if unknown:
+        raise ValueError(f"Unknown text fields: {sorted(unknown)}")
+
     lines.extend([
         "    ]",
         "    rules.place_gen.PlaceDesc {",
@@ -135,14 +204,31 @@ def main() -> None:
         "        },",
         "        grid: move rows,",
         "        legend: move legend,",
+        f"        serving_stranger: {stranger},",
+        "        destinations: [",
+    ])
+    lines.extend("    " + line for line in destinations)
+    lines.extend([
+        "        ],",
+        "        text: rules.place_gen.PlaceText {",
+    ])
+    for field in fields:
+        lines.append(f"            {field}: {text_literal(text_data.get(field, ''))},")
+    lines.extend([
+        "        },",
         "    }",
         "}",
         "",
     ])
 
     content = "\n".join(lines)
-    if not DST.exists() or DST.read_text(encoding="utf-8") != content:
-        DST.write_text(content, encoding="utf-8")
+    if not dst.exists() or dst.read_text(encoding="utf-8") != content:
+        dst.write_text(content, encoding="utf-8")
+
+
+def main() -> None:
+    compile_place(SRC, DST, "rules.valley_inn_data")
+    compile_place(TEST_SRC, TEST_DST, "rules.test_workshop_data")
 
 
 if __name__ == "__main__":

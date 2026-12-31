@@ -88,8 +88,9 @@ pub fn steps(inn: rules.place_gen.GeneratedPlace, from: rules.place.Spot, to: ru
     Steps { found: true, points: move points }
 }
 
+// A destination in the place data, by its index in the place's destination list.
 @derive(Copy, Eq)
-pub enum Target { None, Hearth, BarCounter }
+pub enum Target { None, Fixture(u64) }
 
 @derive(Copy, Eq)
 pub enum Phase { Standing, Walking, Arrived, Stopped }
@@ -107,13 +108,6 @@ pub struct FixtureWalk {
 
 pub fn new(spot: rules.place.Spot, yaw: f32) -> FixtureWalk {
     FixtureWalk { spot: spot, yaw: yaw, target: .None, phase: .Standing, points: [], next: 0, pending: .None }
-}
-
-pub fn kind(target: Target) -> rules.place_gen.FixtureKind {
-    match target {
-        .BarCounter => .Bar
-        .Hearth | .None => .OpenHearth
-    }
 }
 
 pub fn cancel(mut w: FixtureWalk) {
@@ -139,10 +133,8 @@ fn arrive(mut w: FixtureWalk, inn: rules.place_gen.GeneratedPlace) {
     w.next = 0
     if w.target != .None {
         w.pending = w.target
-        for f in inn.fixtures {
-            if f.kind == kind(w.target) {
-                w.yaw = std.f32.atan2(f.cx - w.spot.x, f.cz - w.spot.z)
-            }
+        if rules.fixture_walk.drawn(inn, w.target) is .Some(f) {
+            w.yaw = std.f32.atan2(f.cx - w.spot.x, f.cz - w.spot.z)
         }
     }
 }

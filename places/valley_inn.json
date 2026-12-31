@@ -2,15 +2,22 @@
   "id": "valley_inn",
   "name": "Valley Inn",
   "enclosing_place": "tin_valley_village",
-  "keeper": "innkeep",
+  "serving_stranger": "innkeep",
   "fixtures": [
     {
       "id": "hearth",
-      "kind": "open_hearth"
+      "kind": "open_hearth",
+      "go": "hearth",
+      "approach": "front",
+      "taps": "any"
     },
     {
       "id": "bar_counter",
-      "kind": "bar_desk"
+      "kind": "bar_desk",
+      "go": "bar counter",
+      "approach": "back",
+      "taps": "approach",
+      "serves": true
     }
   ],
   "containers": [
@@ -128,5 +135,12 @@
       "#..................#",
       "####################"
     ]
+  },
+  "text": {
+    "fallback": "My mind is elsewhere for a moment, friend. Ask me again, and I will listen.",
+    "rate_limited": "Brenna needs a short rest. Come back and talk to her in a while.",
+    "unavailable": "Brenna is away from the bar. Enjoy the inn in offline mode.",
+    "timeout": "The connection to Brenna took a long time. Try again.",
+    "arrival_title": "Valley Inn"
   }
 }

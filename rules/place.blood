@@ -1,4 +1,4 @@
-// The Valley Inn: its generated size and where characters stand.
+// A place: its generated size and where characters stand.
 // x runs west to east, z runs south (the near side, open to the camera) to north (the back wall).
 namespace rules.place
 
@@ -46,17 +46,53 @@ pub fn bar(inn: rules.place_gen.GeneratedPlace) -> Box2 {
     Box2 { x0: 0.0, z0: 0.0, x1: 0.0, z1: 0.0 }
 }
 
-// Brenna stands between the north side of the bar and the north wall.
-pub fn brenna(inn: rules.place_gen.GeneratedPlace) -> Spot {
-    let b = bar(inn)
-    let x = (b.x0 + b.x1) * 0.5
-    let wall = inn.depth
-    for w in inn.walls {
-        if w.horizontal && w.z0 >= b.z1 && w.x0 <= x && w.x1 >= x && w.z0 < wall {
-            wall = w.z0
+// The serving stranger stands on the side of the serving fixture opposite to the player.
+// With a wall behind that side, the stranger stands between the fixture and the wall.
+pub fn serving_spot(place: rules.place_gen.GeneratedPlace) -> Spot {
+    let target = rules.fixture_walk.serving_destination(place)
+    let .Some(d) = rules.fixture_walk.destination(place, target) else { return Spot { x: place.width * 0.5, z: place.depth * 0.5 } }
+    let .Some(f) = rules.fixture_walk.drawn(place, target) else { return Spot { x: place.width * 0.5, z: place.depth * 0.5 } }
+    let back = rules.place_gen.opposite(d.approach)
+    let unit = rules.place_gen.side_point(f, back, 0.0, 1.0)
+    let dx = unit.x - f.cx
+    let dz = unit.z - f.cz
+    let b = rules.place_gen.fixture_box(f)
+    let cx = (b.x0 + b.x1) * 0.5
+    let cz = (b.z0 + b.z1) * 0.5
+
+    // The nearest wall behind the serving fixture, as the coordinate along the direction to that wall.
+    if std.f32.abs(dz) >= std.f32.abs(dx) {
+        if dz > 0.0 {
+            let wall = place.depth
+            for w in place.walls {
+                if w.horizontal && w.z0 >= b.z1 && w.x0 <= cx && w.x1 >= cx && w.z0 < wall { wall = w.z0 }
+            }
+            if wall - b.z1 <= 2.5 { return Spot { x: cx, z: (b.z1 + wall) * 0.5 } }
+            return Spot { x: cx, z: b.z1 + behind(wall - b.z1) }
         }
+        let wall: f32 = 0.0
+        for w in place.walls {
+            if w.horizontal && w.z1 <= b.z0 && w.x0 <= cx && w.x1 >= cx && w.z1 > wall { wall = w.z1 }
+        }
+        return Spot { x: cx, z: b.z0 - behind(b.z0 - wall) }
     }
-    Spot { x: x, z: (b.z1 + wall) * 0.5 }
+    if dx > 0.0 {
+        let wall = place.width
+        for w in place.walls {
+            if !w.horizontal && w.x0 >= b.x1 && w.z0 <= cz && w.z1 >= cz && w.x0 < wall { wall = w.x0 }
+        }
+        return Spot { x: b.x1 + behind(wall - b.x1), z: cz }
+    }
+    let wall: f32 = 0.0
+    for w in place.walls {
+        if !w.horizontal && w.x1 <= b.x0 && w.z0 <= cz && w.z1 >= cz && w.x1 > wall { wall = w.x1 }
+    }
+    Spot { x: b.x0 - behind(b.x0 - wall), z: cz }
+}
+
+// Between the fixture and a nearby wall, or right behind the fixture when the wall is far away.
+fn behind(wall_gap: f32) -> f32 {
+    if wall_gap <= 2.5 { wall_gap * 0.5 } else { RADIUS + 0.18 }
 }
 
 // The seated guest sits on the first chair and faces its table.
@@ -73,8 +109,13 @@ pub fn guest_yaw(inn: rules.place_gen.GeneratedPlace) -> f32 {
     0.0
 }
 
-// The player talks to Brenna from the customer side, south of the bar.
-pub fn near_brenna(inn: rules.place_gen.GeneratedPlace, p: Spot) -> bool {
-    let b = bar(inn)
-    p.z < b.z0 && p.z > b.z0 - 1.6 && p.x > b.x0 && p.x < b.x1
+// The player talks to the serving stranger from the approach side of the serving fixture.
+pub fn near_serving_spot(place: rules.place_gen.GeneratedPlace, p: Spot) -> bool {
+    let .Some(_) = place.serving_stranger else { return false }
+    let target = rules.fixture_walk.serving_destination(place)
+    let .Some(d) = rules.fixture_walk.destination(place, target) else { return false }
+    let .Some(f) = rules.fixture_walk.drawn(place, target) else { return false }
+    let size = rules.place_gen.side_size(f, d.approach)
+    let local = rules.place_gen.toward_side(f, d.approach, p)
+    local.z > size.z && local.z < size.z + 1.6 && local.x > -size.x && local.x < size.x
 }

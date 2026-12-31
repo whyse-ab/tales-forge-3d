@@ -57,7 +57,7 @@ test "the player starts inside the main door and walks over open floor" {
     let door = cell(9, 0)
     assert std.f32.abs(p.x - door.x) < 0.001 && p.z < inn.depth - rules.place_gen.WALL_T && p.z > inn.depth - 3.0
     assert same(rules.collision.walk(inn, p, 0.0, -0.3), at(p.x, p.z - 0.3))
-    assert !rules.place.near_brenna(inn, p)
+    assert !rules.place.near_serving_spot(inn, p)
 }
 
 test "a step into a wall or furniture stops the player" {
@@ -255,28 +255,28 @@ test "a chair stops walking, and a tap behind the chair goes around it" {
 test "walking up to the customer side of the bar starts Brenna's talk" {
     let inn = rules.place.default_inn()
     let b = rules.place.bar(inn)
-    let br = rules.place.brenna(inn)
+    let br = rules.place.serving_spot(inn)
     assert br.z > b.z1 && br.z < inn.depth - rules.place_gen.WALL_T
     assert br.x > b.x0 && br.x < b.x1
     assert !rules.collision.blocked(inn, br.x, br.z)
-    assert !rules.place.near_brenna(inn, br)
+    assert !rules.place.near_serving_spot(inn, br)
 
     let bx = b.x1 - 0.5
     let talk = at(bx, b.z0 - 0.6)
     let start = rules.place.player_start(inn)
     let arrived = follow(inn, start, talk)
     assert same(arrived, talk)
-    assert rules.place.near_brenna(inn, arrived)
+    assert rules.place.near_serving_spot(inn, arrived)
 
-    let t = rules.talk.step(rules.talk.new(false), rules.place.near_brenna(inn, start), 0.0, 2.0)
+    let t = rules.talk.step(rules.talk.new(false), rules.place.near_serving_spot(inn, start), 0.0, 2.0)
     assert t.phase is .Idle
-    t = rules.talk.step(t, rules.place.near_brenna(inn, arrived), 0.0, 2.0)
+    t = rules.talk.step(t, rules.place.near_serving_spot(inn, arrived), 0.0, 2.0)
     assert t.phase is .Waiting
     assert rules.talk.frozen(t)
 
-    assert !rules.place.near_brenna(inn, at(b.x1 + 0.5, b.z0 - 0.6))
-    assert !rules.place.near_brenna(inn, at(bx, b.z0 - 1.7))
-    let away = rules.talk.step(t, rules.place.near_brenna(inn, start), 0.1, 2.0)
+    assert !rules.place.near_serving_spot(inn, at(b.x1 + 0.5, b.z0 - 0.6))
+    assert !rules.place.near_serving_spot(inn, at(bx, b.z0 - 1.7))
+    let away = rules.talk.step(t, rules.place.near_serving_spot(inn, start), 0.1, 2.0)
     assert away.phase is .Idle
 }
 
@@ -298,7 +298,7 @@ test "the player reaches the talk spot in front of the bar at different cell siz
         let talk = at(b.x1 - 0.5, b.z0 - 0.6)
         let arrived = follow(inn, rules.place.player_start(inn), talk)
         assert same(arrived, talk)
-        assert rules.place.near_brenna(inn, arrived)
+        assert rules.place.near_serving_spot(inn, arrived)
 
         for op in inn.openings {
             if op.kind is .MainDoor | .BackDoor | .InnerDoor {

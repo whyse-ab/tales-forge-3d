@@ -1,4 +1,4 @@
-// Uneven rectangular flagstones and the worn routes between the main door, the bar and the hearth.
+// Uneven rectangular flagstones and the worn routes between the main door and the destinations of a place.
 namespace rules.flagstones
 
 @derive(Copy, Eq)
@@ -95,21 +95,24 @@ priv fn connect(mut out: Vec<Route>, place: rules.place_gen.GeneratedPlace,
 
 pub fn routes(place: rules.place_gen.GeneratedPlace) -> Vec<Route> {
     let out: Vec<Route> = []
-    let bar = false
-    let hearth = false
-    for f in place.fixtures {
-        if f.kind == .Bar { bar = true }
-        if f.kind == .OpenHearth { hearth = true }
+    let targets: Vec<rules.walk.Target> = []
+    // The serving fixture comes first, then the other destinations in data order.
+    for serving in [true, false] {
+        for i in 0..place.destinations.len() {
+            let target = rules.walk.Target.Fixture(i)
+            if place.destinations[i].serves == serving && rules.fixture_walk.drawn(place, target) is .Some(_) {
+                targets.push(target)
+            }
+        }
     }
     for op in place.openings {
-        if op.kind == .MainDoor && (bar || hearth) {
+        if op.kind == .MainDoor && !targets.is_empty() {
             let inside = rules.place.player_start(place)
             add(mut out, rules.place.Spot { x: op.x, z: op.z }, inside)
-            let counter = inside
-            if bar { counter = connect(mut out, place, inside, .BarCounter) }
-            if hearth {
-                connect(mut out, place, inside, .Hearth)
-                if bar { connect(mut out, place, counter, .Hearth) }
+            let first = connect(mut out, place, inside, targets[0])
+            for j in 1..targets.len() {
+                connect(mut out, place, inside, targets[j])
+                connect(mut out, place, first, targets[j])
             }
         }
     }

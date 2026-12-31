@@ -509,7 +509,7 @@ const startX = e.x(game);
 const startZ = e.z(game);
 
 
-// Live talk with Brenna over Phoenix Channels.
+// Live talk with the serving stranger over Phoenix Channels.
 const scrollLine = scroll.querySelector("span");
 const scrollNote = document.getElementById("scroll-note");
 const offlineLine = scrollLine.textContent;
@@ -527,14 +527,26 @@ let turn = null;
 let arrivalShownUntil = 0;
 let previousLine = null;
 const scrollName = scroll.querySelector("b");
-const keeperName = scrollName.textContent;
-const fixtureNames = ["", "hearth", "bar counter"];
-let keeperCharacter = "innkeep";
+function readPlaceData() {
+  const size = e.place_data(game, 0, 0);
+  const ptr = e.blood_alloc(size, 16) >>> 0;
+  if (!ptr) throw new Error("The place data needs more memory.");
+  try {
+    e.place_data(game, ptr, size);
+    return JSON.parse(text(ptr, size));
+  } finally {
+    e.blood_free(ptr, size);
+  }
+}
+const placeData = readPlaceData();
+const strangerName = scrollName.textContent;
+const fixtureNames = ["", ...placeData.fixtures];
+let strangerCharacter = placeData.serving_stranger;
 
 function showLine(line, note = "") {
   arrivalShownUntil = 0;
   previousLine = null;
-  scrollName.textContent = keeperName;
+  scrollName.textContent = strangerName;
   scrollLine.textContent = line;
   scrollNote.textContent = note;
   scrollNote.hidden = !note;
@@ -573,8 +585,8 @@ function complete(reply, reason) {
   }
   if (e.talk_fail(game)) {
     showLine(
-      "My mind is elsewhere for a moment, friend. Ask me again, and I will listen.",
-      reason === "rate_limited" ? "Brenna needs a short rest. Come back and talk to her in a while." : "",
+      placeData.text.fallback,
+      reason === "rate_limited" ? placeData.text.rate_limited : "",
     );
   }
 }
@@ -600,7 +612,7 @@ function sendArrival(fixture, character) {
     .receive("ok", (data) => {
       if (!live || channel !== ch) return;
       if (data && typeof data.reply === "string") {
-        showArrival("Valley Inn", data.reply);
+        showArrival(placeData.text.arrival_title, data.reply);
       }
     })
     .receive("error", (err) => {
@@ -610,15 +622,15 @@ function sendArrival(fixture, character) {
         serverUnavailable();
         return;
       }
-      showArrival("Valley Inn", "The walk to the " + fixtureNames[fixture] + " was refused.");
+      showArrival(placeData.text.arrival_title, "The walk to the " + fixtureNames[fixture] + " was refused.");
     })
     .receive("timeout", () => {});
 }
 
 function sendArrivals() {
-  const keeper = e.take_arrival(game, 1);
+  const stranger = e.take_arrival(game, 1);
   const player = e.take_arrival(game, 0);
-  sendArrival(keeper, keeperCharacter);
+  if (strangerCharacter) sendArrival(stranger, strangerCharacter);
   sendArrival(player, "player");
 }
 
@@ -636,7 +648,7 @@ function receiveCommand(data) {
     const memory = new Uint8Array(e.memory.buffer, ptr, size);
     memory.set(who, 0);
     memory.set(line, who.length);
-    if (e.command(game, ptr, who.length, ptr + who.length, line.length)) keeperCharacter = data.character;
+    if (e.command(game, ptr, who.length, ptr + who.length, line.length)) strangerCharacter = data.character;
   } finally {
     e.blood_free(ptr, size);
   }
@@ -705,10 +717,10 @@ function connect(params) {
     })
     .receive("error", (err) => {
       const unavailable = err && err.reason === "unavailable";
-      stop(unavailable ? "Brenna is away from the bar. Enjoy the inn in offline mode." : "");
+      stop(unavailable ? placeData.text.unavailable : "");
     })
     .receive("timeout", () => {
-      if (!joined) stop("The connection to Brenna took a long time. Try again.");
+      if (!joined) stop(placeData.text.timeout);
     });
   socket.connect();
 }
@@ -746,14 +758,14 @@ reviewer.addEventListener("submit", (ev) => {
 chat.addEventListener("submit", (ev) => {
   ev.preventDefault();
   const words = wordsInput.value.trim();
-  if (!words || !live || !channel || turn || !e.near_brenna(game)) return;
+  if (!words || !live || !channel || turn || !e.near_stranger(game)) return;
   if (!e.talk_start(game)) return;
   wordsInput.value = "";
   const current = {};
   turn = current;
   const active = () => {
     if (turn !== current) return false;
-    if (!e.near_brenna(game) || e.phase(game) !== 1) {
+    if (!e.near_stranger(game) || e.phase(game) !== 1) {
       turn = null;
       return false;
     }
@@ -773,7 +785,7 @@ chat.addEventListener("submit", (ev) => {
 });
 
 function renderChat() {
-  const near = e.near_brenna(game) !== 0;
+  const near = e.near_stranger(game) !== 0;
   if (turn && (!near || e.phase(game) !== 1)) turn = null;
   const show = live && near;
   if (!show && chat.contains(document.activeElement)) document.activeElement.blur();
