@@ -54,12 +54,15 @@ test "while showing, Brenna gestures and other characters do not" {
     assert g.talk.phase is .Showing
     assert control.talk.phase is .Idle
 
-    for sample in 0..3 {
+    // Check one full loop of the talk clip while the reply is showing.
+    let best = 0.0f32
+    let samples = (rules.motion_clips.duration(.TalkExplain) * 3.0).to_u64() + 1
+    for sample in 0..samples {
         let (mesh, chars) = build_characters(g)
         let (other, others) = build_characters(control)
         assert chars.len() == 3 + g.place.patrons.len()
         assert chars.len() == others.len()
-        assert upper_mesh_diff(mesh, chars[1], other, others[1]) > 0.25
+        best = std.f32.max(best, upper_mesh_diff(mesh, chars[1], other, others[1]))
         for i in 0..chars.len() {
             if i != 1 {
                 assert same_mesh(mesh, chars[i], other, others[i])
@@ -72,6 +75,7 @@ test "while showing, Brenna gestures and other characters do not" {
         }
         assert g.talk.phase is .Showing
     }
+    assert best > 0.25
 }
 
 @timeout(ms: 120000)

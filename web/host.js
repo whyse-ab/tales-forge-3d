@@ -16,6 +16,7 @@ const assets = new Map([
   ["bar", reviewView(6)],
   ...[0, 1, 2, 3].map((quarter) => ["camera-" + quarter * 90, reviewView(7 + quarter)]),
   ["stress", reviewView(11)],
+  ["brenna-talk", reviewView(16)],
   ["stress-under", reviewView(12)],
 ]);
 const stressReview = ["stress", "stress-under"].includes(params.get("asset"));
@@ -41,6 +42,7 @@ let gaitFrame = {
   view: gaitViews.get(params.get("view") ?? "side") ?? 13,
   phase: numberParam("phase", 0, /^(\d+(\.\d*)?|\.\d+)$/, 0, 1),
   brenna: params.get("character") === "brenna",
+  change: numberParam("change", 0, /^\d+$/, 0, 13),
 };
 assets.set("gait", (exports, game, seed, light) => {
   exports.gait(game, gaitFrame.phase, gaitFrame.brenna ? 1 : 0, gaitFrame.change ?? 0);

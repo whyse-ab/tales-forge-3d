@@ -38,7 +38,7 @@ pub fn duration(a: Action) -> f32 {
 pub fn source_id(a: Action) -> str {
     match a {
         .Sit => "143_18",
-        .Drink => "79_41",
+        .Drink => "137_26",
         .Wipe => "143_26",
         .Serve => "80_27",
         .TalkExplain => "18_08",

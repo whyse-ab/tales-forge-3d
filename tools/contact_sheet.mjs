@@ -12,7 +12,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = join(root, "web");
 const output = join(root, "contact-sheet.png");
 const assets = process.argv[2] === "stress" || process.argv[2] === "gait" ? [] : process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
-const validAssets = ["inn", "fire", "stone", "wood", "brenna", "south-wall", "bar", "camera-0", "camera-90", "camera-180", "camera-270", "stress", "stress-under", "gait"];
+const validAssets = ["inn", "fire", "stone", "wood", "brenna", "brenna-talk", "south-wall", "bar", "camera-0", "camera-90", "camera-180", "camera-270", "stress", "stress-under", "gait"];
 if (process.argv[2] && !validAssets.includes(process.argv[2])) {
   console.error(`Usage: node tools/contact_sheet.mjs [asset]. Valid names: ${validAssets.join(", ")}`);
   process.exit(1);
@@ -221,6 +221,7 @@ try {
       for (const angle of [0, 90, 180, 270]) shots.push({ asset: "camera-" + angle, light, seed: 1 });
     }
   }
+  if (!process.argv[2]) shots.push({ asset: "brenna-talk", light: "dusk", seed: 1 });
   if (!process.argv[2] || process.argv[2] === "stress") {
     shots.push({ asset: "stress", light: "dusk", seed: 1 });
     shots.push({ asset: "stress-under", light: "neutral", seed: 1 });
@@ -245,6 +246,7 @@ try {
     const names = new Map([
       ["south-wall", "character beside the low south wall"],
       ["bar", "character behind the bar"],
+      ["brenna-talk", "play view / middle zoom / Brenna talking behind the bar"],
       ["stress", "stress scene / normal camera"],
       ["stress-under", "stress scene / under the trees"],
     ]);
@@ -273,22 +275,24 @@ try {
         { view: "side", title: "Run 139_10, side view", brenna: false, change: 5 },
         { view: "side", title: "Woman walk 144_33, side view", brenna: true, change: 6 },
         { view: "front", title: "Turning in place 90 degrees, front view", brenna: false, change: 3 },
-        { view: "side", title: "Sit 143_18, side view", brenna: false, change: 7, seconds: 2.50 },
-        { view: "play", title: "Sit 143_18, play camera", brenna: false, change: 7, seconds: 2.50 },
-        { view: "side", title: "Drink 79_41, side view", brenna: false, change: 8, seconds: 2.40 },
-        { view: "play", title: "Drink 79_41, play camera", brenna: false, change: 8, seconds: 2.40 },
+        { view: "side", title: "Sit 143_18 on inn chair, side view", brenna: false, change: 7, seconds: 2.50 },
+        { view: "side", title: "Sit 143_18 on inn chair, side view", brenna: false, change: 13, seconds: 2.50 },
+        { view: "play", title: "Sit 143_18 on inn chair, play camera", brenna: false, change: 7, seconds: 2.50 },
+        { view: "play", title: "Sit 143_18 on inn chair, play camera", brenna: false, change: 13, seconds: 2.50 },
+        { view: "side", title: "Drink 137_26, side view", brenna: false, change: 8, seconds: 3.60 },
+        { view: "play", title: "Drink 137_26, play camera", brenna: false, change: 8, seconds: 3.60 },
         { view: "side", title: "Wipe 143_26, side view", brenna: false, change: 9, seconds: 3.87 },
         { view: "play", title: "Wipe 143_26, play camera", brenna: false, change: 9, seconds: 3.87 },
         { view: "side", title: "Serve 80_27, side view", brenna: false, change: 10, seconds: 2.60 },
         { view: "play", title: "Serve 80_27, play camera", brenna: false, change: 10, seconds: 2.60 },
-        { view: "side", title: "Talk 18_08 (explain), side view", brenna: true, change: 11, seconds: 2.17 },
-        { view: "play", title: "Talk 18_08 (explain), play camera", brenna: true, change: 11, seconds: 2.17 },
+        { view: "side", title: "Talk 18_08 (explain), side view", brenna: true, change: 11, seconds: 1.83 },
+        { view: "play", title: "Talk 18_08 (explain), play camera", brenna: true, change: 11, seconds: 1.83 },
         { view: "side", title: "Talk 139_25 (directions), side view", brenna: true, change: 12, seconds: 4.00 },
         { view: "play", title: "Talk 139_25 (directions), play camera", brenna: true, change: 12, seconds: 4.00 },
       );
     }
     for (const { view, title, brenna, change = 0, seconds = 0 } of strips) {
-      const query = { asset: "gait", seed: "1", light: "neutral", view };
+      const query = { asset: "gait", seed: "1", light: "neutral", view, change: String(change) };
       if (brenna) query.character = "brenna";
       const url = base + "/?" + new URLSearchParams(query);
       await send("Page.navigate", { url });

@@ -98,11 +98,11 @@ ACTION_CLIPS = [
     ),
     (
         "drink",
-        "79_41",
-        "079/79_41.bvh",
-        "a3076a06805b3017d7b783916be9adcedaa9f47d404d9c0f6a97796fdbab44de",
-        30,
-        102,
+        "137_26",
+        "137/137_26.bvh",
+        "c18c0f8277a2a5ad162593e018a83c5d57158c0b77438292f7abe90f3ce8a500",
+        198,
+        306,
         False,
     ),
     (
@@ -128,8 +128,8 @@ ACTION_CLIPS = [
         "18_08",
         "018/18_08.bvh",
         "b57e6ba15cf2bde4e6e4233da53425dde6d91952fb2bff17a89c5fce18a1a0ce",
+        295,
         350,
-        415,
         True,
     ),
     (
@@ -1162,6 +1162,17 @@ def generate_test_source(clips: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def upright_directions(local):
+    """Stands the directions actor upright with both feet flat, keeping the turns and arm gestures."""
+    local = list(local)
+    for b in (1, 2, 3):
+        w = world_rotations(local)
+        heading = ry(math.atan2(w[b][0][2], w[b][2][2]))
+        local[b] = m_mul(m_T(w[PARENTS[b]]), heading)
+    # Slightly bent knees, as in a relaxed stance.
+    return planted_idle(local, HIP_Y - THIGH_LENGTH - SHIN_LENGTH + 0.005)
+
+
 def convert_action_clip(name, source_id, rel_path, sha256, start_30, end_30, is_loop):
     """Converts one inn action clip to 30 fps 16-bone Euler frames with grounded hips."""
     text = fetch_bvh(rel_path, sha256)
@@ -1179,6 +1190,9 @@ def convert_action_clip(name, source_id, rel_path, sha256, start_30, end_30, is_
         _wp, _wr, end_lr = eval_bvh_frame(joints, frames[1 + end_30 * DECIMATE])
         closing = retarget_local_rotations(map_local_rotations(joints, end_lr), B, remove_root_yaw=True)
         local_rot_frames = close_idle_loop(local_rot_frames + [closing])
+
+    if name == "talk_directions":
+        local_rot_frames = [upright_directions(local) for local in local_rot_frames]
 
     eulers = [[mat_to_euler_yxz(R) for R in frame] for frame in local_rot_frames]
     eulers = [clamp_joint_limits(f) for f in eulers]

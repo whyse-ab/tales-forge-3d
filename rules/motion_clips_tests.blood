@@ -50,6 +50,16 @@ test "all action clips are grounded at 1.75 m and 1.65 m statures" {
                 let p = rules.motion_clips.pose(a, phase, look, 2.0, 3.0, 0.5)
                 let low = rules.gait_curves.lowest_boot_y(p, look)
                 assert std.f32.abs(low) <= 0.005
+                if a == rules.motion_clips.Action.TalkDirections {
+                    let world = rules.skeleton.solve(rules.characters.body_plan(look), p)
+                    let hips = world[rules.skeleton.HIPS].origin
+                    let head = world[rules.skeleton.HEAD].origin
+                    let dx = head.x - hips.x
+                    let dz = head.z - hips.z
+                    assert std.f32.sqrt(dx * dx + dz * dz) < 0.05
+                    assert std.f32.abs(rules.gait_curves.boot_y(p, look, rules.skeleton.LEFT_FOOT)) <= 0.01
+                    assert std.f32.abs(rules.gait_curves.boot_y(p, look, rules.skeleton.RIGHT_FOOT)) <= 0.01
+                }
             }
         }
     }
