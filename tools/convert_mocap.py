@@ -16,8 +16,7 @@ COMMIT = "09a07f54f3bbb58797325f009282d0b2048a2871"
 RAW_BASE = f"https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/{COMMIT}/data"
 
 # Pinned clips: (clip_name, source_id, rel_path, sha256, start_30fps, end_30fps, is_walk)
-# 140_06 "Idle" drops its hips after ~2.1 s and has no clean standing loop inside the first 2 s
-# (best standing seam 1.41 deg > max inner step 0.99 deg), so idle uses 137_28 "Normal Wait".
+# 140_06 "Idle" drops its hips after ~2.1 s; idle uses the calm standing stretch before that.
 CLIPS = [
     (
         "walk",
@@ -30,11 +29,11 @@ CLIPS = [
     ),
     (
         "idle",
-        "137_28",
-        "137/137_28.bvh",
-        "10ee250f5676265860a4fa4bad8c5d74af7116c038f9fea998e1bbd7f4d395ad",
-        134,
-        246,
+        "140_06",
+        "140/140_06.bvh",
+        "a4035318459ac8313c822fa8b6fbfc9fb873308a052ea410a67b26c679b16407",
+        2,
+        50,
         False,
     ),
 ]
@@ -533,6 +532,86 @@ def reference_lowest_boot_y(w_pos, w_rot):
     return min_y
 
 
+def world_rotations(local):
+    world = [local[0]]
+    for b in range(1, 16):
+        world.append(m_mul(world[PARENTS[b]], local[b]))
+    return world
+
+
+def positions(local):
+    return solve_reference_fk([mat_to_euler_yxz(m) for m in local])[0]
+
+
+def upright_walk(local):
+    """Removes sideways tilt and places each walking foot under its hip."""
+    local = list(local)
+    for b in (1, 2, 3):
+        w = world_rotations(local)
+        turn = rz(math.atan2(w[b][0][1], w[b][1][1]))
+        local[b] = m_mul(m_T(w[PARENTS[b]]), m_mul(turn, w[b]))
+
+    for thigh, side in ((10, -1.0), (13, 1.0)):
+        shin, foot = thigh + 1, thigh + 2
+        p = positions(local)
+        w = world_rotations(local)
+        v = v_sub(p[foot], p[thigh])
+        ratio = (side * HIP_X - p[thigh][0]) / math.hypot(v[0], v[1])
+        turn = math.asin(max(-1.0, min(1.0, ratio))) - math.atan2(v[0], -v[1])
+        local[thigh] = m_mul(m_T(w[1]), m_mul(rz(turn), w[thigh]))
+        # Keep heel-to-toe pitch, with the boot facing forward and level across its width.
+        pitch, _, _ = mat_to_euler_yxz(w[foot])
+        w = world_rotations(local)
+        local[foot] = m_mul(m_T(w[shin]), rx(pitch))
+    return local
+
+
+def close_idle_loop(extended):
+    """Spreads the drift from the first frame to the closing frame across the idle loop."""
+    e = fix_euler_flips([[mat_to_euler_yxz(m) for m in frame] for frame in extended])
+    n = len(e) - 1
+    return [
+        [
+            euler_to_mat_yxz(*[
+                e[i][b][c] - (e[n][b][c] - e[0][b][c]) * i / n
+                for c in range(3)
+            ])
+            for b in range(16)
+        ]
+        for i in range(n)
+    ]
+
+
+def planted_idle(local, ankle_y):
+    """Holds both idle feet flat at fixed, hip-width positions while the upper body moves."""
+    local = list(local)
+    p = positions(local)
+    for thigh, side in ((10, -1.0), (13, 1.0)):
+        shin, foot = thigh + 1, thigh + 2
+        hip = p[thigh]
+        target = (side * HIP_X, ankle_y, 0.0)
+        v = v_sub(target, hip)
+        d = min(v_len(v), THIGH_LENGTH + SHIN_LENGTH)
+        down = v_norm(v)
+        up = v_mul(down, -1.0)
+        forward = v_norm(v_sub((0.0, 0.0, 1.0), v_mul(up, up[2])))
+        right = v_cross(up, forward)
+        middle = (
+            (right[0], up[0], forward[0]),
+            (right[1], up[1], forward[1]),
+            (right[2], up[2], forward[2]),
+        )
+        # Equal thigh and shin lengths: the knee bends forward by half the shin angle.
+        cosine = (d * d - THIGH_LENGTH * THIGH_LENGTH - SHIN_LENGTH * SHIN_LENGTH) / (2.0 * THIGH_LENGTH * SHIN_LENGTH)
+        knee = math.acos(max(-1.0, min(1.0, cosine)))
+        upper = m_mul(middle, rx(-knee / 2.0))
+        lower = m_mul(middle, rx(knee / 2.0))
+        local[thigh] = m_mul(m_T(world_rotations(local)[1]), upper)
+        local[shin] = rx(knee)
+        local[foot] = m_T(lower)
+    return local
+
+
 def convert_clip(name, source_id, rel_path, sha256, start_30, end_30, is_walk):
     text = fetch_bvh(rel_path, sha256)
     joints, frame_time, frames = parse_bvh(text)
@@ -567,15 +646,33 @@ def convert_clip(name, source_id, rel_path, sha256, start_30, end_30, is_walk):
 
     root_positions = []
     local_rot_frames = []
-    raw_eulers = []
     for src_idx in sampled_src:
         wp, _wr, lr = eval_bvh_frame(joints, frames[src_idx])
         root_positions.append(mirror_vec(wp[0]))
         mapped = map_local_rotations(joints, lr)
-        retargeted = retarget_local_rotations(mapped, B, remove_root_yaw=True)
-        local_rot_frames.append(retargeted)
-        eulers = clamp_joint_limits([mat_to_euler_yxz(retargeted[b]) for b in range(16)])
-        raw_eulers.append(eulers)
+        local_rot_frames.append(retarget_local_rotations(mapped, B, remove_root_yaw=True))
+
+    if is_walk:
+        local_rot_frames = [upright_walk(local) for local in local_rot_frames]
+    else:
+        _, _, end_lr = eval_bvh_frame(joints, frames[1 + end_30 * DECIMATE])
+        closing = retarget_local_rotations(map_local_rotations(joints, end_lr), B, remove_root_yaw=True)
+        local_rot_frames = close_idle_loop(local_rot_frames + [closing])
+        # Choose one ankle height that every frame reaches with slightly bent knees.
+        reach = THIGH_LENGTH + SHIN_LENGTH - 0.003
+        ankle_y = -1e9
+        for local in local_rot_frames:
+            p = positions(local)
+            for thigh, side in ((10, -1.0), (13, 1.0)):
+                hip = p[thigh]
+                horizontal = math.hypot(side * HIP_X - hip[0], hip[2])
+                ankle_y = max(ankle_y, hip[1] - math.sqrt(max(0.0, reach * reach - horizontal * horizontal)))
+        local_rot_frames = [planted_idle(local, ankle_y) for local in local_rot_frames]
+
+    raw_eulers = [
+        clamp_joint_limits([mat_to_euler_yxz(local[b]) for b in range(16)])
+        for local in local_rot_frames
+    ]
 
     # Measure stride distance along the curved walk path (including closing step to frame end_30).
     stride_ref = 0.0

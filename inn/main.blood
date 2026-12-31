@@ -919,6 +919,16 @@ pub fn inn_gait_data(h: u64, index: u32) -> f32 {
     let (_, characters) = build_characters(g)
     let value = if characters.len() == 1 && gait(g) {
         let c = characters[0]
+        let left_height = c.left_foot.y
+        let right_height = c.right_foot.y
+        if g.gait_change == 3 || g.gait_change == 4 {
+            // A mocap boot can touch the floor with its heel or toe while the centre of its sole is higher.
+            let clip = if g.gait_change == 3 { rules.motion_clips.walk() } else { rules.motion_clips.idle() }
+            let f = (g.gait_phase * clip.frames.to_f32()).to_u64() % clip.frames
+            let pose = rules.motion_clips.pose_at(clip, f, g.player.spot.x, g.player.spot.z, g.player.yaw, c.look)
+            left_height = rules.motion_clips.boot_y(pose, c.look, rules.skeleton.LEFT_FOOT)
+            right_height = rules.motion_clips.boot_y(pose, c.look, rules.skeleton.RIGHT_FOOT)
+        }
         let ground = rules.mesh.v3(g.focus.x, 0.0, g.focus.z)
         let (gx, gy) = rules.camera.project(cam, ground, g.aspect)
         let (lx, ly) = rules.camera.project(cam, rules.mesh.v3(c.left_foot.x, 0.0, c.left_foot.z), g.aspect)
@@ -928,10 +938,10 @@ pub fn inn_gait_data(h: u64, index: u32) -> f32 {
             1 => gy
             2 => lx
             3 => ly
-            4 => if c.left_foot.y <= 0.005 { 1.0f32 } else { 0.0f32 }
+            4 => if left_height <= 0.005 { 1.0f32 } else { 0.0f32 }
             5 => rx
             6 => ry
-            7 => if c.right_foot.y <= 0.005 { 1.0f32 } else { 0.0f32 }
+            7 => if right_height <= 0.005 { 1.0f32 } else { 0.0f32 }
             8 => c.look.stature
             _ => 0.0f32
         }

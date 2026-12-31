@@ -32,39 +32,48 @@ pub fn idle() -> Clip {
     }
 }
 
-// Lowest world Y of either boot box for a solved pose and character look.
-pub fn lowest_boot_y(pose: [rules.skeleton.Joint], look: rules.characters.Look) -> f32 {
+// Lowest world Y of one boot box in a solved skeleton.
+priv fn solved_boot_y(world: [rules.skeleton.BoneTransform], look: rules.characters.Look, bone: u64) -> f32 {
     let scale = rules.characters.scale_of(look.stature)
-    let plan = rules.characters.body_plan(look)
-    let world = rules.skeleton.solve(plan, pose)
     let depth = rules.characters.body_depth(look.build_width)
-    let limb = look.limb_size
-    let cx = 0.0f32
     let cy = if look.skirt { -0.045f32 } else { -0.04f32 }
     let cz = if look.skirt { 0.15f32 * depth } else { 0.035f32 }
-    let hx = 0.055f32 * limb
+    let hx = 0.055f32 * look.limb_size
     let hy = if look.skirt { 0.045f32 } else { 0.05f32 }
     let hz = 0.11f32
 
     let min_y = 1000.0f32
-    for bone in [rules.skeleton.LEFT_FOOT, rules.skeleton.RIGHT_FOOT] {
-        let tf = world[bone]
-        for sx in [-1.0f32, 1.0f32] {
-            for sy in [-1.0f32, 1.0f32] {
-                for sz in [-1.0f32, 1.0f32] {
-                    let p = rules.skeleton.transform_point(
-                        tf,
-                        rules.mesh.v3(cx + sx * hx, cy + sy * hy, cz + sz * hz),
-                        scale,
-                    )
-                    if p.y < min_y {
-                        min_y = p.y
-                    }
+    let tf = world[bone]
+    for sx in [-1.0f32, 1.0f32] {
+        for sy in [-1.0f32, 1.0f32] {
+            for sz in [-1.0f32, 1.0f32] {
+                let p = rules.skeleton.transform_point(
+                    tf,
+                    rules.mesh.v3(sx * hx, cy + sy * hy, cz + sz * hz),
+                    scale,
+                )
+                if p.y < min_y {
+                    min_y = p.y
                 }
             }
         }
     }
     min_y
+}
+
+// Lowest world Y of one boot box for a pose and character look.
+pub fn boot_y(pose: [rules.skeleton.Joint], look: rules.characters.Look, bone: u64) -> f32 {
+    let world = rules.skeleton.solve(rules.characters.body_plan(look), pose)
+    solved_boot_y(world, look, bone)
+}
+
+// Lowest world Y of either boot box for a solved pose and character look.
+pub fn lowest_boot_y(pose: [rules.skeleton.Joint], look: rules.characters.Look) -> f32 {
+    let world = rules.skeleton.solve(rules.characters.body_plan(look), pose)
+    std.f32.min(
+        solved_boot_y(world, look, rules.skeleton.LEFT_FOOT),
+        solved_boot_y(world, look, rules.skeleton.RIGHT_FOOT),
+    )
 }
 
 // Builds a 16-bone pose for one frame of a clip, scaled to look.stature and grounded so boots stay on the floor.

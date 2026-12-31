@@ -272,18 +272,18 @@ try {
         { view: "side", title: "Walk clip (137_29), side view", brenna: false, change: 3 },
         { view: "front", title: "Walk clip (137_29), front view", brenna: false, change: 3 },
         { view: "play", title: "Walk clip (137_29), play camera", brenna: false, change: 3 },
-        { view: "side", title: "Idle clip (137_28), side view", brenna: false, change: 4 },
-        { view: "front", title: "Idle clip (137_28), front view", brenna: false, change: 4 },
-        { view: "play", title: "Idle clip (137_28), play camera", brenna: false, change: 4 },
+        { view: "side", title: "Idle clip (140_06), side view", brenna: false, change: 4 },
+        { view: "front", title: "Idle clip (140_06), front view", brenna: false, change: 4 },
+        { view: "play", title: "Idle clip (140_06), play camera", brenna: false, change: 4 },
       );
     }
     strips.push(
       { view: "side", title: "Walk clip (137_29), side view", brenna: true, change: 3 },
       { view: "front", title: "Walk clip (137_29), front view", brenna: true, change: 3 },
       { view: "play", title: "Walk clip (137_29), play camera", brenna: true, change: 3 },
-      { view: "side", title: "Idle clip (137_28), side view", brenna: true, change: 4 },
-      { view: "front", title: "Idle clip (137_28), front view", brenna: true, change: 4 },
-      { view: "play", title: "Idle clip (137_28), play camera", brenna: true, change: 4 },
+      { view: "side", title: "Idle clip (140_06), side view", brenna: true, change: 4 },
+      { view: "front", title: "Idle clip (140_06), front view", brenna: true, change: 4 },
+      { view: "play", title: "Idle clip (140_06), play camera", brenna: true, change: 4 },
     );
     for (const { view, title, brenna, change = 0 } of strips) {
       const query = { asset: "gait", seed: "1", light: "neutral", view };

@@ -56,3 +56,39 @@ test "walk and idle keep feet on the floor for 1.75 m player and 1.65 m Brenna" 
         }
     }
 }
+
+test "walk stays upright and centred with feet hip-width apart" {
+    let w = rules.motion_clips.walk()
+    let look = rules.characters.player_look()
+    let scale = rules.characters.scale_of(look.stature)
+    let plan = rules.characters.body_plan(look)
+    for f in 0u64..w.frames {
+        let pose = rules.motion_clips.pose_at(w, f, 0.0, 0.0, 0.0, look)
+        let world = rules.skeleton.solve(plan, pose)
+        for bone in [rules.skeleton.HIPS, rules.skeleton.CHEST, rules.skeleton.HEAD] {
+            assert(std.f32.abs(world[bone].up.x) < 0.001)
+        }
+        assert(std.f32.abs(world[rules.skeleton.HEAD].origin.x) < 0.001)
+        assert(std.f32.abs(world[rules.skeleton.LEFT_FOOT].origin.x + rules.character_surface.HIP_X * scale) < 0.001)
+        assert(std.f32.abs(world[rules.skeleton.RIGHT_FOOT].origin.x - rules.character_surface.HIP_X * scale) < 0.001)
+    }
+}
+
+test "idle keeps both feet planted for 1.75 m player and 1.65 m Brenna" {
+    let id = rules.motion_clips.idle()
+    let looks = [rules.characters.player_look(), rules.characters.brenna_look(1)]
+    for look in looks {
+        let plan = rules.characters.body_plan(look)
+        let first = rules.skeleton.solve(plan, rules.motion_clips.pose_at(id, 0, 0.0, 0.0, 0.0, look))
+        for f in 0u64..id.frames {
+            let pose = rules.motion_clips.pose_at(id, f, 0.0, 0.0, 0.0, look)
+            let world = rules.skeleton.solve(plan, pose)
+            for bone in [rules.skeleton.LEFT_FOOT, rules.skeleton.RIGHT_FOOT] {
+                let y = rules.motion_clips.boot_y(pose, look, bone)
+                assert(y >= -0.0005 && y <= 0.005)
+                assert(std.f32.abs(world[bone].origin.x - first[bone].origin.x) < 0.001)
+                assert(std.f32.abs(world[bone].origin.z - first[bone].origin.z) < 0.001)
+            }
+        }
+    }
+}
