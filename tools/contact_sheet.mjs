@@ -11,8 +11,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = join(root, "web");
 const output = join(root, "contact-sheet.png");
-const assets = process.argv[2] === "stress" ? [] : process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
-const validAssets = ["inn", "fire", "stone", "wood", "brenna", "south-wall", "bar", "camera-0", "camera-90", "camera-180", "camera-270", "stress", "stress-under"];
+const assets = process.argv[2] === "stress" || process.argv[2] === "gait" ? [] : process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
+const validAssets = ["inn", "fire", "stone", "wood", "brenna", "south-wall", "bar", "camera-0", "camera-90", "camera-180", "camera-270", "stress", "stress-under", "gait"];
 if (process.argv[2] && !validAssets.includes(process.argv[2])) {
   console.error(`Usage: node tools/contact_sheet.mjs [asset]. Valid names: ${validAssets.join(", ")}`);
   process.exit(1);
@@ -254,6 +254,33 @@ try {
     tiles.push({ image: "data:image/png;base64," + shot.data, label: name + " / seed " + seed + extreme + " / " + light });
   }
 
+  // Three strips of eight frames, evenly spaced over one full stride.
+  const gait = [];
+  if (!process.argv[2] || process.argv[2] === "gait") {
+    for (const [view, title] of [["side", "Side view, close"], ["front", "Front view, close"], ["play", "Play camera, middle zoom"]]) {
+      const query = { asset: "gait", seed: "1", light: "neutral", view };
+      if (process.argv[2] === "gait" && process.argv[3] === "brenna") query.character = "brenna";
+      const url = base + "/?" + new URLSearchParams(query);
+      await send("Page.navigate", { url });
+      await until(async () => {
+        if (errors.length) throw new Error(errors.join("\n"));
+        const state = await evaluate(`({
+          url: location.href,
+          ready: document.body?.dataset.assetReady === "true",
+          error: document.getElementById("error")?.textContent || ""
+        })`);
+        if (state.url !== url) return false;
+        if (state.error) throw new Error(state.error);
+        return state.ready;
+      }, url);
+      const frames = [];
+      for (let i = 0; i < 8; i++) {
+        frames.push(await evaluate("window.innDebug.gait(" + JSON.stringify(view) + ", " + i / 8 + ")"));
+      }
+      gait.push({ title, frames });
+    }
+  }
+
   if (!process.argv[2]) {
     collectConsole = true;
     await send("Log.enable");
@@ -374,15 +401,101 @@ try {
 
   await evaluate(`(async () => {
     const tiles = ${JSON.stringify(tiles)};
+    const gait = ${JSON.stringify(gait)};
+    const gaitOnly = ${process.argv[2] === "gait"};
     const labelHeight = 36;
     const referenceHeight = 460;
+    const tilesBottom = referenceHeight + ${(height + 36) * Math.ceil(tiles.length / seeds.length)};
+    const gaitTop = gaitOnly ? 0 : tilesBottom;
     const canvas = document.createElement("canvas");
     canvas.width = ${width * seeds.length};
-    canvas.height = referenceHeight + ${(height + 36) * Math.ceil(tiles.length / seeds.length)};
+    canvas.height = gaitTop + gait.length * (40 + 400 + 36);
     const ctx = canvas.getContext("2d");
+
+    async function drawGait(ctx, canvasWidth, top) {
+      const fw = canvasWidth / 8;
+      const fh = 400;
+      const rowHeight = 40 + fh + 36;
+      for (let row = 0; row < gait.length; row++) {
+        const strip = gait[row];
+        const y = top + row * rowHeight;
+        const first = strip.frames[0];
+        const character = first.name + ", " + first.data[8].toFixed(2) + " m";
+        ctx.fillStyle = "#223044";
+        ctx.fillRect(0, y, canvasWidth, 40);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 24px sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.fillText(strip.title + " / " + character, 12, y + 20);
+        ctx.font = "20px sans-serif";
+        ctx.fillStyle = "#4de8ff";
+        ctx.fillText("L: left foot on ground", canvasWidth - 510, y + 20);
+        ctx.fillStyle = "#ffb000";
+        ctx.fillText("R: right foot on ground", canvasWidth - 270, y + 20);
+        for (let i = 0; i < strip.frames.length; i++) {
+          const frame = strip.frames[i];
+          const image = new Image();
+          image.src = frame.image;
+          await image.decode();
+          const x = i * fw;
+          // Crop a wide capture to the shape of a strip frame, around the character.
+          const sw = Math.min(frame.width, frame.height * fw / fh);
+          const sh = sw * fh / fw;
+          const same = frame.width / frame.height === fw / fh;
+          const sx = same ? 0 : Math.max(0, Math.min(frame.width - sw, frame.data[0] * frame.width - sw / 2));
+          const sy = same ? 0 : Math.max(0, Math.min(frame.height - sh, frame.data[1] * frame.height - sh * 0.62));
+          const topImage = y + 40;
+          const px = (u) => x + (u * frame.width - sx) / sw * fw;
+          const py = (v) => topImage + (v * frame.height - sy) / sh * fh;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x, topImage, fw - 1, fh);
+          ctx.clip();
+          ctx.drawImage(image, sx, sy, sw, sh, x, topImage, fw, fh);
+          ctx.strokeStyle = "#2a2016";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x, py(frame.data[1]));
+          ctx.lineTo(x + fw, py(frame.data[1]));
+          ctx.stroke();
+          for (const [offset, colour, letter, side] of [[2, "#4de8ff", "L", -1], [5, "#ffb000", "R", 1]]) {
+            if (frame.data[offset + 2] !== 1) continue;
+            const mx = px(frame.data[offset]);
+            const my = py(frame.data[offset + 1]);
+            // Left and right marks sit on separate levels below the ground, so both stay visible.
+            const depth = side < 0 ? 16 : 38;
+            ctx.strokeStyle = colour;
+            ctx.fillStyle = colour;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(mx, my + depth);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.ellipse(mx, my, 9, 4, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.font = "bold 16px sans-serif";
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = "#2a2016";
+            ctx.fillText(letter, side < 0 ? mx - 18 : mx + 7, my + depth);
+          }
+          ctx.restore();
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "20px sans-serif";
+          ctx.textBaseline = "middle";
+          ctx.fillText(character + " / Frame " + (i + 1), x + 12, topImage + fh + 18);
+        }
+      }
+    }
+
     ctx.fillStyle = "#111318";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+    if (gaitOnly) {
+      await drawGait(ctx, canvas.width, 0);
+      window.sheet = canvas.toDataURL("image/png");
+      return;
+    }
     // The reference occupies its own strip above the asset tiles.
     const mood = new Image();
     mood.src = ${JSON.stringify(moodboard)};
@@ -444,11 +557,12 @@ try {
       ctx.textBaseline = "middle";
       ctx.fillText(tiles[i].label, x + 12, y + ${height} + labelHeight / 2);
     }
+    await drawGait(ctx, canvas.width, gaitTop);
     window.sheet = canvas.toDataURL("image/png");
   })()`);
   const data = await evaluate("window.sheet");
   await writeFile(output, Buffer.from(data.split(",")[1], "base64"));
-  console.log("Wrote " + output + " (" + tiles.length + " tiles)");
+  console.log("Wrote " + output + " (" + tiles.length + " tiles" + (gait.length ? ", " + gait.length + " gait strips" : "") + ")");
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
