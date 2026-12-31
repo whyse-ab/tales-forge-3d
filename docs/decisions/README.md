@@ -32,3 +32,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0026](0026-blood-upgrade-cadence.md) | Blood upgrade cadence |
 | [0027](0027-gait-strips-for-humanoid-walk-review.md) | Gait strips for humanoid walk review |
 | [0028](0028-smoke-haze-and-candle-glow.md) | Smoke haze and candle glow |
+| [0029](0029-body-plan-and-humanoid-skeleton.md) | Body-plan format and 16-bone humanoid skeleton |

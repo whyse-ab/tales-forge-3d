@@ -1,0 +1,218 @@
+// Body plans, bone poses and forward kinematics for articulated characters.
+namespace rules.skeleton
+
+pub const NO_BONE: i32 = -1
+
+// Humanoid 16-bone indices. Each bone appears after the bone it is attached to.
+pub const ROOT: u64 = 0
+pub const HIPS: u64 = 1
+pub const CHEST: u64 = 2
+pub const HEAD: u64 = 3
+pub const LEFT_UPPER_ARM: u64 = 4
+pub const LEFT_FOREARM: u64 = 5
+pub const LEFT_HAND: u64 = 6
+pub const RIGHT_UPPER_ARM: u64 = 7
+pub const RIGHT_FOREARM: u64 = 8
+pub const RIGHT_HAND: u64 = 9
+pub const LEFT_THIGH: u64 = 10
+pub const LEFT_SHIN: u64 = 11
+pub const LEFT_FOOT: u64 = 12
+pub const RIGHT_THIGH: u64 = 13
+pub const RIGHT_SHIN: u64 = 14
+pub const RIGHT_FOOT: u64 = 15
+pub const HUMANOID_BONES: u64 = 16
+
+// One bone in a body plan: the bone it is attached to, its rest offset and its length.
+@derive(Copy)
+pub struct Bone {
+    pub attached_to: i32
+    pub rest: rules.mesh.V3
+    pub length: f32
+}
+
+// A creature's body plan: a list of bones where each bone appears after the one it attaches to.
+pub struct BodyPlan {
+    pub bones: Vec<Bone>
+}
+
+// Local pose of one bone: Euler rotations (pitch around X, yaw around Y, roll around Z)
+// and an optional local offset added to the bone's rest offset.
+@derive(Copy)
+pub struct Joint {
+    pub pitch: f32 = 0.0
+    pub yaw: f32 = 0.0
+    pub roll: f32 = 0.0
+    pub offset: rules.mesh.V3 = rules.mesh.V3 { x: 0.0, y: 0.0, z: 0.0 }
+}
+
+// World-space origin and orthonormal basis (right, up, forward) of one posed bone.
+@derive(Copy)
+pub struct BoneTransform {
+    pub origin: rules.mesh.V3
+    pub right: rules.mesh.V3
+    pub up: rules.mesh.V3
+    pub forward: rules.mesh.V3
+}
+
+// English name for each bone in the 16-bone humanoid body plan.
+pub fn humanoid_bone_name(index: u64) -> str {
+    match index {
+        0 => "root"
+        1 => "hips"
+        2 => "chest"
+        3 => "head"
+        4 => "left_upper_arm"
+        5 => "left_forearm"
+        6 => "left_hand"
+        7 => "right_upper_arm"
+        8 => "right_forearm"
+        9 => "right_hand"
+        10 => "left_thigh"
+        11 => "left_shin"
+        12 => "left_foot"
+        13 => "right_thigh"
+        14 => "right_shin"
+        15 => "right_foot"
+        _ => "unknown"
+    }
+}
+
+// Builds the 16-bone humanoid body plan from the shared reference body constants,
+// scaled by stature scale, build width and limb size.
+pub fn humanoid_plan(scale: f32, build_width: f32, limb_size: f32) -> BodyPlan {
+    let cs_hip_y = rules.character_surface.HIP_Y
+    let cs_belt_y = rules.character_surface.BELT_Y
+    let cs_body_top = rules.character_surface.BODY_TOP
+    let cs_shoulder_x = rules.character_surface.SHOULDER_X * build_width
+    let cs_shoulder_y = rules.character_surface.SHOULDER_Y
+    let cs_hip_x = rules.character_surface.HIP_X * build_width
+    let upper_arm = rules.character_surface.UPPER_ARM_LENGTH * scale
+    let forearm = rules.character_surface.FOREARM_LENGTH * scale
+    let hand = rules.character_surface.HAND_LENGTH * limb_size * scale
+    let thigh = rules.character_surface.THIGH_LENGTH * scale
+    let shin = rules.character_surface.SHIN_LENGTH * scale
+    let foot = rules.character_surface.FOOT_LENGTH * scale
+
+    let bones: Vec<Bone> = [
+        // 0: root (floor under the character)
+        Bone { attached_to: NO_BONE, rest: rules.mesh.v3(0.0, 0.0, 0.0), length: 0.0 },
+        // 1: hips
+        Bone { attached_to: ROOT.to_i32(), rest: rules.mesh.v3(0.0, cs_hip_y * scale, 0.0), length: (cs_belt_y - cs_hip_y) * scale },
+        // 2: chest (waist to top of torso)
+        Bone { attached_to: HIPS.to_i32(), rest: rules.mesh.v3(0.0, (cs_belt_y - cs_hip_y) * scale, 0.0), length: (cs_body_top - cs_belt_y) * scale },
+        // 3: head (top of torso to crown)
+        Bone { attached_to: CHEST.to_i32(), rest: rules.mesh.v3(0.0, (cs_body_top - cs_belt_y) * scale, 0.0), length: rules.character_surface.HEAD_HEIGHT * scale },
+        // 4..6: left arm
+        Bone { attached_to: CHEST.to_i32(), rest: rules.mesh.v3(-cs_shoulder_x * scale, (cs_shoulder_y - cs_belt_y) * scale, 0.0), length: upper_arm },
+        Bone { attached_to: LEFT_UPPER_ARM.to_i32(), rest: rules.mesh.v3(0.0, -upper_arm, 0.0), length: forearm },
+        Bone { attached_to: LEFT_FOREARM.to_i32(), rest: rules.mesh.v3(0.0, -forearm, 0.0), length: hand },
+        // 7..9: right arm
+        Bone { attached_to: CHEST.to_i32(), rest: rules.mesh.v3(cs_shoulder_x * scale, (cs_shoulder_y - cs_belt_y) * scale, 0.0), length: upper_arm },
+        Bone { attached_to: RIGHT_UPPER_ARM.to_i32(), rest: rules.mesh.v3(0.0, -upper_arm, 0.0), length: forearm },
+        Bone { attached_to: RIGHT_FOREARM.to_i32(), rest: rules.mesh.v3(0.0, -forearm, 0.0), length: hand },
+        // 10..12: left leg
+        Bone { attached_to: HIPS.to_i32(), rest: rules.mesh.v3(-cs_hip_x * scale, 0.0, 0.0), length: thigh },
+        Bone { attached_to: LEFT_THIGH.to_i32(), rest: rules.mesh.v3(0.0, -thigh, 0.0), length: shin },
+        Bone { attached_to: LEFT_SHIN.to_i32(), rest: rules.mesh.v3(0.0, -shin, 0.0), length: foot },
+        // 13..15: right leg
+        Bone { attached_to: HIPS.to_i32(), rest: rules.mesh.v3(cs_hip_x * scale, 0.0, 0.0), length: thigh },
+        Bone { attached_to: RIGHT_THIGH.to_i32(), rest: rules.mesh.v3(0.0, -thigh, 0.0), length: shin },
+        Bone { attached_to: RIGHT_SHIN.to_i32(), rest: rules.mesh.v3(0.0, -shin, 0.0), length: foot },
+    ]
+    BodyPlan { bones: move bones }
+}
+
+// Returns a zeroed rest pose with one Joint per bone in plan.
+pub fn rest_pose(plan: BodyPlan) -> Vec<Joint> {
+    let out: Vec<Joint> = Vec.with_capacity<Joint>(plan.bones.len())
+    for _ in 0..plan.bones.len() {
+        out.push(Joint {})
+    }
+    move out
+}
+
+priv fn rotate_vec(tf: BoneTransform, v: rules.mesh.V3) -> rules.mesh.V3 {
+    rules.mesh.v3(
+        tf.right.x * v.x + tf.up.x * v.y + tf.forward.x * v.z,
+        tf.right.y * v.x + tf.up.y * v.y + tf.forward.y * v.z,
+        tf.right.z * v.x + tf.up.z * v.y + tf.forward.z * v.z,
+    )
+}
+
+// Resolves every bone in plan into world space using Ry(yaw) * Rx(pitch) * Rz(roll).
+pub fn solve(plan: BodyPlan, pose: [Joint]) -> Vec<BoneTransform> {
+    let n = plan.bones.len()
+    let world: Vec<BoneTransform> = Vec.with_capacity<BoneTransform>(n)
+    for i in 0..n {
+        let bone = plan.bones[i]
+        let j = pose[i]
+        let local_t = rules.mesh.v3(
+            bone.rest.x + j.offset.x,
+            bone.rest.y + j.offset.y,
+            bone.rest.z + j.offset.z,
+        )
+        let lr = rules.mesh.v3(1.0, 0.0, 0.0)
+        let lu = rules.mesh.v3(0.0, 1.0, 0.0)
+        let lf = rules.mesh.v3(0.0, 0.0, 1.0)
+        if j.pitch != 0.0 || j.yaw != 0.0 || j.roll != 0.0 {
+            let cp = std.f32.cos(j.pitch)
+            let sp = std.f32.sin(j.pitch)
+            let cy = std.f32.cos(j.yaw)
+            let sy = std.f32.sin(j.yaw)
+            let cr = std.f32.cos(j.roll)
+            let sr = std.f32.sin(j.roll)
+            lr = rules.mesh.v3(cr * cy + sr * sp * sy, sr * cp, -cr * sy + sr * sp * cy)
+            lu = rules.mesh.v3(-sr * cy + cr * sp * sy, cr * cp, sr * sy + cr * sp * cy)
+            lf = rules.mesh.v3(cp * sy, -sp, cp * cy)
+        }
+        if bone.attached_to < 0 {
+            world.push(BoneTransform { origin: local_t, right: lr, up: lu, forward: lf })
+        } else {
+            let base = world[bone.attached_to.to_u64()]
+            let delta = rotate_vec(base, local_t)
+            world.push(BoneTransform {
+                origin: rules.mesh.v3(base.origin.x + delta.x, base.origin.y + delta.y, base.origin.z + delta.z),
+                right: rotate_vec(base, lr),
+                up: rotate_vec(base, lu),
+                forward: rotate_vec(base, lf),
+            })
+        }
+    }
+    move world
+}
+
+// Transforms a point in unscaled bone-local reference space into world space.
+pub fn transform_point(tf: BoneTransform, local: rules.mesh.V3, scale: f32) -> rules.mesh.V3 {
+    let sx = local.x * scale
+    let sy = local.y * scale
+    let sz = local.z * scale
+    rules.mesh.v3(
+        tf.origin.x + tf.right.x * sx + tf.up.x * sy + tf.forward.x * sz,
+        tf.origin.y + tf.right.y * sx + tf.up.y * sy + tf.forward.y * sz,
+        tf.origin.z + tf.right.z * sx + tf.up.z * sy + tf.forward.z * sz,
+    )
+}
+
+// Transforms a unit direction or normal from bone-local space into world space.
+pub fn transform_direction(tf: BoneTransform, local: rules.mesh.V3) -> rules.mesh.V3 {
+    rotate_vec(tf, local)
+}
+
+// Moves and turns vertices emitted since start from unscaled bone-local reference space into world space.
+pub fn transform_mesh(mut out: Vec<f32>, start: u64, tf: BoneTransform, scale: f32) {
+    for i in (start / rules.mesh.STRIDE)..(out.len() / rules.mesh.STRIDE) {
+        let k = i * rules.mesh.STRIDE
+        let sx = out[k] * scale
+        let sy = out[k + 1] * scale
+        let sz = out[k + 2] * scale
+        out[k] = tf.origin.x + tf.right.x * sx + tf.up.x * sy + tf.forward.x * sz
+        out[k + 1] = tf.origin.y + tf.right.y * sx + tf.up.y * sy + tf.forward.y * sz
+        out[k + 2] = tf.origin.z + tf.right.z * sx + tf.up.z * sy + tf.forward.z * sz
+        let nx = out[k + 3]
+        let ny = out[k + 4]
+        let nz = out[k + 5]
+        out[k + 3] = tf.right.x * nx + tf.up.x * ny + tf.forward.x * nz
+        out[k + 4] = tf.right.y * nx + tf.up.y * ny + tf.forward.y * nz
+        out[k + 5] = tf.right.z * nx + tf.up.z * ny + tf.forward.z * nz
+    }
+}
