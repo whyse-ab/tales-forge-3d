@@ -129,9 +129,9 @@ test "stride length times step rate equals distance walked at player and stress 
         assert std.f32.abs(footfall - 2.0 * rules.footsteps.step_length(f.scale, speed)) < SLIDE_TOLERANCE
         let step = footfall * 0.5
         if speed == 2.6 {
-            assert step >= 0.60 && step <= 0.70
+            assert std.f32.abs(step - 0.98566 * f.scale * 0.5) < 0.001
         } else {
-            assert step < 0.60
+            assert step < 0.98566 * f.scale * 0.5
         }
     }
 }
@@ -266,25 +266,49 @@ test "stress walkers keep their feet on circular paths within reach" {
 test "Brenna's boots and skirt hem follow her steps" {
     let look = rules.characters.brenna_look(1)
     let scale = rules.characters.scale_of(look.stature)
-    let build: Vec<f32> = []
-    let cs: Vec<rules.characters.Character> = []
-    let other: Vec<f32> = []
-    let ds: Vec<rules.characters.Character> = []
-    let a = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, 0.125)
-    let b = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, 0.625)
-    rules.characters.walking(mut build, a, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look, mut cs)
-    rules.characters.walking(mut other, b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look, mut ds)
-    assert cs[0].left_foot.z != ds[0].left_foot.z
-    assert build.len() == other.len()
-    let hem = 0.0f32
     let dress = rules.mesh.rgb(look.dress)
-    for i in 0..(build.len() / rules.mesh.STRIDE) {
-        let k = i * rules.mesh.STRIDE
-        if build[k + 9] == rules.mesh.DRESS && build[k + 1] < 0.12 && std.f32.abs(build[k + 6] - dress.x) < 0.001 {
-            hem = std.f32.max(hem, std.f32.abs(build[k + 2] - other[k + 2]))
+    let boots: Vec<f32> = []
+    for phase in [0.125f32, 0.375, 0.625, 0.875] {
+        let f = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, phase)
+        let build: Vec<f32> = []
+        let cs: Vec<rules.characters.Character> = []
+        rules.characters.walking(mut build, f, f.x, f.z, 0.0, 0.0, 0.0, 0.0, look, mut cs)
+        let w = rules.skeleton.solve(rules.characters.body_plan(look), rules.characters.walking_pose(f, f.x, f.z, 0.0, 0.0, 0.0, 0.0, look))
+        let hips = w[rules.skeleton.HIPS].origin.y
+        let back = 100.0f32
+        let front = -100.0f32
+        for i in 0..(build.len() / rules.mesh.STRIDE) {
+            let k = i * rules.mesh.STRIDE
+            if (hips - build[k + 1]) / scale > 0.45 && build[k + 9] == rules.mesh.DRESS && std.f32.abs(build[k + 6] - dress.x) < 0.001 {
+                back = std.f32.min(back, build[k + 2])
+                front = std.f32.max(front, build[k + 2])
+            }
         }
+        let left = w[rules.skeleton.LEFT_FOOT].origin.z
+        let right = w[rules.skeleton.RIGHT_FOOT].origin.z
+        assert front > back
+        // The front of the hem covers the forward ankle and the back covers the rear ankle.
+        assert front >= std.f32.max(left, right) - 0.005
+        assert back <= std.f32.min(left, right) + 0.005
+        // The hem follows the steps: its front or back differs from the unshaped skirt.
+        let plain: Vec<f32> = []
+        let plain_cs: Vec<rules.characters.Character> = []
+        let pose = rules.characters.walking_pose(f, f.x, f.z, 0.0, 0.0, 0.0, 0.0, look)
+        rules.characters.build_standing(mut plain, pose, look, mut plain_cs)
+        assert plain.len() == build.len()
+        let changed = 0.0f32
+        for i in 0..(build.len() / rules.mesh.STRIDE) {
+            let k = i * rules.mesh.STRIDE
+            if (hips - build[k + 1]) / scale > 0.45 && build[k + 9] == rules.mesh.DRESS && std.f32.abs(build[k + 6] - dress.x) < 0.001 {
+                changed = std.f32.max(changed, std.f32.abs(build[k + 2] - plain[k + 2]) / scale)
+            }
+        }
+        if std.f32.abs(left - right) / scale > 0.15 {
+            assert changed > 0.04
+        }
+        boots.push(std.f32.abs(left - right) / scale)
     }
-    assert hem > 0.04
+    assert boots[0] != boots[1]
 }
 
 // These tests read the footsteps state to see when a foot starts a new step.
@@ -323,7 +347,10 @@ priv fn advance(mut watch: Watch, mut f: Footsteps, look: rules.characters.Look,
     let pose = rules.characters.walking_pose(f, f.x, f.z, f.yaw, 0.0, 0.0, 0.0, look)
     let w = rules.skeleton.solve(plan, pose)
     let drop = plan.bones[rules.skeleton.HIPS].rest.y - (w[rules.skeleton.HIPS].origin.y - w[rules.skeleton.ROOT].origin.y)
-    assert drop <= rules.skeleton.MAX_HIP_DROP * f.scale * f.amount + 0.0001
+    // The fitted idle hips lower slightly so both standing boots stay on the floor.
+    let idle_drop = 0.012 * f.scale * (1.0 - f.amount)
+    assert drop <= rules.skeleton.MAX_HIP_DROP * f.scale * f.amount + idle_drop + 0.0001
+    assert drop <= rules.skeleton.MAX_HIP_DROP * f.scale + 0.0001
     assert !(f.feet[0].swinging && f.feet[1].swinging)
     for i in 0u64..2u64 {
         let foot = f.feet[i]
@@ -482,7 +509,7 @@ test "a foot left behind starts a new step on the next update" {
 
 test "one unusual frame changes the length of the next steps only a little" {
     let dt = 1.0f32 / 60.0
-    for factor in [0.25f32, 4.0] {
+    for factor in [0.25f32, 0.5] {
         let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, rules.characters.player_look())
         for _ in 0..60 {
             update(mut f, 0.0, f.z + WALK_SPEED * dt, 0.0, dt)

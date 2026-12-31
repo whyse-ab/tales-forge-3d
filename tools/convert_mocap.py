@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Downloads pinned CMU BVH motion capture clips and writes rules/motion_clips_data.blood."""
+"""Downloads pinned CMU BVH motion capture clips and writes rules/gait_curves_data.blood."""
 
 import argparse
 import hashlib
@@ -10,7 +10,11 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "rules" / "motion_clips_data.blood"
+OUT = ROOT / "rules" / "gait_curves_data.blood"
+TEST_OUT = ROOT / "rules" / "gait_source_tests.blood"
+
+# Adding a harmonic is worth its cost when it lowers the largest joint-angle error by at least 1 degree.
+MIN_GAIN = math.pi / 180.0
 
 COMMIT = "09a07f54f3bbb58797325f009282d0b2048a2871"
 RAW_BASE = f"https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/{COMMIT}/data"
@@ -762,51 +766,194 @@ def fmt_f32(val: float) -> str:
     return s
 
 
-def emit_clip_fn(clip: dict) -> list[str]:
-    lines = [
-        f'pub fn {clip["name"]}_name() -> str {{ "{clip["name"]}" }}',
-        f'pub fn {clip["name"]}_source() -> str {{ "{clip["source"]}" }}',
-        f"pub fn {clip['name']}_fps() -> u32 {{ {clip['fps']} }}",
-        f"pub fn {clip['name']}_frames() -> u64 {{ {clip['frames']} }}",
-        f"pub fn {clip['name']}_stride() -> f32 {{ {fmt_f32(clip['stride'])} }}",
-        "",
-        f"// Per frame: 16 bones * (pitch, yaw, roll) in radians, then hips offset (x, y, z) in reference units.",
-        f"pub fn {clip['name']}_data() -> Vec<f32> {{",
-        "    let data: Vec<f32> = [",
-    ]
+def clip_frames(clip: dict) -> list[list[float]]:
+    """Returns 48 joint angles and 3 hip offsets for each corrected frame."""
+    out = []
     for f in range(clip["frames"]):
-        vals = []
-        for b in range(16):
-            p, y, r = clip["eulers"][f][b]
-            vals.extend((fmt_f32(p), fmt_f32(y), fmt_f32(r)))
-        hx, hy, hz = clip["hips_offsets"][f]
-        vals.extend((fmt_f32(hx), fmt_f32(hy), fmt_f32(hz)))
-        lines.append("        " + ", ".join(vals) + ",")
-    lines.extend([
-        "    ]",
-        "    move data",
-        "}",
-        "",
-    ])
-    return lines
+        row = [float(v) for bone in clip["eulers"][f] for v in bone]
+        row.extend(float(v) for v in clip["hips_offsets"][f])
+        out.append(row)
+    return out
+
+
+def fourier(values: list[float], limit: int) -> list[float]:
+    """Least-squares Fourier coefficients of evenly spaced samples over one cycle."""
+    n = len(values)
+    out = [math.fsum(values) / n]
+    for h in range(1, limit + 1):
+        angles = [2.0 * math.pi * h * i / n for i in range(n)]
+        out.append(2.0 / n * math.fsum(v * math.cos(a) for v, a in zip(values, angles)))
+        out.append(2.0 / n * math.fsum(v * math.sin(a) for v, a in zip(values, angles)))
+    return out
+
+
+def evaluate(coeff: list[float], phase: float) -> float:
+    """Evaluates a constant plus cosine and sine pairs at a phase from 0 to 1."""
+    v = coeff[0]
+    for h in range(1, (len(coeff) - 1) // 2 + 1):
+        a = 2.0 * math.pi * h * phase
+        v += coeff[2 * h - 1] * math.cos(a) + coeff[2 * h] * math.sin(a)
+    return v
+
+
+def fit_errors(frames: list[list[float]], curves: list[list[float]]) -> list[float]:
+    """Largest absolute error of each channel at the source frames."""
+    n = len(frames)
+    return [
+        max(abs(evaluate(c, i / n) - frames[i][ch]) for i in range(n))
+        for ch, c in enumerate(curves)
+    ]
+
+
+def fit_curves(frames: list[list[float]], measured: int | None = None) -> dict:
+    """Fits every channel and chooses the smallest k whose next harmonic adds little accuracy.
+
+    Starts at k = 1. Stops when adding one harmonic lowers the largest error
+    by less than MIN_GAIN, or at the last harmonic below half the sample rate.
+    """
+    n = len(frames)
+    channels = len(frames[0])
+    measured = channels if measured is None else measured
+    limit = max(1, (n - 1) // 2)
+    full = [fourier([row[c] for row in frames], limit) for c in range(channels)]
+
+    def at(k):
+        return [[float(fmt_f32(v)) for v in c[:1 + 2 * k]] for c in full]
+
+    k = 1
+    curves = at(k)
+    errors = fit_errors(frames, curves)
+    while k < limit:
+        following = at(k + 1)
+        next_errors = fit_errors(frames, following)
+        if max(errors[:measured]) - max(next_errors[:measured]) < MIN_GAIN:
+            break
+        k, curves, errors = k + 1, following, next_errors
+    return {"k": k, "curves": curves, "errors": errors}
+
+
+def left_swing_start(frames: list[list[float]]) -> float:
+    """Phase where the left foot is farthest back and starts to swing forward."""
+    z = []
+    for f in frames:
+        e = [f[b * 3:b * 3 + 3] for b in range(16)]
+        z.append(solve_reference_fk(e, f[48:])[0][12][2])
+    n = len(z)
+    i = min(range(n), key=lambda j: z[j])
+    a, b, c = z[(i - 1) % n], z[i], z[(i + 1) % n]
+    curve = a - 2.0 * b + c
+    shift = 0.5 * (a - c) / curve if curve > 0.0 else 0.0
+    return ((i + max(-0.5, min(0.5, shift))) / n) % 1.0
+
+
+def swing_curves(curves: list[list[float]], start: float) -> list[list[float]]:
+    """Fits the lift of each free foot from the fitted walk.
+
+    The lift is zero when the foot leaves the floor and when it lands.
+    Each row holds sine coefficients of sin(pi * h * t), t from 0 to 1.
+    """
+    def low(i, phase):
+        v = [evaluate(c, phase) for c in curves]
+        e = [v[b * 3:b * 3 + 3] for b in range(16)]
+        pos, rot = solve_reference_fk(e, v[48:])
+        b = 12 + 3 * i
+        return max(0.0, min(
+            pos[b][1] + m_vec(rot[b], (0.0, -0.04 + sy * 0.05, 0.035 + sz * 0.11))[1]
+            for sy in (-1.0, 1.0) for sz in (-1.0, 1.0)
+        ))
+
+    rows = []
+    count = 32
+    k = (len(curves[0]) - 1) // 2
+    for i in range(2):
+        begin = start + 0.5 * i
+        y0, y1 = low(i, begin), low(i, begin + 0.5)
+        ys = []
+        for j in range(1, count):
+            t = j / count
+            ys.append(low(i, begin + 0.5 * t) - (y0 * (1.0 - t) + y1 * t))
+        rows.append([
+            2.0 / count * math.fsum(y * math.sin(math.pi * h * j / count) for j, y in enumerate(ys, 1))
+            for h in range(1, k + 1)
+        ])
+    return rows
 
 
 def generate_blood(clips: list[dict]) -> str:
     lines = [
         f"// Generated from CMU mocap ({COMMIT[:12]}) by tools/convert_mocap.py. Do not edit by hand.",
-        "namespace rules.motion_clips_data",
-        "",
-        "pub const FLOATS_PER_FRAME: u64 = 51",
+        "namespace rules.gait_curves_data",
         "",
     ]
     for clip in clips:
-        lines.extend(emit_clip_fn(clip))
+        name = clip["name"]
+        frames = clip_frames(clip)
+        # Root bone 0 is set by the game; channels 3..47 are the joint angles of bones 1..15.
+        fit = fit_curves([row[3:] for row in frames], 45)
+        k = fit["k"]
+        curves = [[0.0] * (1 + 2 * k) for _ in range(3)] + fit["curves"]
+        errors = [0.0] * 3 + fit["errors"]
+        # Round the recorded bound up so every measured error stays within it.
+        angle_error = math.ceil(max(errors[:48]) * 100000.0) / 100000.0
+        hip_error = math.ceil(max(errors[48:]) * 100000.0) / 100000.0
+        clip["fit"] = {"k": k, "angle_error": angle_error, "hip_error": hip_error}
+        upper = name.upper()
+        lines.extend([
+            f'// CMU clip {clip["source"]}.',
+            f"pub const {upper}_HARMONICS: u64 = {k}",
+            f"pub const {upper}_ANGLE_ERROR: f32 = {fmt_f32(angle_error)}",
+            f"pub const {upper}_HIP_ERROR: f32 = {fmt_f32(hip_error)}",
+        ])
+        if name == "idle":
+            lines.append(f"pub const IDLE_SECONDS: f32 = {fmt_f32(clip['frames'] / clip['fps'])}")
+        if name == "walk":
+            lines.extend([
+                f"pub const WALK_STRIDE: f32 = {fmt_f32(clip['stride'])}",
+                f"pub const LEFT_SWING_START: f32 = {fmt_f32(left_swing_start(frames))}",
+            ])
+        lines.extend([
+            "",
+            "// Each row is one channel: 16 bones * (pitch, yaw, roll) in radians, then hips offset (x, y, z).",
+            "// A row holds the constant, then the cosine and sine coefficients of harmonics 1 to k.",
+            f"pub const {upper}: [f32; {51 * (1 + 2 * k)}] = [",
+        ])
+        for c in curves:
+            lines.append("    " + ", ".join(fmt_f32(v) for v in c) + ",")
+        lines.extend(["]", ""])
+        if name == "walk":
+            start = float(fmt_f32(left_swing_start(frames)))
+            rows = swing_curves(curves, start)
+            lines.extend([
+                "// Free foot lift: left foot, then right foot.",
+                "// Each row is h = 1..k coefficients of sin(pi * h * t) over one swing, in reference units.",
+                f"pub const SWING: [f32; {2 * k}] = [",
+            ])
+            for row in rows:
+                lines.append("    " + ", ".join(fmt_f32(v) for v in row) + ",")
+            lines.extend(["]", ""])
     return "\n".join(lines)
 
 
+def generate_test_source(clips: list[dict]) -> str:
+    """Writes corrected source frames for the fit-error test only."""
+    lines = [
+        f"// Generated from CMU mocap ({COMMIT[:12]}) by tools/convert_mocap.py. Do not edit by hand.",
+        "namespace rules.gait_source_tests",
+        "",
+    ]
+    for clip in clips:
+        lines.extend([
+            f"pub fn {clip['name']}() -> Vec<f32> {{",
+            "    let data: Vec<f32> = [",
+        ])
+        for row in clip_frames(clip):
+            lines.append("        " + ", ".join(fmt_f32(v) for v in row) + ",")
+        lines.extend(["    ]", "    move data", "}", ""])
+    return "\n".join(lines)
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Convert pinned CMU BVH clips into rules/motion_clips_data.blood.")
-    parser.add_argument("--check", action="store_true", help="Fail if rules/motion_clips_data.blood is out of date.")
+    parser = argparse.ArgumentParser(description="Convert pinned CMU BVH clips into rules/gait_curves_data.blood.")
+    parser.add_argument("--check", action="store_true", help="Fail if rules/gait_curves_data.blood is out of date.")
     parser.add_argument("--stats", action="store_true", help="Print clip conversion statistics.")
     args = parser.parse_args()
 
@@ -816,6 +963,11 @@ def main() -> int:
     if args.stats:
         for c in clips:
             st = c["stats"]
+            fit = c["fit"]
+            print(
+                f"{c['name']}: k={fit['k']}, largest angle error={math.degrees(fit['angle_error']):.3f} deg, "
+                f"largest hip error={fit['hip_error']:.5f} ref"
+            )
             print(
                 f"{c['name']} ({c['source']}): {c['frames']} frames @ {c['fps']} fps, "
                 f"stride={st['stride_ref']:.4f} ref, "
@@ -823,21 +975,25 @@ def main() -> int:
                 f"max_turn raw={st['raw_max_jump_deg']:.2f} deg -> fixed={st['fixed_max_euler_deg']:.2f} deg"
             )
 
+    outputs = {OUT: output, TEST_OUT: generate_test_source(clips)}
     if args.check:
-        if not OUT.is_file():
-            print(f"Missing generated file: {OUT}", file=sys.stderr)
-            return 1
-        existing = OUT.read_text(encoding="utf-8")
-        if existing != output:
-            print(
-                f"{OUT.relative_to(ROOT)} is out of date. Run 'python3 tools/convert_mocap.py' to regenerate it.",
-                file=sys.stderr,
-            )
-            return 1
-        print(f"ok: {OUT.relative_to(ROOT)} is up to date")
-        return 0
+        failed = False
+        for path, content in outputs.items():
+            if not path.is_file():
+                print(f"Missing generated file: {path}", file=sys.stderr)
+                failed = True
+            elif path.read_text(encoding="utf-8") != content:
+                print(
+                    f"{path.relative_to(ROOT)} is out of date. Run 'python3 tools/convert_mocap.py' to regenerate it.",
+                    file=sys.stderr,
+                )
+                failed = True
+            else:
+                print(f"ok: {path.relative_to(ROOT)} is up to date")
+        return 1 if failed else 0
 
-    OUT.write_text(output, encoding="utf-8")
+    for path, content in outputs.items():
+        path.write_text(content, encoding="utf-8")
     return 0
 
 

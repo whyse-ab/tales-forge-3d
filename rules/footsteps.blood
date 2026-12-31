@@ -1,8 +1,8 @@
 // World-space foot targets for a two-legged character. Walking steps follow the distance walked.
 namespace rules.footsteps
 
-// Distance the body walks during one step at WALK_SPEED, in reference units.
-priv const STEP: f32 = 0.585
+// Distance the body walks during one step at WALK_SPEED, in reference units: half the captured stride.
+priv const STEP: f32 = rules.gait_curves_data.WALK_STRIDE * 0.5
 // Metres per second.
 pub const WALK_SPEED: f32 = 2.6
 priv const LIFT: f32 = 0.028
@@ -12,6 +12,8 @@ priv const SETTLE_TIME: f32 = 0.13
 priv const SPEED_TIME: f32 = 0.20
 // A foot left behind catches up in this part of a normal step.
 priv const CATCH_UP: f32 = 0.25
+// Seconds for a full blend between idle and walk.
+priv const BLEND_TIME: f32 = 0.15
 
 @derive(Copy, Eq)
 pub enum Mode { Rest, Walk, Settle }
@@ -47,6 +49,14 @@ pub struct Footsteps {
     priv speed: f32 = 0.0
     // The swinging foot is catching up after it was out of reach.
     priv catching: bool = false
+    // Position in one full stride, from 0 to 1. Advances with the distance walked.
+    pub phase: f32 = 0.0
+    // Position in the idle loop, advanced by time.
+    pub idle_phase: f32 = 0.0
+    // Blend from the idle curves (0) to the walk curves (1), by speed.
+    pub blend: f32 = 0.0
+    priv phase_start: f32 = 0.0
+    priv phase_span: f32 = 0.5
 }
 
 priv fn wrap(a: f32) -> f32 {
@@ -91,7 +101,7 @@ pub fn new(x: f32, z: f32, yaw: f32, scale: f32, build_width: f32) -> Footsteps 
     f
 }
 
-// True while the feet follow the world targets. At full rest the character stands straight.
+// True while the character walks or settles its feet.
 pub fn engaged(f: Footsteps) -> bool {
     f.mode != .Rest || f.amount > 0.0
 }
@@ -117,7 +127,12 @@ priv fn arc(mut f: Footsteps) {
     let lift = std.f32.sqrt(std.f32.min(1.0, flat(p.from, p.to) / (0.12 * f.scale) + std.f32.abs(wrap(p.to_yaw - p.from_yaw)) / 1.5))
     let wave = std.f32.sin(std.f32.PI * t)
     let curve = wave * wave * lift
-    let y = p.from.y * (1.0 - e) + LIFT * f.scale * curve
+    let height = if f.mode == .Walk {
+        rules.gait_curves.swing_lift(i, t) * lift
+    } else {
+        LIFT * curve
+    }
+    let y = p.from.y * (1.0 - e) + height * f.scale
     // Carry the swinging boot outside the planted boot.
     let out = if f.mode == .Walk { side(i) * CLEARANCE * f.scale * curve } else { 0.0f32 }
     f.feet[i].pos = rules.mesh.v3(
@@ -139,9 +154,9 @@ priv fn predict(x: f32, z: f32, yaw: f32, curvature: f32, dist: f32) -> (f32, f3
     (px, pz, end)
 }
 
-// Slower walks take shorter steps and fewer steps per second.
+// Slower walks take shorter steps. Above WALK_SPEED the stride keeps the captured length.
 pub fn step_length(scale: f32, speed: f32) -> f32 {
-    STEP * scale * std.f32.sqrt(speed / WALK_SPEED)
+    STEP * scale * std.f32.sqrt(std.f32.min(speed, WALK_SPEED) / WALK_SPEED)
 }
 
 priv fn walk_step(mut f: Footsteps, i: u64, x: f32, z: f32, yaw: f32, curvature: f32, length: f32) {
@@ -149,6 +164,14 @@ priv fn walk_step(mut f: Footsteps, i: u64, x: f32, z: f32, yaw: f32, curvature:
     let (px, pz, pyaw) = predict(x, z, yaw, curvature, length + lead)
     begin(mut f, i, at(f, i, px, pz, pyaw, 0.0), pyaw)
     f.length = length
+    plan_phase(mut f, i, length)
+}
+
+// Each walking step ends where the other foot starts its swing in the fitted walk.
+priv fn plan_phase(mut f: Footsteps, i: u64, length: f32) {
+    f.phase_span = std.f32.min(0.5, 0.5 * length / f.step)
+    f.phase_start = rules.gait_curves.swing_start(1 - i) - f.phase_span
+    f.phase = rules.gait_curves.cycle(f.phase_start)
 }
 
 priv fn error(f: Footsteps, i: u64) -> f32 {
@@ -176,6 +199,11 @@ priv fn lagging(f: Footsteps) -> Option<u64> {
     // A small tolerance keeps floating-point rounding from starting a step.
     let tolerance = 0.0005 * f.scale
     if e0 <= tolerance && e1 <= tolerance { return .None }
+    if e0 > tolerance && e1 > tolerance {
+        // The planted foot catches up first when both feet are beyond reach.
+        if !f.feet[0].swinging { return .Some(0u64) }
+        if !f.feet[1].swinging { return .Some(1u64) }
+    }
     if e0 >= e1 { return .Some(0u64) }
     .Some(1u64)
 }
@@ -185,7 +213,13 @@ priv fn support(mut f: Footsteps, i: u64) {
     let other = 1 - i
     let p = f.feet[other]
     if p.swinging {
-        f.feet[other] = planted(rules.mesh.v3(p.pos.x, 0.0, p.pos.z), p.yaw)
+        let excess = rules.skeleton.foot_excess(home(f, other), p.pos, f.scale, f.amount)
+        let tolerance = 0.0005 * f.scale
+        if excess > tolerance {
+            f.feet[other] = planted(home(f, other), f.yaw)
+        } else {
+            f.feet[other] = planted(rules.mesh.v3(p.pos.x, 0.0, p.pos.z), p.yaw)
+        }
     }
 }
 
@@ -223,8 +257,20 @@ priv fn catch_up(mut f: Footsteps) {
 // Moves the body to x, z facing yaw. dt drives only the steps taken while standing still.
 pub fn update(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
     if dt <= 0.0 { return }
+    let dist = std.f32.hypot(x - f.x, z - f.z)
     advance_body(mut f, x, z, yaw, dt)
     catch_up(mut f)
+    f.idle_phase = rules.gait_curves.cycle(f.idle_phase + dt / rules.gait_curves_data.IDLE_SECONDS)
+    // Keep the walking blend while the feet settle after a stop, then return to idle.
+    let target = if dist > 0.000001 {
+        rules.gait_curves.weight(f.speed)
+    } else if f.mode == .Settle {
+        f.blend
+    } else {
+        0.0f32
+    }
+    let change = dt / BLEND_TIME
+    f.blend += std.f32.clamp(target - f.blend, -change, change)
 }
 
 priv fn advance_body(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
@@ -266,6 +312,7 @@ priv fn advance_body(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
             begin(mut f, i, to, yaw)
             f.length = length
             f.catching = true
+            plan_phase(mut f, i, length)
         } else if f.mode != .Walk {
             let was = f.mode
             f.mode = .Walk
@@ -287,6 +334,7 @@ priv fn advance_body(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
             let remain = (1.0 - f.progress) * f.length
             let take = std.f32.min(left, std.f32.max(0.0, remain))
             f.progress += take / f.length
+            f.phase = rules.gait_curves.cycle(f.phase_start + f.phase_span * std.f32.min(f.progress, 1.0))
             left -= take
             done += take
             if f.progress >= 0.99999 {
@@ -384,13 +432,4 @@ pub fn review_change(x: f32, z: f32, yaw: f32, scale: f32, build_width: f32, pha
         }
     }
     f
-}
-
-// Existing arm swing follows the difference between the feet.
-pub fn arm_swing(f: Footsteps) -> f32 {
-    if !engaged(f) { return 0.0 }
-    let l = f.feet[0].pos
-    let r = f.feet[1].pos
-    let ahead = (l.x - r.x) * std.f32.sin(f.yaw) + (l.z - r.z) * std.f32.cos(f.yaw)
-    std.f32.clamp(ahead / f.step, -1.0, 1.0) * 0.55 * f.amount
 }

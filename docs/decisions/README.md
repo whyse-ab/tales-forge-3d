@@ -37,3 +37,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0031](0031-pages-shows-the-pr-under-review.md) | Pages shows the PR under review |
 | [0032](0032-hip-drop-limit.md) | Hip drop limit |
 | [0033](0033-cmu-mocap-clips.md) | CMU motion capture clips on the 16-bone skeleton |
+| [0034](0034-gait-from-fitted-curves.md) | Walking and standing from fitted curves |

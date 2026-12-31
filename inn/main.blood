@@ -555,28 +555,14 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
             let w = g.place.clearing.walkers[i]
             let p = rules.stress.spot(w, t)
             let steps = g.stress_steps[i]
-            let arms = rules.footsteps.arm_swing(steps)
-            // A looping arm swing. Each character starts at their own point in the loop.
-            let swing = t * 4.2 + w.phase
-            let right = 1.1 + std.f32.sin(swing) * 1.0
-            let left = -1.1 + std.f32.sin(swing) * 1.0 - arms
             let look = rules.characters.seeded_look(w.seed, i)
-            rules.characters.walking(mut out, steps, p.x, p.z, rules.stress.yaw(w, t), arms, right, 0.0, look, mut characters, left)
+            let offset = (i + 2).to_f32() * 0.6180339887
+            rules.characters.walking(mut out, steps, p.x, p.z, rules.stress.yaw(w, t), 0.0, 0.0, 0.0, look, mut characters, 0.0, offset)
         }
         return (move out, move characters)
     }
-    if gait(g) && (g.gait_change == 3 || g.gait_change == 4) {
-        let clip = if g.gait_change == 3 { rules.motion_clips.walk() } else { rules.motion_clips.idle() }
-        let look = if g.gait_brenna { rules.characters.brenna_look(g.seed) } else { rules.characters.player_look() }
-        let f = (g.gait_phase * clip.frames.to_f32()).to_u64() % clip.frames
-        let pose = rules.motion_clips.pose_at(clip, f, g.player.spot.x, g.player.spot.z, g.player.yaw, look)
-        rules.characters.build_standing(mut out, pose, look, mut characters, g.gait_change == 3)
-        return (move out, move characters)
-    }
-    let arms = rules.footsteps.arm_swing(g.player_steps)
-    let bob = std.f32.sin(t * 1.6) * 0.02
     if g.view != 4 && !(gait(g) && g.gait_brenna) {
-        rules.characters.walking(mut out, g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, arms, 0.0, 0.0, rules.characters.player_look(), mut characters)
+        rules.characters.walking(mut out, g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, 0.0, 0.0, 0.0, rules.characters.player_look(), mut characters)
     }
 
     // Brenna: idle loop, or a glance and a gesture while she waits for the reply.
@@ -607,7 +593,7 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
     if g.view == 4 {
         rules.characters.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, rules.characters.brenna_look(g.seed), mut characters)
     } else {
-        rules.characters.walking(mut out, g.keeper_steps, b.x, b.z + (if gait(g) && g.gait_brenna { 0.0f32 } else { bob }), face, sway, gesture, turn, rules.characters.brenna_look(g.seed), mut characters)
+        rules.characters.walking(mut out, g.keeper_steps, b.x, b.z, face, sway, gesture, turn, rules.characters.brenna_look(g.seed), mut characters, 0.0, 0.5, frozen)
     }
 
     if gait(g) {
@@ -801,7 +787,7 @@ fn drawn_camera(g: Game) -> rules.camera.Cam {
 }
 
 // Chooses the point in the stride, from 0 to 1, and the character of the gait review.
-// change: 0 = steady walk, 1 = start, 2 = stop, 3 = mocap walk clip, 4 = mocap idle clip.
+// change: 0 = steady walk, 1 = start, 2 = stop.
 @export("inn_gait")
 pub fn inn_gait(h: u64, phase: f32, brenna: u32, change: u32) {
     let g = std.hot.box_take<Game>(h)
@@ -859,32 +845,24 @@ pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
         }
         let look = if g.gait_brenna { rules.characters.brenna_look(g.seed) } else { rules.characters.player_look() }
         let scale = rules.characters.scale_of(look.stature)
-        // The camera stays fixed while the character walks across one full stride (or stands in place for idle).
-        let offset = if g.gait_change == 3 {
-            (g.gait_phase - 0.5) * rules.motion_clips_data.walk_stride() * scale
-        } else if g.gait_change == 4 {
-            0.0f32
-        } else {
-            (g.gait_phase - 0.5) * 2.0 * rules.footsteps.step_length(scale, SPEED)
-        }
+        // The camera stays fixed while the character walks across one full stride.
+        let offset = (g.gait_phase - 0.5) * 2.0 * rules.footsteps.step_length(scale, SPEED)
         let at = rules.place.Spot { x: spot.x + std.f32.sin(walk_yaw) * offset, z: spot.z + std.f32.cos(walk_yaw) * offset }
         g.player.spot = at
         g.player.yaw = walk_yaw
-        if g.gait_change < 3 {
-            let review_steps = if g.gait_change == 0 {
-                rules.footsteps.review(at.x, at.z, walk_yaw, scale, look.build_width, g.gait_phase)
-            } else {
-                rules.footsteps.review_change(spot.x, spot.z, walk_yaw, scale, look.build_width, g.gait_phase, g.gait_change == 2)
-            }
-            g.player.spot = rules.place.Spot { x: review_steps.x, z: review_steps.z }
-            if g.gait_brenna {
-                g.keeper.spot = at
-                g.keeper.yaw = walk_yaw
-                g.keeper.phase = .Walking
-                g.keeper_steps = review_steps
-            } else {
-                g.player_steps = review_steps
-            }
+        let review_steps = if g.gait_change == 0 {
+            rules.footsteps.review(at.x, at.z, walk_yaw, scale, look.build_width, g.gait_phase)
+        } else {
+            rules.footsteps.review_change(spot.x, spot.z, walk_yaw, scale, look.build_width, g.gait_phase, g.gait_change == 2)
+        }
+        g.player.spot = rules.place.Spot { x: review_steps.x, z: review_steps.z }
+        if g.gait_brenna {
+            g.keeper.spot = at
+            g.keeper.yaw = walk_yaw
+            g.keeper.phase = .Walking
+            g.keeper_steps = review_steps
+        } else {
+            g.player_steps = review_steps
         }
     } else if view == 6 {
         // Behind the bar, on its north side.
@@ -921,14 +899,6 @@ pub fn inn_gait_data(h: u64, index: u32) -> f32 {
         let c = characters[0]
         let left_height = c.left_foot.y
         let right_height = c.right_foot.y
-        if g.gait_change == 3 || g.gait_change == 4 {
-            // A mocap boot can touch the floor with its heel or toe while the centre of its sole is higher.
-            let clip = if g.gait_change == 3 { rules.motion_clips.walk() } else { rules.motion_clips.idle() }
-            let f = (g.gait_phase * clip.frames.to_f32()).to_u64() % clip.frames
-            let pose = rules.motion_clips.pose_at(clip, f, g.player.spot.x, g.player.spot.z, g.player.yaw, c.look)
-            left_height = rules.motion_clips.boot_y(pose, c.look, rules.skeleton.LEFT_FOOT)
-            right_height = rules.motion_clips.boot_y(pose, c.look, rules.skeleton.RIGHT_FOOT)
-        }
         let ground = rules.mesh.v3(g.focus.x, 0.0, g.focus.z)
         let (gx, gy) = rules.camera.project(cam, ground, g.aspect)
         let (lx, ly) = rules.camera.project(cam, rules.mesh.v3(c.left_foot.x, 0.0, c.left_foot.z), g.aspect)

@@ -179,5 +179,40 @@ class TestFlipFix(unittest.TestCase):
         self.assertAlmostEqual(r, -0.12, places=6)
 
 
+class TestFourierFit(unittest.TestCase):
+    def test_known_sine_is_recovered(self):
+        n = 34
+
+        def signal(phase):
+            a = 2.0 * math.pi * phase
+            return 0.3 + 0.4 * math.cos(a) - 0.2 * math.sin(a)
+
+        frames = [[signal(i / n)] for i in range(n)]
+        fit = cm.fit_curves(frames)
+        self.assertEqual(fit["k"], 1)
+        coeff = fit["curves"][0]
+        for actual, expected in zip(coeff, [0.3, 0.4, -0.2]):
+            self.assertAlmostEqual(actual, expected, places=4)
+        for phase in (0.0, 0.125, 0.61, 1.0):
+            self.assertAlmostEqual(cm.evaluate(coeff, phase), signal(phase), places=4)
+        self.assertLess(fit["errors"][0], 0.00002)
+
+    def test_error_falls_as_harmonics_are_added(self):
+        n = 48
+        values = [
+            math.sin(2.0 * math.pi * i / n)
+            + 0.3 * math.cos(4.0 * math.pi * i / n)
+            + 0.15 * math.sin(6.0 * math.pi * i / n)
+            for i in range(n)
+        ]
+        frames = [[v] for v in values]
+        coeff = cm.fourier(values, 3)
+        errors = [cm.fit_errors(frames, [coeff[:1 + 2 * k]])[0] for k in range(4)]
+        for k in range(3):
+            self.assertLess(errors[k + 1], errors[k])
+        self.assertLess(errors[3], 0.000001)
+        self.assertEqual(cm.fit_curves(frames)["k"], 3)
+
+
 if __name__ == "__main__":
     unittest.main()
