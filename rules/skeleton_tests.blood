@@ -89,3 +89,54 @@ test "outside code reads the angles of a pose" {
     assert pose[rules.skeleton.RIGHT_SHIN].pitch > 0.0
     assert pose[rules.skeleton.HIPS].offset.y < 0.0
 }
+
+test "a foot far behind the body lowers the hips only to the cap" {
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        let scale = rules.characters.scale_of(look.stature)
+        let plan = rules.characters.body_plan(look)
+        let leg = plan.bones[rules.skeleton.LEFT_THIGH].length + plan.bones[rules.skeleton.LEFT_SHIN].length
+        let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+        let left = rules.footsteps.home(f, 0)
+        let right = rules.footsteps.home(f, 1)
+        let far = rules.mesh.v3(left.x, 0.0, left.z - 1.5 * leg)
+        let pose = rules.characters.standing_pose(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look)
+        rules.skeleton.reach_feet(mut pose, plan, scale, far, right, 0.0, 0.0, 1.0)
+        let w = rules.skeleton.solve(plan, pose)
+        let drop = plan.bones[rules.skeleton.HIPS].rest.y - w[rules.skeleton.HIPS].origin.y
+        assert std.f32.abs(drop - rules.skeleton.MAX_HIP_DROP * scale) < 0.0001
+        let hip = w[rules.skeleton.LEFT_THIGH].origin
+        let foot = w[rules.skeleton.LEFT_FOOT].origin
+        let dx = foot.x - hip.x
+        let dy = foot.y - hip.y
+        let dz = foot.z - hip.z
+        assert std.f32.abs(std.f32.sqrt(dx * dx + dy * dy + dz * dz) - leg) < 0.0001
+        let target = rules.mesh.v3(far.x, 0.09 * scale, far.z)
+        let tx = target.x - hip.x
+        let ty = target.y - hip.y
+        let tz = target.z - hip.z
+        let dot = (dx * tx + dy * ty + dz * tz) / (leg * std.f32.sqrt(tx * tx + ty * ty + tz * tz))
+        assert dot > 0.9999
+    }
+}
+
+test "normal gait strips keep their hip drop within the cap" {
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        let scale = rules.characters.scale_of(look.stature)
+        let plan = rules.characters.body_plan(look)
+        for k in 0..8 {
+            let f = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, k.to_f32() / 8.0)
+            let pose = rules.characters.walking_pose(f, f.x, f.z, f.yaw, 0.0, 0.0, 0.0, look)
+            let w = rules.skeleton.solve(plan, pose)
+            let drop = plan.bones[rules.skeleton.HIPS].rest.y - w[rules.skeleton.HIPS].origin.y
+            assert drop >= 0.0
+            assert drop <= rules.skeleton.MAX_HIP_DROP * scale * f.amount + 0.00001
+            for i in 0u64..2u64 {
+                let ankle = w[if i == 0 { rules.skeleton.LEFT_FOOT } else { rules.skeleton.RIGHT_FOOT }].origin
+                let p = f.feet[i].pos
+                assert std.f32.abs(ankle.x - p.x) < 0.001
+                assert std.f32.abs(ankle.y - (0.09 * scale + p.y)) < 0.001
+                assert std.f32.abs(ankle.z - p.z) < 0.001
+            }
+        }
+    }
+}

@@ -286,3 +286,210 @@ test "Brenna's boots and skirt hem follow her steps" {
     }
     assert hem > 0.04
 }
+
+// These tests read the footsteps state to see when a foot starts a new step.
+namespace rules.footsteps
+
+priv fn gap(a: rules.mesh.V3, b: rules.mesh.V3) -> f32 {
+    let x = a.x - b.x
+    let y = a.y - b.y
+    let z = a.z - b.z
+    std.f32.sqrt(x * x + y * y + z * z)
+}
+
+priv fn target_beyond(w: Vec<rules.skeleton.BoneTransform>, f: Footsteps, plan: rules.skeleton.BodyPlan, i: u64) -> bool {
+    let thigh = if i == 0 { rules.skeleton.LEFT_THIGH } else { rules.skeleton.RIGHT_THIGH }
+    let leg = plan.bones[thigh].length + plan.bones[thigh + 1].length
+    let p = f.feet[i].pos
+    let target = rules.mesh.v3(p.x, w[rules.skeleton.ROOT].origin.y + 0.09 * f.scale + p.y, p.z)
+    gap(w[thigh].origin, target) > leg + 0.0005 * f.scale
+}
+
+// Follows the hip drop and the recovery of each foot that goes out of reach.
+@derive(Copy)
+priv struct Watch {
+    away: [u64; 2] = [0, 0]
+    longest: u64 = 0
+    pending: [bool; 2] = [false, false]
+    waited: [u64; 2] = [0, 0]
+    episodes: u64 = 0
+}
+
+priv fn advance(mut watch: Watch, mut f: Footsteps, look: rules.characters.Look, x: f32, z: f32, yaw: f32, dt: f32) {
+    let saved = f.feet
+    let saved_progress = f.progress
+    update(mut f, x, z, yaw, dt)
+    let plan = rules.characters.body_plan(look)
+    let pose = rules.characters.walking_pose(f, f.x, f.z, f.yaw, 0.0, 0.0, 0.0, look)
+    let w = rules.skeleton.solve(plan, pose)
+    let drop = plan.bones[rules.skeleton.HIPS].rest.y - (w[rules.skeleton.HIPS].origin.y - w[rules.skeleton.ROOT].origin.y)
+    assert drop <= rules.skeleton.MAX_HIP_DROP * f.scale * f.amount + 0.0001
+    assert !(f.feet[0].swinging && f.feet[1].swinging)
+    for i in 0u64..2u64 {
+        let foot = f.feet[i]
+        let before = saved[i]
+        let out = target_beyond(w, f, plan, i)
+        if watch.pending[i] {
+            watch.waited[i] += 1
+            let restarted = foot.swinging && (
+                !before.swinging ||
+                f.progress <= saved_progress ||
+                gap(foot.to, before.to) > 0.00001 ||
+                gap(foot.from, before.from) > 0.00001
+            )
+            let landed = before.swinging && !foot.swinging
+            if restarted || landed {
+                watch.pending[i] = false
+                watch.waited[i] = 0
+            } else {
+                assert watch.waited[i] < 2
+            }
+        }
+        if out {
+            watch.away[i] += 1
+            if watch.away[i] > watch.longest { watch.longest = watch.away[i] }
+            if watch.away[i] == 1 {
+                watch.episodes += 1
+                watch.pending[i] = true
+                watch.waited[i] = 0
+            }
+        } else {
+            watch.away[i] = 0
+            // A foot within reach has recovered.
+            watch.pending[i] = false
+            watch.waited[i] = 0
+        }
+    }
+}
+
+test "a steady walk across the inn keeps hips high and feet within reach" {
+    let dt = 1.0f32 / 60.0
+    let inn = rules.place.default_inn()
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        let start = rules.place.player_start(inn)
+        let w = rules.walk.new(start, 3.1416)
+        let path = rules.fixture_walk.plan(inn, start, .BarCounter)
+        assert path.found
+        rules.walk.begin(mut w, inn, move path, .None)
+        let f = rules.characters.new_footsteps(w.spot.x, w.spot.z, w.yaw, look)
+        let watch = Watch {}
+        let frames: u64 = 0
+        while w.phase == .Walking && frames < 1200 {
+            rules.walk.step(mut w, inn, WALK_SPEED * dt)
+            advance(mut watch, mut f, look, w.spot.x, w.spot.z, w.yaw, dt)
+            assert watch.longest <= 1
+            frames += 1
+        }
+        assert w.phase == .Arrived
+        assert rules.fixture_walk.distance(start, w.spot) > 2.0
+    }
+}
+
+// One frame with ten times the normal time, a sideways slide, or a sharp turn.
+priv fn interrupted_walk(kind: u64, look: rules.characters.Look, start_frames: u64) -> u64 {
+    let dt = 1.0f32 / 60.0
+    let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+    let watch = Watch {}
+    for _ in 0..start_frames {
+        advance(mut watch, mut f, look, f.x, f.z + WALK_SPEED * dt, 0.0, dt)
+    }
+    assert watch.episodes == 0
+    let turn = 150.0 * std.f32.PI / 180.0
+    for frame in 0..60 {
+        if kind == 0 && frame == 0 {
+            advance(mut watch, mut f, look, f.x, f.z + WALK_SPEED * dt * 10.0, 0.0, dt * 10.0)
+        } else if kind == 1 {
+            advance(mut watch, mut f, look, f.x + WALK_SPEED * dt, f.z, 0.0, dt)
+        } else if kind == 2 {
+            advance(mut watch, mut f, look, f.x + std.f32.sin(turn) * WALK_SPEED * dt, f.z + std.f32.cos(turn) * WALK_SPEED * dt, turn, dt)
+        } else {
+            advance(mut watch, mut f, look, f.x, f.z + WALK_SPEED * dt, 0.0, dt)
+        }
+    }
+    watch.episodes
+}
+
+test "hips stay within the cap and lagging feet step again after a long frame" {
+    let episodes: u64 = 0
+    let dt = 1.0f32 / 60.0
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        for start in 30..60 {
+            if start % 3 == 0 { episodes += interrupted_walk(0, look, start) }
+        }
+        // A long frame while sliding along a wall leaves the feet behind the body.
+        let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+        let watch = Watch {}
+        for _ in 0..40 {
+            advance(mut watch, mut f, look, 0.0, f.z + WALK_SPEED * dt, 0.0, dt)
+        }
+        advance(mut watch, mut f, look, f.x + WALK_SPEED * dt * 10.0, f.z, 0.0, dt * 10.0)
+        for _ in 0..30 {
+            advance(mut watch, mut f, look, f.x, f.z + WALK_SPEED * dt, 0.0, dt)
+        }
+        episodes += watch.episodes
+    }
+    assert episodes > 0
+}
+
+test "hips stay within the cap and lagging feet step again while sliding along a wall" {
+    let episodes: u64 = 0
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        for start in [30u64, 34, 39, 45] {
+            episodes += interrupted_walk(1, look, start)
+        }
+    }
+    assert episodes > 0
+}
+
+test "hips stay within the cap and lagging feet step again after a 150 degree turn" {
+    let episodes: u64 = 0
+    for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
+        for start in [30u64, 34, 39, 45] {
+            episodes += interrupted_walk(2, look, start)
+        }
+    }
+    assert episodes > 0
+}
+
+test "a foot left behind starts a new step on the next update" {
+    let dt = 1.0f32 / 60.0
+    let look = rules.characters.player_look()
+    for i in 0u64..2u64 {
+        for moving in [true, false] {
+            let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+            for _ in 0..60 {
+                update(mut f, 0.0, f.z + WALK_SPEED * dt, 0.0, dt)
+            }
+            let h = home(f, i)
+            let behind = rules.mesh.v3(h.x, 0.0, h.z - 0.9 * f.scale)
+            f.feet[i] = planted(behind, f.yaw)
+            let z = if moving { f.z + WALK_SPEED * dt } else { f.z }
+            update(mut f, 0.0, z, 0.0, dt)
+            assert f.feet[i].swinging
+            assert f.feet[i].pos.z > behind.z
+            assert !f.feet[1 - i].swinging
+            let watch = Watch {}
+            for _ in 0..30 {
+                let next = if moving { f.z + WALK_SPEED * dt } else { f.z }
+                advance(mut watch, mut f, look, 0.0, next, 0.0, dt)
+            }
+            let plan = rules.characters.body_plan(look)
+            let pose = rules.characters.walking_pose(f, f.x, f.z, f.yaw, 0.0, 0.0, 0.0, look)
+            assert !target_beyond(rules.skeleton.solve(plan, pose), f, plan, i)
+        }
+    }
+}
+
+test "one unusual frame changes the length of the next steps only a little" {
+    let dt = 1.0f32 / 60.0
+    for factor in [0.25f32, 4.0] {
+        let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, rules.characters.player_look())
+        for _ in 0..60 {
+            update(mut f, 0.0, f.z + WALK_SPEED * dt, 0.0, dt)
+        }
+        let normal = f.step
+        update(mut f, 0.0, f.z + WALK_SPEED * factor * dt, 0.0, dt)
+        let direct = step_length(f.scale, WALK_SPEED * factor)
+        assert std.f32.abs(f.step - normal) < std.f32.abs(direct - normal) * 0.25
+    }
+}
