@@ -111,9 +111,9 @@ fn prepare(mut g: Game) needs { client.host.Gl } {
         if g.gait_change == 7 || g.gait_change == 13 {
             let cx = g.place.width * 0.5
             let cz = g.place.depth * 0.5
-            client.props.chair(mut mesh, cx, cz, 0.0)
+            client.props.chair(mut mesh, cx, cz - rules.motion_clips.SIT_BACK, 0.0)
             client.generated_space.build_table(mut mesh, rules.place_gen.Fixture {
-                kind: .Table, cx: cx, cz: cz + 0.85, half_x: 0.80, half_z: 0.55,
+                kind: .Table, cx: cx, cz: cz + rules.motion_clips.SIT_TABLE_CENTRE, half_x: 0.80, half_z: rules.motion_clips.SIT_TABLE_HALF_DEPTH,
                 height: 0.82, yaw: 0.0, seed: g.seed, material: .Wood,
             })
         }
@@ -251,15 +251,13 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
     if client.review.is_gait(g) && g.gait_change >= 7 {
         let action = match g.gait_change {
             7 | 13 => rules.motion_clips.Action.Sit,
-            8 => rules.motion_clips.Action.Drink,
-            9 => rules.motion_clips.Action.Wipe,
             10 => rules.motion_clips.Action.Serve,
-            11 => rules.motion_clips.Action.TalkExplain,
-            _ => rules.motion_clips.Action.TalkDirections,
+            _ => rules.motion_clips.Action.TalkExplain,
         }
         let look = if g.gait_brenna { rules.characters.brenna_look(g.seed) } else { rules.characters.player_look() }
         if g.gait_change == 13 { look.stature = rules.characters.WOMAN_STATURE }
-        let pose = rules.motion_clips.pose(action, g.gait_phase, look, g.player.spot.x, g.player.spot.z, g.player.yaw)
+        let back = if action == rules.motion_clips.Action.Sit { rules.motion_clips.SIT_BACK } else { 0.0f32 }
+        let pose = rules.motion_clips.pose(action, g.gait_phase, look, g.player.spot.x, g.player.spot.z - back, g.player.yaw)
         rules.characters.build_standing(mut out, pose, look, mut characters)
         let last = characters.len() - 1
         characters[last].clip = .Some(action)

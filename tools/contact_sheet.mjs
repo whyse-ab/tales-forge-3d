@@ -279,16 +279,10 @@ try {
         { view: "side", title: "Sit 143_18 on inn chair, side view", brenna: false, change: 13, seconds: 2.50 },
         { view: "play", title: "Sit 143_18 on inn chair, play camera", brenna: false, change: 7, seconds: 2.50 },
         { view: "play", title: "Sit 143_18 on inn chair, play camera", brenna: false, change: 13, seconds: 2.50 },
-        { view: "side", title: "Drink 137_26, side view", brenna: false, change: 8, seconds: 3.60 },
-        { view: "play", title: "Drink 137_26, play camera", brenna: false, change: 8, seconds: 3.60 },
-        { view: "side", title: "Wipe 143_26, side view", brenna: false, change: 9, seconds: 3.87 },
-        { view: "play", title: "Wipe 143_26, play camera", brenna: false, change: 9, seconds: 3.87 },
         { view: "side", title: "Serve 80_27, side view", brenna: false, change: 10, seconds: 2.60 },
         { view: "play", title: "Serve 80_27, play camera", brenna: false, change: 10, seconds: 2.60 },
-        { view: "side", title: "Talk 18_08 (explain), side view", brenna: true, change: 11, seconds: 1.83 },
-        { view: "play", title: "Talk 18_08 (explain), play camera", brenna: true, change: 11, seconds: 1.83 },
-        { view: "side", title: "Talk 139_25 (directions), side view", brenna: true, change: 12, seconds: 4.00 },
-        { view: "play", title: "Talk 139_25 (directions), play camera", brenna: true, change: 12, seconds: 4.00 },
+        { view: "side", title: "Talk 18_08 (explain), side view", brenna: true, change: 11, seconds: 1.47 },
+        { view: "play", title: "Talk 18_08 (explain), play camera", brenna: true, change: 11, seconds: 1.47 },
       );
     }
     for (const { view, title, brenna, change = 0, seconds = 0 } of strips) {

@@ -217,7 +217,7 @@ class TestFourierFit(unittest.TestCase):
 
     def test_action_clips_spec_and_codegen(self):
         names = [spec[0] for spec in cm.ACTION_CLIPS]
-        self.assertEqual(names, ["sit", "drink", "wipe", "serve", "talk_explain", "talk_directions"])
+        self.assertEqual(names, ["sit", "serve", "talk_explain"])
         dummy = {
             "name": "sit",
             "source": "143_18",

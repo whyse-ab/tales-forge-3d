@@ -121,7 +121,7 @@ test "no signal, no action over a simulated minute in the inn" {
                 .Some(a) => {
                     match a {
                         .TalkExplain => { played_talk = true }
-                        .Sit | .Drink | .Wipe | .Serve | .TalkDirections => { assert false }
+                        .Sit | .Serve => { assert false }
                     }
                 }
                 .None => {}
@@ -162,4 +162,48 @@ test "no signal, no action over a simulated minute in the inn" {
     assert offline_showing > 0
     assert live_showing > 0
     assert played_talk
+}
+
+@timeout(ms: 120000)
+test "sitting patron stays clear of the table at 1.75 m and 1.65 m" {
+    let g = std.hot.box_into_inner<Game>(client.new(0))
+    g.view = 13
+    g.review = true
+    g.gait_brenna = false
+    let cx = g.place.width * 0.5
+    let cz = g.place.depth * 0.5
+    g.player.spot = rules.place.Spot { x: cx, z: cz }
+    g.player.yaw = 0.0
+    let table: Vec<f32> = []
+    client.generated_space.build_table(mut table, rules.place_gen.Fixture {
+        kind: .Table, cx: cx, cz: cz + rules.motion_clips.SIT_TABLE_CENTRE,
+        half_x: 0.80, half_z: rules.motion_clips.SIT_TABLE_HALF_DEPTH,
+        height: 0.82, yaw: 0.0, seed: g.seed, material: .Wood,
+    })
+    assert table.len() > 0
+    let edge = 1000.0f32
+    for i in 0u64..(table.len() / rules.mesh.STRIDE) {
+        edge = std.f32.min(edge, table[i * rules.mesh.STRIDE + 2])
+    }
+    let count = (rules.motion_clips.frame_count(.Sit) - 1u64) * 2u64
+    for change in [7u32, 13u32] {
+        g.gait_change = change
+        for i in 0u64..(count + 1u64) {
+            g.gait_phase = i.to_f32() / count.to_f32()
+            let (mesh, chars) = build_characters(g)
+            assert chars.len() == 1
+            let c = chars[0]
+            let height = if change == 7 { 1.75f32 } else { 1.65f32 }
+            assert c.look.stature == height
+            assert c.head.z < edge
+            let pose = rules.motion_clips.pose(.Sit, g.gait_phase, c.look, cx, cz - rules.motion_clips.SIT_BACK, 0.0)
+            let world = rules.skeleton.solve(rules.characters.body_plan(c.look), pose)
+            let chest = rules.skeleton.transform_point(world[rules.skeleton.CHEST], rules.mesh.v3(0.0, 0.98 - rules.character_surface.BELT_Y, 0.12 * rules.characters.body_depth(c.look.build_width)), rules.characters.scale_of(height))
+            assert chest.z < edge
+            // Every vertex of the character, including head and chest, stays before the table.
+            for v in c.start.to_u64()..c.end.to_u64() {
+                assert mesh[v * rules.mesh.STRIDE + 2] < edge
+            }
+        }
+    }
 }

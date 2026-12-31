@@ -19,7 +19,7 @@ pub fn drawn_camera(g: client.Game) -> rules.camera.Cam {
         rules.camera.under_tree(g.place.clearing)
     } else if g.view == 13 && (g.gait_change == 7 || g.gait_change == 13) {
         // Frame both the chair and the table in front of the seated character.
-        rules.camera.gait(rules.place.Spot { x: g.focus.x, z: g.focus.z + 0.55 }, false)
+        rules.camera.gait(rules.place.Spot { x: g.focus.x, z: g.focus.z + 0.25 }, false)
     } else if g.view == 13 || g.view == 14 {
         rules.camera.gait(g.focus, g.view == 14)
     } else {
@@ -29,7 +29,7 @@ pub fn drawn_camera(g: client.Game) -> rules.camera.Cam {
 
 // Chooses the point in the stride, from 0 to 1, and the character of the gait review.
 // change: 0 = steady walk, 1 = start, 2 = stop, 3 = turn in place, 4 = slow walk, 5 = run, 6 = woman walk,
-// 7 = sit 143_18, 8 = drink 137_26, 9 = wipe 143_26, 10 = serve 80_27, 11 = talk 18_08, 12 = talk 139_25,
+// 7 = sit 143_18, 10 = serve 80_27, 11 = talk 18_08,
 // 13 = sit 143_18 at 1.65 m.
 @export("gait")
 pub fn gait(h: u64, phase: f32, brenna: u32, change: u32) {
@@ -147,8 +147,8 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
         }
         if client.talk.can_talk(g) {
             g.talk = rules.talk.step(rules.talk.new(g.talk.keep_moving), true, 0.0, 2.0)
-            // Both hands are at about chest height at this point of the explanation clip.
-            g.talk_gesture = rules.motion_clips.TalkGesture { weight: 1.0, time: 0.55 }
+            // Both arms are open, with the hands between the waist and the shoulders.
+            g.talk_gesture = rules.motion_clips.TalkGesture { weight: 1.0, time: 0.80 }
             g.time = 1.40
         }
     } else if view == 6 {

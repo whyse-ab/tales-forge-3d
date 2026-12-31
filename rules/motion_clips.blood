@@ -2,7 +2,7 @@
 namespace rules.motion_clips
 
 @derive(Copy, Eq)
-pub enum Action { Sit, Drink, Wipe, Serve, TalkExplain, TalkDirections }
+pub enum Action { Sit, Serve, TalkExplain }
 
 @derive(Copy)
 pub struct TalkGesture {
@@ -10,24 +10,27 @@ pub struct TalkGesture {
     pub time: f32
 }
 
+// Sit review layout in metres along the direction the patron faces.
+// The chair and the patron move back together, away from the table.
+pub const SIT_BACK: f32 = 0.60
+pub const SIT_TABLE_CENTRE: f32 = 0.85
+pub const SIT_TABLE_HALF_DEPTH: f32 = 0.55
+
 pub const TALK_BLEND_IN: f32 = 0.25
 pub const TALK_BLEND_OUT: f32 = 0.30
 
 pub fn frame_count(a: Action) -> u64 {
     match a {
         .Sit => rules.motion_clips_data.SIT_FRAMES,
-        .Drink => rules.motion_clips_data.DRINK_FRAMES,
-        .Wipe => rules.motion_clips_data.WIPE_FRAMES,
         .Serve => rules.motion_clips_data.SERVE_FRAMES,
         .TalkExplain => rules.motion_clips_data.TALK_EXPLAIN_FRAMES,
-        .TalkDirections => rules.motion_clips_data.TALK_DIRECTIONS_FRAMES,
     }
 }
 
 pub fn is_loop(a: Action) -> bool {
     match a {
         .TalkExplain => true,
-        .Sit | .Drink | .Wipe | .Serve | .TalkDirections => false,
+        .Sit | .Serve => false,
     }
 }
 
@@ -38,22 +41,16 @@ pub fn duration(a: Action) -> f32 {
 pub fn source_id(a: Action) -> str {
     match a {
         .Sit => "143_18",
-        .Drink => "137_26",
-        .Wipe => "143_26",
         .Serve => "80_27",
         .TalkExplain => "18_08",
-        .TalkDirections => "139_25",
     }
 }
 
 priv fn read_channel(a: Action, idx: u64) -> f32 {
     match a {
         .Sit => rules.motion_clips_data.SIT[idx],
-        .Drink => rules.motion_clips_data.DRINK[idx],
-        .Wipe => rules.motion_clips_data.WIPE[idx],
         .Serve => rules.motion_clips_data.SERVE[idx],
         .TalkExplain => rules.motion_clips_data.TALK_EXPLAIN[idx],
-        .TalkDirections => rules.motion_clips_data.TALK_DIRECTIONS[idx],
     }
 }
 
@@ -147,7 +144,7 @@ pub fn talk_gesture_new() -> TalkGesture {
 }
 
 // Only actions with an existing game signal play in the inn.
-// Drink, wipe, serve and sit-down wait for a signal and never play here.
+// Serve and sit-down wait for a signal and never play here.
 pub fn game_action(talk: rules.talk.Talk) -> Option<Action> {
     if (talk.phase is .Waiting || talk.phase is .Showing) && !rules.talk.frozen(talk) {
         .Some(.TalkExplain)

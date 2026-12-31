@@ -34,11 +34,8 @@ priv fn max_lower_diff(a: [rules.skeleton.Joint], b: [rules.skeleton.Joint]) -> 
 test "all action clips are grounded at 1.75 m and 1.65 m statures" {
     let clips = [
         rules.motion_clips.Action.Sit,
-        rules.motion_clips.Action.Drink,
-        rules.motion_clips.Action.Wipe,
         rules.motion_clips.Action.Serve,
         rules.motion_clips.Action.TalkExplain,
-        rules.motion_clips.Action.TalkDirections,
     ]
     let looks = [rules.characters.player_look(), rules.characters.brenna_look(1)]
     for a in clips {
@@ -50,16 +47,6 @@ test "all action clips are grounded at 1.75 m and 1.65 m statures" {
                 let p = rules.motion_clips.pose(a, phase, look, 2.0, 3.0, 0.5)
                 let low = rules.gait_curves.lowest_boot_y(p, look)
                 assert std.f32.abs(low) <= 0.005
-                if a == rules.motion_clips.Action.TalkDirections {
-                    let world = rules.skeleton.solve(rules.characters.body_plan(look), p)
-                    let hips = world[rules.skeleton.HIPS].origin
-                    let head = world[rules.skeleton.HEAD].origin
-                    let dx = head.x - hips.x
-                    let dz = head.z - hips.z
-                    assert std.f32.sqrt(dx * dx + dz * dz) < 0.05
-                    assert std.f32.abs(rules.gait_curves.boot_y(p, look, rules.skeleton.LEFT_FOOT)) <= 0.01
-                    assert std.f32.abs(rules.gait_curves.boot_y(p, look, rules.skeleton.RIGHT_FOOT)) <= 0.01
-                }
             }
         }
     }
@@ -154,5 +141,30 @@ test "seated characters stay on chairs with feet on floor for both statures" {
         }
         assert std.f32.abs(min_y) < 0.01
         assert max_upper_diff(p0, p1) > 0.05
+    }
+}
+
+test "Brenna keeps both hands between waist and shoulders while talking" {
+    let look = rules.characters.brenna_look(1)
+    let steps = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
+    let scale = rules.characters.scale_of(look.stature)
+    let count = rules.motion_clips.frame_count(.TalkExplain)
+    for i in 0u64..(count * 2u64) {
+        let phase = i.to_f32() / (count * 2u64).to_f32()
+        let standing = rules.motion_clips.pose(.TalkExplain, phase, look)
+        let blended = rules.characters.walking_pose(steps, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look, 0.0, 0.5, false, 1.0, phase)
+        for pose in [standing, blended] {
+            let world = rules.skeleton.solve(rules.characters.body_plan(look), pose)
+            let waist = world[rules.skeleton.CHEST].origin.y
+            for side in 0u64..2u64 {
+                let hand = if side == 0 { rules.skeleton.LEFT_HAND } else { rules.skeleton.RIGHT_HAND }
+                let shoulder = if side == 0 { rules.skeleton.LEFT_UPPER_ARM } else { rules.skeleton.RIGHT_UPPER_ARM }
+                let hx = -0.020 * look.build_width * (if side == 0 { -1.0f32 } else { 1.0f32 })
+                for end in [-1.0f32, 0.0, 1.0] {
+                    let point = rules.skeleton.transform_point(world[hand], rules.mesh.v3(hx, end * 0.045 * look.limb_size, 0.0), scale)
+                    assert point.y >= waist && point.y <= world[shoulder].origin.y
+                }
+            }
+        }
     }
 }
