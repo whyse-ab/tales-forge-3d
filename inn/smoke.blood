@@ -1,0 +1,108 @@
+// Soft smoke haze in the open air under the cross beams.
+namespace inn.smoke
+
+// Four cross beams share each vector of the uniform array.
+pub const BEAM_VECTORS: u64 = 8
+
+pub const SHADER: str = """
+// xyz: direction from the space to the camera. w: 1 when the haze shows.
+uniform vec4 u_smoke_view;
+// y: number of cross beams. z: 1 when cross beams run along x.
+// w: bottom of the cross beams.
+uniform vec4 u_smoke;
+uniform vec4 u_smoke_colour;
+// x: time in seconds.
+uniform vec4 u_smoke_time;
+uniform vec4 u_smoke_beams[${inn.smoke.BEAM_VECTORS}];
+
+float smoke_inside(vec3 p) {
+    vec2 edge = min(p.xz, u_space.xy - p.xz);
+    return smoothstep(0.0, 0.35, min(edge.x, edge.y));
+}
+
+vec3 add_smoke(vec3 colour, vec3 surface) {
+    vec3 dir = u_smoke_view.xyz;
+    float time = u_smoke_time.x;
+
+    // The hearth, its chimney and the roof timbers keep their own dark tones.
+    vec2 from_hearth = surface.xz - u_hearth_face.xy;
+    vec2 front = u_hearth_front.xy;
+    float ahead = dot(from_hearth, front);
+    float side = abs(dot(from_hearth, vec2(-front.y, front.x)));
+    bool hearth = ahead < 0.15 && side < u_hearth_face.z + 0.05;
+    if (hearth || v_roof == 1 || v_material == -1) return colour;
+
+    // Smoke gathers in soft bands below each cross beam.
+    // Each group of four beams is measured together across the direction of view.
+    bool along_x = u_smoke.z > 0.5;
+    vec2 beam_size = vec2(1.05, 0.95);
+    vec2 s2 = vec2(along_x ? surface.z : surface.x, surface.y) / beam_size;
+    vec2 d2 = vec2(along_x ? dir.z : dir.x, dir.y) / beam_size;
+    float dd = max(dot(d2, d2), 0.00001);
+    vec2 across_view = vec2(d2.y, -d2.x) * inversesqrt(dd);
+    float gap_y = (u_smoke.w - 0.60) / beam_size.y - s2.y;
+    float under_beam = 0.0;
+    int count = int(u_smoke.y + 0.5);
+
+    vec3 upper = surface + dir * ((u_smoke.w - 0.60 - surface.y) / max(dir.y, 0.05));
+    float upper_visible = smoothstep(-0.1, 0.8, (u_smoke.w - 0.60 - surface.y)) * smoke_inside(upper);
+
+    for (int i = 0; i < ${inn.smoke.BEAM_VECTORS}; i++) {
+        if (i * 4 >= count) break;
+        vec4 gap_x = u_smoke_beams[i] / beam_size.x - vec4(s2.x);
+        vec4 off = gap_x * across_view.x + vec4(gap_y * across_view.y);
+        vec4 f = max(vec4(1.0) - off * off * 0.25, vec4(0.0));
+        f *= f;
+        // Padding at the end of the array holds no beam.
+        f *= step(vec4(float(i * 4)) + vec4(0.5, 1.5, 2.5, 3.5), vec4(float(count)));
+        under_beam = max(under_beam, max(max(f.x, f.y), max(f.z, f.w)));
+    }
+
+    float wisp = 0.5 + 0.5 *
+        sin(upper.x * 1.15 - time * 0.21 + sin(upper.z * 0.95 + time * 0.17))
+        * sin(upper.z * 1.70 + upper.x * 0.45 - time * 0.29);
+    float drift = 0.30 + 0.70 * smoothstep(0.10, 0.85, wisp);
+    // A soft veil hangs below the beams. It spreads between the thicker bands.
+    float veil = count > 0 ? 0.40 + 0.60 * under_beam : 0.0;
+    float open_air = 0.30 + 0.70 * smoothstep(0.35, 1.65, surface.y);
+    float density = 0.36 * veil * upper_visible * drift * open_air;
+    return mix(colour, u_smoke_colour.xyz, density);
+}
+"""
+
+// Sends the positions of the cross beams to one surface program.
+pub fn set_beams(p: u32, place: rules.place_gen.GeneratedPlace) needs { inn.host.Gl } {
+    let beams: Vec<f32> = []
+    let axis = 0.0f32
+    let height = rules.place_gen.WALL_H + 0.30
+    for b in rules.roof_beams.layout(place) {
+        if b.part != .CrossBeam { continue }
+        axis = if b.along_x { 1.0f32 } else { 0.0f32 }
+        height = b.bottom0
+        let n = beams.len()
+        // The chimney can split one cross beam into two pieces at the same position.
+        if n > 0 && std.f32.abs(beams[n - 1] - b.across) < 0.001 { continue }
+        if n >= BEAM_VECTORS * 4 { break }
+        beams.push(b.across)
+    }
+    let count = beams.len()
+    while beams.len() % 4 != 0 {
+        beams.push(0.0)
+    }
+    inn.host.Gl.use_program(p)
+    inn.host.Gl.set_vec4s(p, std.bytes.of_str("u_smoke_beams[0]"), beams)
+    // Light in the upper air makes the smoke pale against the dusk blue.
+    let smoke = rules.mesh.rgb(rules.mesh.SMOKE)
+    let snow = rules.mesh.rgb(rules.mesh.SNOW)
+    inn.host.Gl.set(p, std.bytes.of_str("u_smoke_colour"),
+        smoke.x + (snow.x - smoke.x) * 0.55,
+        smoke.y + (snow.y - smoke.y) * 0.55,
+        smoke.z + (snow.z - smoke.z) * 0.55, 0.0)
+    inn.host.Gl.set(p, std.bytes.of_str("u_smoke"), 0.0, count.to_f32(), axis, height)
+}
+
+pub fn set_frame(p: u32, cam: rules.camera.Cam, on: bool, time: f32) needs { inn.host.Gl } {
+    let flag = if on { 1.0f32 } else { 0.0f32 }
+    inn.host.Gl.set(p, std.bytes.of_str("u_smoke_view"), -cam.fwd.x, -cam.fwd.y, -cam.fwd.z, flag)
+    inn.host.Gl.set(p, std.bytes.of_str("u_smoke_time"), time, 0.0, 0.0, 0.0)
+}
