@@ -100,7 +100,9 @@ pub fn gait(character: rules.place.Spot, front: bool) -> Cam {
     } else {
         rules.shapes.point(target.x - 8.0, target.y + 0.9, target.z)
     }
-    looking(target, eye, 1.18, 1.18)
+    // The front view stays closer because the character walks towards the camera.
+    let half = if front { 1.18f32 } else { 1.50f32 }
+    looking(target, eye, half, half)
 }
 
 // Position of a point on the screen, from 0 to 1 across and from 0 to 1 down.

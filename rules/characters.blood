@@ -319,25 +319,56 @@ pub fn body_depth(build: f32) -> f32 {
     std.f32.max(0.5, build - 0.15)
 }
 
-// Builds a standing bone pose from today's stride, arm gesture and head turn inputs.
-pub fn standing_pose(x: f32, z: f32, yaw: f32, stride: f32, arm_r: f32, turn: f32, look: Look, arm_l: f32 = 0.0) -> Vec<rules.skeleton.Joint> {
+// Builds a standing bone pose from the existing arm swing, arm gesture and head turn inputs.
+pub fn standing_pose(x: f32, z: f32, yaw: f32, arm_swing: f32, arm_r: f32, turn: f32, look: Look, arm_l: f32 = 0.0) -> Vec<rules.skeleton.Joint> {
     let plan = body_plan(look)
     let pose = rules.skeleton.rest_pose(plan)
-    pose[rules.skeleton.ROOT] = rules.skeleton.Joint { yaw: yaw, offset: rules.mesh.v3(x, 0.0, z) }
-    pose[rules.skeleton.HEAD] = rules.skeleton.Joint { yaw: turn }
-    let arm_right = -stride - arm_r
-    let arm_left = stride + arm_l
-    pose[rules.skeleton.LEFT_UPPER_ARM] = rules.skeleton.Joint { pitch: arm_left }
-    pose[rules.skeleton.RIGHT_UPPER_ARM] = rules.skeleton.Joint { pitch: arm_right }
-    if !look.skirt {
-        let left_swing = -stride
-        let right_swing = stride
-        pose[rules.skeleton.LEFT_THIGH] = rules.skeleton.Joint { pitch: left_swing }
-        pose[rules.skeleton.LEFT_FOOT] = rules.skeleton.Joint { pitch: -left_swing }
-        pose[rules.skeleton.RIGHT_THIGH] = rules.skeleton.Joint { pitch: right_swing }
-        pose[rules.skeleton.RIGHT_FOOT] = rules.skeleton.Joint { pitch: -right_swing }
+    rules.skeleton.stand(mut pose, x, z, yaw, -arm_swing - arm_r, arm_swing + arm_l, turn)
+    move pose
+}
+
+pub fn new_footsteps(x: f32, z: f32, yaw: f32, look: Look) -> rules.footsteps.Footsteps {
+    rules.footsteps.new(x, z, yaw, scale_of(look.stature), look.build_width)
+}
+
+// Builds a walking pose whose feet reach the stored world targets.
+pub fn walking_pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, arm_swing: f32, arm_r: f32, turn: f32, look: Look, arm_l: f32 = 0.0) -> Vec<rules.skeleton.Joint> {
+    let pose = standing_pose(x, z, yaw, arm_swing, arm_r, turn, look, arm_l)
+    if rules.footsteps.engaged(steps) {
+        let l = steps.feet[0]
+        let r = steps.feet[1]
+        rules.skeleton.reach_feet(mut pose, body_plan(look), scale_of(look.stature), l.pos, r.pos, l.yaw, r.yaw, steps.amount)
     }
     move pose
+}
+
+// Shifts the lower part of a skirt or apron with the boot on the same side.
+// The cloth stays fixed at the waist.
+priv fn skirt_hem(mut out: Vec<f32>, start: u64, world: [rules.skeleton.BoneTransform], scale: f32, look: Look) {
+    let hips = world[rules.skeleton.HIPS]
+    if hips.origin.y >= rules.character_surface.HIP_Y * scale + world[rules.skeleton.ROOT].origin.y - 0.000001 {
+        return
+    }
+    let root = world[rules.skeleton.ROOT]
+    let half = rules.character_surface.HIP_X * look.build_width * scale
+    let l = world[rules.skeleton.LEFT_FOOT].origin
+    let r = world[rules.skeleton.RIGHT_FOOT].origin
+    let ldx = l.x - (root.origin.x - root.right.x * half)
+    let ldz = l.z - (root.origin.z - root.right.z * half)
+    let rdx = r.x - (root.origin.x + root.right.x * half)
+    let rdz = r.z - (root.origin.z + root.right.z * half)
+    for i in (start / rules.mesh.STRIDE)..(out.len() / rules.mesh.STRIDE) {
+        let k = i * rules.mesh.STRIDE
+        let dx = out[k] - hips.origin.x
+        let dz = out[k + 2] - hips.origin.z
+        let height = (out[k + 1] - hips.origin.y) / scale + rules.character_surface.HIP_Y
+        let t = std.f32.clamp((0.72 - height) / 0.68, 0.0, 1.0)
+        let w = t * t * (3.0 - 2.0 * t)
+        let lateral = (dx * root.right.x + dz * root.right.z) / std.f32.max(half * 2.0, 0.0001)
+        let right = std.f32.clamp(0.5 + lateral * 0.5, 0.0, 1.0)
+        out[k] += w * 0.6 * std.f32.lerp(ldx, rdx, right)
+        out[k + 2] += w * 0.6 * std.f32.lerp(ldz, rdz, right)
+    }
 }
 
 // Body frame at height y. The solved root bone gives the position on the floor and the facing.
@@ -369,9 +400,11 @@ pub fn build_standing(
     let left_foot = root.origin
     let right_foot = root.origin
     if look.skirt {
+        let skirt_start = out.len()
         attached_part(mut out, world[rules.skeleton.HIPS], scale, .Skirt,
             rules.mesh.v3(0.0, 0.38 - rules.character_surface.HIP_Y, 0.0),
             rules.mesh.v3(0.46 * width, 0.68, 0.40 * depth), look.dress, rules.mesh.DRESS)
+        skirt_hem(mut out, skirt_start, world, scale, look)
         let left_boot_local = rules.mesh.v3(0.0, -0.045, 0.15 * depth)
         let right_boot_local = rules.mesh.v3(0.0, -0.045, 0.15 * depth)
         attached_part(mut out, world[rules.skeleton.LEFT_FOOT], scale, .Boot, left_boot_local, rules.mesh.v3(0.11 * limb, 0.09, 0.22), boots)
@@ -383,8 +416,8 @@ pub fn build_standing(
             let thigh_bone = if side < 0.0 { rules.skeleton.LEFT_THIGH } else { rules.skeleton.RIGHT_THIGH }
             let shin_bone = if side < 0.0 { rules.skeleton.LEFT_SHIN } else { rules.skeleton.RIGHT_SHIN }
             let foot_bone = if side < 0.0 { rules.skeleton.LEFT_FOOT } else { rules.skeleton.RIGHT_FOOT }
-            attached_part(mut out, world[thigh_bone], scale, .Limb, rules.mesh.v3(0.0, -0.055, 0.0), rules.mesh.v3(0.115 * limb, 0.21, 0.12 * limb), 0x3a3028)
-            attached_part(mut out, world[shin_bone], scale, .Limb, rules.mesh.v3(0.0, -0.08, 0.0), rules.mesh.v3(0.108 * limb, 0.20, 0.112 * limb), 0x3a3028)
+            attached_part(mut out, world[thigh_bone], scale, .Limb, rules.mesh.v3(0.0, -rules.character_surface.THIGH_LENGTH * 0.5, 0.0), rules.mesh.v3(0.115 * limb, rules.character_surface.THIGH_LENGTH + 0.06, 0.12 * limb), 0x3a3028)
+            attached_part(mut out, world[shin_bone], scale, .Limb, rules.mesh.v3(0.0, -rules.character_surface.SHIN_LENGTH * 0.5 - 0.01, 0.0), rules.mesh.v3(0.108 * limb, rules.character_surface.SHIN_LENGTH + 0.06, 0.112 * limb), 0x3a3028)
             attached_part(mut out, world[foot_bone], scale, .Boot, rules.mesh.v3(0.0, -0.04, 0.035), rules.mesh.v3(0.11 * limb, 0.10, 0.22), boots)
             let sole = rules.skeleton.transform_point(world[foot_bone], rules.mesh.v3(0.0, -0.09, 0.035), scale)
             if side < 0.0 {
@@ -415,6 +448,9 @@ pub fn build_standing(
         rules.character_shells.cloak_shell(mut out, rules.mesh.v3(0.0, -belt_y, 0.0), 0.0, look, false, 0.0)
     }
     rules.skeleton.transform_mesh(mut out, shell_start, chest_tf, scale)
+    if look.skirt && look.apron {
+        skirt_hem(mut out, shell_start, world, scale, look)
+    }
 
     // Arms split at the elbow into upper arm, forearm and hand.
     for side in [-1.0f32, 1.0] {
@@ -449,10 +485,16 @@ pub fn build_standing(
     attached_head(mut out, mut characters, begin, world[rules.skeleton.HEAD], root_frame(root, root.origin.y), scale, look, pose, left_foot, right_foot, false)
 }
 
-// A standing character. stride swings the legs and arms, arm_r lifts the right arm (a gesture),
+// A standing character. arm_swing swings the arms, arm_r lifts the right arm (a gesture),
 // turn turns the head (a glance).
-pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, stride: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0) {
-    let pose = standing_pose(x, z, yaw, stride, arm_r, turn, look, arm_l)
+pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, arm_swing: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0) {
+    let pose = standing_pose(x, z, yaw, arm_swing, arm_r, turn, look, arm_l)
+    build_standing(mut out, pose, look, mut characters)
+}
+
+// A walking character whose feet reach the world targets in steps.
+pub fn walking(mut out: Vec<f32>, steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, arm_swing: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0) {
+    let pose = walking_pose(steps, x, z, yaw, arm_swing, arm_r, turn, look, arm_l)
     build_standing(mut out, pose, look, mut characters)
 }
 
@@ -464,44 +506,24 @@ pub fn seated_pose(x: f32, z: f32, yaw: f32, sway: f32, look: Look, body_lean: f
     let seat_y = rules.character_surface.SEAT_HEIGHT
     let thigh_r = 0.0575 * look.limb_size * scale
     let thigh_y = seat_y + thigh_r
-    let forward = -std.f32.HALF_PI
-
-    pose[rules.skeleton.ROOT] = rules.skeleton.Joint { yaw: yaw, offset: rules.mesh.v3(x, 0.0, z) }
-    pose[rules.skeleton.HIPS] = rules.skeleton.Joint {
-        offset: rules.mesh.v3(0.0, seat_y - rules.character_surface.HIP_Y * scale, 0.0),
-    }
-    pose[rules.skeleton.CHEST] = rules.skeleton.Joint {
-        pitch: body_lean,
-        roll: body_side,
-        offset: rules.mesh.v3(0.0, -(rules.character_surface.BELT_Y - rules.character_surface.HIP_Y) * scale, 0.0),
-    }
-    pose[rules.skeleton.HEAD] = rules.skeleton.Joint {
-        yaw: turn,
-        offset: rules.mesh.v3(0.0, (rules.character_surface.SEATED_TOP + sway - seat_y - (rules.character_surface.BODY_TOP - rules.character_surface.BELT_Y)) * scale, 0.0),
-    }
-
-    let dy = -0.40f32
-    let dz = 0.25f32
-    let arm_len = std.f32.sqrt(dy * dy + dz * dz)
-    let arm_lean = std.f32.atan2(-dz, -dy)
+    let arm_lean = -std.f32.atan2(0.25, 0.40)
     let shoulder_dy = (rules.character_surface.SEATED_SHOULDER_Y + sway - seat_y - (rules.character_surface.SHOULDER_Y - rules.character_surface.BELT_Y)) * scale
+    let arm_len = std.f32.sqrt(0.40 * 0.40 + 0.25 * 0.25)
     let forearm_dy = (rules.character_surface.UPPER_ARM_LENGTH - arm_len * 0.5) * scale
     let hand_dy = (rules.character_surface.FOREARM_LENGTH - arm_len * 0.5) * scale
-    pose[rules.skeleton.LEFT_UPPER_ARM] = rules.skeleton.Joint { pitch: arm_lean, offset: rules.mesh.v3(0.0, shoulder_dy, 0.0) }
-    pose[rules.skeleton.LEFT_FOREARM] = rules.skeleton.Joint { offset: rules.mesh.v3(0.0, forearm_dy, 0.0) }
-    pose[rules.skeleton.LEFT_HAND] = rules.skeleton.Joint { offset: rules.mesh.v3(0.0, hand_dy, 0.0) }
-    pose[rules.skeleton.RIGHT_UPPER_ARM] = rules.skeleton.Joint { pitch: arm_lean, offset: rules.mesh.v3(0.0, shoulder_dy, 0.0) }
-    pose[rules.skeleton.RIGHT_FOREARM] = rules.skeleton.Joint { offset: rules.mesh.v3(0.0, forearm_dy, 0.0) }
-    pose[rules.skeleton.RIGHT_HAND] = rules.skeleton.Joint { offset: rules.mesh.v3(0.0, hand_dy, 0.0) }
-
-    let shin_offset = -(0.33 - rules.character_surface.THIGH_LENGTH) * scale
-    let foot_offset = -(thigh_y - 0.05 * scale) + rules.character_surface.SHIN_LENGTH * scale
-    pose[rules.skeleton.LEFT_THIGH] = rules.skeleton.Joint { pitch: forward, offset: rules.mesh.v3(0.0, thigh_r, 0.0) }
-    pose[rules.skeleton.LEFT_SHIN] = rules.skeleton.Joint { pitch: -forward, offset: rules.mesh.v3(0.0, shin_offset, 0.0) }
-    pose[rules.skeleton.LEFT_FOOT] = rules.skeleton.Joint { offset: rules.mesh.v3(0.0, foot_offset, 0.0) }
-    pose[rules.skeleton.RIGHT_THIGH] = rules.skeleton.Joint { pitch: forward, offset: rules.mesh.v3(0.0, thigh_r, 0.0) }
-    pose[rules.skeleton.RIGHT_SHIN] = rules.skeleton.Joint { pitch: -forward, offset: rules.mesh.v3(0.0, shin_offset, 0.0) }
-    pose[rules.skeleton.RIGHT_FOOT] = rules.skeleton.Joint { offset: rules.mesh.v3(0.0, foot_offset, 0.0) }
+    let seat = rules.skeleton.Seat {
+        hips: seat_y - rules.character_surface.HIP_Y * scale,
+        chest: -(rules.character_surface.BELT_Y - rules.character_surface.HIP_Y) * scale,
+        head: (rules.character_surface.SEATED_TOP + sway - seat_y - (rules.character_surface.BODY_TOP - rules.character_surface.BELT_Y)) * scale,
+        thigh_up: thigh_r,
+        shin: -(0.33 - rules.character_surface.THIGH_LENGTH) * scale,
+        foot: -(thigh_y - 0.05 * scale) + rules.character_surface.SHIN_LENGTH * scale,
+        arm_pitch: arm_lean,
+        shoulder: shoulder_dy,
+        forearm: forearm_dy,
+        hand: hand_dy,
+    }
+    rules.skeleton.sit(mut pose, x, z, yaw, turn, body_lean, body_side, seat)
     move pose
 }
 

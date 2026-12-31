@@ -35,14 +35,15 @@ pub struct BodyPlan {
     pub bones: Vec<Bone>
 }
 
-// Local pose of one bone: Euler rotations (pitch around X, yaw around Y, roll around Z)
+// Local pose of one bone. Only the skeleton changes it.
+// Euler rotations (pitch around X, yaw around Y, roll around Z)
 // and an optional local offset added to the bone's rest offset.
 @derive(Copy)
 pub struct Joint {
-    pub pitch: f32 = 0.0
-    pub yaw: f32 = 0.0
-    pub roll: f32 = 0.0
-    pub offset: rules.mesh.V3 = rules.mesh.V3 { x: 0.0, y: 0.0, z: 0.0 }
+    priv pitch: f32 = 0.0
+    priv yaw: f32 = 0.0
+    priv roll: f32 = 0.0
+    priv offset: rules.mesh.V3 = rules.mesh.V3 { x: 0.0, y: 0.0, z: 0.0 }
 }
 
 // World-space origin and orthonormal basis (right, up, forward) of one posed bone.
@@ -214,5 +215,211 @@ pub fn transform_mesh(mut out: Vec<f32>, start: u64, tf: BoneTransform, scale: f
         out[k + 3] = tf.right.x * nx + tf.up.x * ny + tf.forward.x * nz
         out[k + 4] = tf.right.y * nx + tf.up.y * ny + tf.forward.y * nz
         out[k + 5] = tf.right.z * nx + tf.up.z * ny + tf.forward.z * nz
+    }
+}
+
+priv const ZERO: rules.mesh.V3 = rules.mesh.V3 { x: 0.0, y: 0.0, z: 0.0 }
+
+// Sets a joint within the limits of that humanoid joint.
+priv fn put(mut pose: Vec<Joint>, index: u64, pitch: f32 = 0.0, yaw: f32 = 0.0, roll: f32 = 0.0, offset: rules.mesh.V3 = ZERO) {
+    let p = std.f32.PI
+    // Knees bend one way only: the shin turns back from the thigh.
+    let low = if index == LEFT_SHIN || index == RIGHT_SHIN { 0.0f32 } else { -p }
+    let high = if index == LEFT_SHIN || index == RIGHT_SHIN { 2.7f32 } else { p }
+    pose[index] = Joint {
+        pitch: std.f32.clamp(pitch, low, high),
+        yaw: std.f32.clamp(yaw, -p, p),
+        roll: std.f32.clamp(roll, -p, p),
+        offset: offset,
+    }
+}
+
+priv fn wrap(a: f32) -> f32 {
+    std.f32.rem_euclid(a + std.f32.PI, std.f32.TAU) - std.f32.PI
+}
+
+priv fn place(mut pose: Vec<Joint>, x: f32, z: f32, yaw: f32, turn: f32) {
+    put(mut pose, ROOT, 0.0, wrap(yaw), 0.0, rules.mesh.v3(x, 0.0, z))
+    put(mut pose, HEAD, 0.0, wrap(turn))
+}
+
+// Sets the standing body: position, facing, arms and head. The legs stay straight until reach_feet moves them.
+pub fn stand(mut pose: Vec<Joint>, x: f32, z: f32, yaw: f32, arm_right: f32, arm_left: f32, turn: f32) {
+    place(mut pose, x, z, yaw, turn)
+    put(mut pose, LEFT_UPPER_ARM, std.f32.clamp(arm_left, -3.0, 3.0))
+    put(mut pose, RIGHT_UPPER_ARM, std.f32.clamp(arm_right, -3.0, 3.0))
+}
+
+// Sizes and angles of a seated character, in metres and radians.
+@derive(Copy)
+pub struct Seat {
+    pub hips: f32
+    pub chest: f32
+    pub head: f32
+    pub thigh_up: f32
+    pub shin: f32
+    pub foot: f32
+    pub arm_pitch: f32
+    pub shoulder: f32
+    pub forearm: f32
+    pub hand: f32
+}
+
+// Sets a seated pose. lean and side tilt the upper body.
+pub fn sit(mut pose: Vec<Joint>, x: f32, z: f32, yaw: f32, turn: f32, lean: f32, side: f32, s: Seat) {
+    place(mut pose, x, z, yaw, turn)
+    let zero = 0.0f32
+    put(mut pose, HIPS, 0.0, 0.0, 0.0, rules.mesh.v3(zero, s.hips, zero))
+    put(mut pose, CHEST, std.f32.clamp(lean, -1.0, 1.0), 0.0, std.f32.clamp(side, -1.0, 1.0), rules.mesh.v3(zero, s.chest, zero))
+    put(mut pose, HEAD, 0.0, wrap(turn), 0.0, rules.mesh.v3(zero, s.head, zero))
+    put(mut pose, LEFT_THIGH, -std.f32.HALF_PI, 0.0, 0.0, rules.mesh.v3(zero, s.thigh_up, zero))
+    put(mut pose, RIGHT_THIGH, -std.f32.HALF_PI, 0.0, 0.0, rules.mesh.v3(zero, s.thigh_up, zero))
+    put(mut pose, LEFT_SHIN, std.f32.HALF_PI, 0.0, 0.0, rules.mesh.v3(zero, s.shin, zero))
+    put(mut pose, RIGHT_SHIN, std.f32.HALF_PI, 0.0, 0.0, rules.mesh.v3(zero, s.shin, zero))
+    put(mut pose, LEFT_FOOT, 0.0, 0.0, 0.0, rules.mesh.v3(zero, s.foot, zero))
+    put(mut pose, RIGHT_FOOT, 0.0, 0.0, 0.0, rules.mesh.v3(zero, s.foot, zero))
+    for pair in [[LEFT_UPPER_ARM, LEFT_FOREARM, LEFT_HAND], [RIGHT_UPPER_ARM, RIGHT_FOREARM, RIGHT_HAND]] {
+        put(mut pose, pair[0], std.f32.clamp(s.arm_pitch, -2.0, 0.0), 0.0, 0.0, rules.mesh.v3(zero, s.shoulder, zero))
+        put(mut pose, pair[1], 0.0, 0.0, 0.0, rules.mesh.v3(zero, s.forearm, zero))
+        put(mut pose, pair[2], 0.0, 0.0, 0.0, rules.mesh.v3(zero, s.hand, zero))
+    }
+}
+
+priv fn sub(a: rules.mesh.V3, b: rules.mesh.V3) -> rules.mesh.V3 {
+    rules.mesh.v3(a.x - b.x, a.y - b.y, a.z - b.z)
+}
+priv fn dot(a: rules.mesh.V3, b: rules.mesh.V3) -> f32 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+priv fn cross(a: rules.mesh.V3, b: rules.mesh.V3) -> rules.mesh.V3 {
+    rules.mesh.v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+priv fn length(a: rules.mesh.V3) -> f32 {
+    std.f32.sqrt(dot(a, a))
+}
+priv fn along(a: rules.mesh.V3, d: rules.mesh.V3, t: f32) -> rules.mesh.V3 {
+    rules.mesh.v3(a.x + d.x * t, a.y + d.y * t, a.z + d.z * t)
+}
+priv fn unit(a: rules.mesh.V3) -> rules.mesh.V3 {
+    let n = length(a)
+    rules.mesh.v3(a.x / n, a.y / n, a.z / n)
+}
+// The knee and foot of a solved leg.
+@derive(Copy)
+pub struct Leg {
+    pub knee: rules.mesh.V3
+    pub foot: rules.mesh.V3
+}
+
+// Two-joint IK: places the knee toward forward so the foot reaches target.
+// A target out of reach gives a leg that points at the target at full length.
+pub fn two_joint(hip: rules.mesh.V3, target: rules.mesh.V3, forward: rules.mesh.V3, thigh: f32, shin: f32) -> Leg {
+    let v = sub(target, hip)
+    let n = length(v)
+    let total = thigh + shin
+    let dir = if n > 0.000001 { unit(v) } else { rules.mesh.v3(0.0, -1.0, 0.0) }
+    let d = std.f32.clamp(n, std.f32.max(std.f32.abs(thigh - shin), 0.000001), total)
+    let a = std.f32.clamp((thigh * thigh - shin * shin + d * d) / (2.0 * d), -thigh, thigh)
+    let h = std.f32.sqrt(std.f32.max(0.0, thigh * thigh - a * a))
+    let bend = along(forward, dir, -dot(forward, dir))
+    let b = if length(bend) > 0.000001 {
+        unit(bend)
+    } else {
+        // The target lies along forward: bend toward another perpendicular direction.
+        let other = if std.f32.abs(dir.y) < 0.9 { rules.mesh.v3(0.0, 1.0, 0.0) } else { rules.mesh.v3(1.0, 0.0, 0.0) }
+        unit(along(other, dir, -dot(other, dir)))
+    }
+    let knee = along(along(hip, dir, a), b, h)
+    let foot = if n <= total && n >= std.f32.abs(thigh - shin) && n > 0.000001 { target } else { along(hip, dir, d) }
+    Leg { knee: knee, foot: foot }
+}
+
+// A world or local vector seen from a bone's basis.
+priv fn local(tf: BoneTransform, v: rules.mesh.V3) -> rules.mesh.V3 {
+    rules.mesh.v3(dot(v, tf.right), dot(v, tf.up), dot(v, tf.forward))
+}
+
+priv fn basis(up: rules.mesh.V3, hint: rules.mesh.V3) -> BoneTransform {
+    let projected = along(hint, up, -dot(hint, up))
+    let other = rules.mesh.v3(1.0, 0.0, 0.0)
+    let second = along(other, up, -dot(other, up))
+    let forward = if length(projected) > 0.0001 {
+        unit(projected)
+    } else if length(second) > 0.0001 {
+        unit(second)
+    } else {
+        rules.mesh.v3(0.0, 0.0, 1.0)
+    }
+    BoneTransform { origin: rules.mesh.v3(0.0, 0.0, 0.0), right: cross(up, forward), up: up, forward: forward }
+}
+
+// Sets bone index to the orientation target relative to the orientation base.
+priv fn orient(mut pose: Vec<Joint>, index: u64, base: BoneTransform, target: BoneTransform) {
+    let r = local(base, target.right)
+    let u = local(base, target.up)
+    let f = local(base, target.forward)
+    let pitch = std.f32.atan2(-f.y, std.f32.hypot(f.x, f.z))
+    if std.f32.hypot(f.x, f.z) > 0.00001 {
+        put(mut pose, index, pitch, std.f32.atan2(f.x, f.z), std.f32.atan2(r.y, u.y))
+    } else {
+        put(mut pose, index, pitch, std.f32.atan2(-r.z, r.x))
+    }
+}
+
+// Height of the hips above the floor when a leg reaches its ankle target with a small bend.
+priv fn hip_room(hip: rules.mesh.V3, ankle: rules.mesh.V3, reach: f32) -> f32 {
+    let h = std.f32.hypot(ankle.x - hip.x, ankle.z - hip.z)
+    ankle.y + std.f32.sqrt(std.f32.max(0.0, reach * reach - h * h))
+}
+
+// Lowers the hips and turns both legs so each foot reaches its world target.
+// The feet stay flat and face left_yaw and right_yaw. amount runs from 0 (rest) to 1 (walk).
+pub fn reach_feet(mut pose: Vec<Joint>, plan: BodyPlan, scale: f32, left: rules.mesh.V3, right: rules.mesh.V3, left_yaw: f32, right_yaw: f32, amount: f32) {
+    let root = Joint { yaw: pose[ROOT].yaw, offset: pose[ROOT].offset }
+    let sy = std.f32.sin(root.yaw)
+    let cy = std.f32.cos(root.yaw)
+    let frame = BoneTransform {
+        origin: root.offset,
+        right: rules.mesh.v3(cy, 0.0, -sy),
+        up: rules.mesh.v3(0.0, 1.0, 0.0),
+        forward: rules.mesh.v3(sy, 0.0, cy),
+    }
+    let hip_y = plan.bones[HIPS].rest.y
+    let targets = [left, right]
+    let ankle_height = 0.09 * scale
+    let ankles = [
+        rules.mesh.v3(targets[0].x, root.offset.y + ankle_height + targets[0].y, targets[0].z),
+        rules.mesh.v3(targets[1].x, root.offset.y + ankle_height + targets[1].y, targets[1].z),
+    ]
+    let hip0 = transform_point(frame, rules.mesh.v3(plan.bones[LEFT_THIGH].rest.x, hip_y, 0.0), 1.0)
+    let hip1 = transform_point(frame, rules.mesh.v3(plan.bones[RIGHT_THIGH].rest.x, hip_y, 0.0), 1.0)
+    let hips = [hip0, hip1]
+    // Lower the hips only as far as the legs need to reach the feet with a small bend.
+    let reach = plan.bones[LEFT_THIGH].length + plan.bones[LEFT_SHIN].length - 0.004 * scale * amount
+    let drop = 0.0f32
+    for i in 0u64..2u64 {
+        let needed = hips[i].y - hip_room(hips[i], ankles[i], reach)
+        drop = std.f32.max(drop, needed)
+    }
+    put(mut pose, HIPS, 0.0, 0.0, 0.0, rules.mesh.v3(0.0, -drop, 0.0))
+    let yaws = [left_yaw, right_yaw]
+    for i in 0u64..2u64 {
+        let thigh = if i == 0 { LEFT_THIGH } else { RIGHT_THIGH }
+        let shin = thigh + 1
+        let foot = thigh + 2
+        let hip = rules.mesh.v3(hips[i].x, hips[i].y - drop, hips[i].z)
+        let leg = two_joint(hip, ankles[i], frame.forward, plan.bones[thigh].length, plan.bones[shin].length)
+        let upper = basis(unit(sub(hip, leg.knee)), frame.forward)
+        let lower = basis(unit(sub(leg.knee, leg.foot)), frame.forward)
+        let fy = yaws[i]
+        let flat = BoneTransform {
+            origin: root.offset,
+            right: rules.mesh.v3(std.f32.cos(fy), 0.0, -std.f32.sin(fy)),
+            up: rules.mesh.v3(0.0, 1.0, 0.0),
+            forward: rules.mesh.v3(std.f32.sin(fy), 0.0, std.f32.cos(fy)),
+        }
+        orient(mut pose, thigh, frame, upper)
+        orient(mut pose, shin, upper, lower)
+        orient(mut pose, foot, lower, flat)
     }
 }

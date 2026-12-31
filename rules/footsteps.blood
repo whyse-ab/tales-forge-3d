@@ -1,0 +1,306 @@
+// World-space foot targets for a two-legged character. Walking steps follow the distance walked.
+namespace rules.footsteps
+
+// Distance the body walks during one step at WALK_SPEED, in reference units.
+priv const STEP: f32 = 0.585
+// Metres per second.
+pub const WALK_SPEED: f32 = 2.6
+priv const LIFT: f32 = 0.028
+priv const CLEARANCE: f32 = 0.035
+priv const SETTLE_TIME: f32 = 0.13
+
+@derive(Copy, Eq)
+pub enum Mode { Rest, Walk, Settle }
+
+// One foot. pos is the floor point under the ankle; pos.y is the height above the floor.
+@derive(Copy)
+pub struct Foot {
+    pub pos: rules.mesh.V3
+    pub yaw: f32
+    pub swinging: bool
+    priv from: rules.mesh.V3
+    priv from_yaw: f32
+    priv to: rules.mesh.V3
+    priv to_yaw: f32
+}
+
+pub struct Footsteps {
+    pub feet: [Foot; 2]
+    pub x: f32
+    pub z: f32
+    pub yaw: f32
+    pub scale: f32
+    pub mode: Mode
+    // 0 with both feet at rest, 1 in a full walk. Lowers the hips so the knees bend.
+    pub amount: f32
+    priv half_width: f32
+    priv active: u64
+    priv progress: f32
+    priv length: f32
+    // Nominal length of one step at the speed of the last planned step, in metres.
+    priv step: f32 = 1.0
+}
+
+priv fn wrap(a: f32) -> f32 {
+    let r = std.f32.rem_euclid(a + std.f32.PI, std.f32.TAU) - std.f32.PI
+    r
+}
+
+priv fn flat(a: rules.mesh.V3, b: rules.mesh.V3) -> f32 {
+    std.f32.hypot(a.x - b.x, a.z - b.z)
+}
+
+priv fn side(i: u64) -> f32 {
+    if i == 0 { -1.0 } else { 1.0 }
+}
+
+// The spot under the body for foot i, moved ahead by ahead metres.
+priv fn at(f: Footsteps, i: u64, x: f32, z: f32, yaw: f32, ahead: f32) -> rules.mesh.V3 {
+    let s = std.f32.sin(yaw)
+    let c = std.f32.cos(yaw)
+    let lateral = side(i) * f.half_width
+    rules.mesh.v3(x + s * ahead + c * lateral, 0.0, z + c * ahead - s * lateral)
+}
+
+pub fn home(f: Footsteps, i: u64) -> rules.mesh.V3 {
+    at(f, i, f.x, f.z, f.yaw, 0.0)
+}
+
+priv fn planted(p: rules.mesh.V3, yaw: f32) -> Foot {
+    Foot { pos: p, yaw: yaw, swinging: false, from: p, from_yaw: yaw, to: p, to_yaw: yaw }
+}
+
+pub fn new(x: f32, z: f32, yaw: f32, scale: f32, build_width: f32) -> Footsteps {
+    let zero = rules.mesh.v3(0.0, 0.0, 0.0)
+    let f = Footsteps {
+        feet: [planted(zero, yaw), planted(zero, yaw)],
+        x: x, z: z, yaw: yaw, scale: scale,
+        mode: .Rest, amount: 0.0,
+        half_width: rules.character_surface.HIP_X * build_width * scale,
+        active: 0, progress: 0.0, length: 1.0,
+    }
+    f.feet = [planted(home(f, 0), yaw), planted(home(f, 1), yaw)]
+    f
+}
+
+// True while the feet follow the world targets. At full rest the character stands straight.
+pub fn engaged(f: Footsteps) -> bool {
+    f.mode != .Rest || f.amount > 0.0
+}
+
+priv fn begin(mut f: Footsteps, i: u64, to: rules.mesh.V3, yaw: f32) {
+    let p = f.feet[i]
+    f.feet[i] = Foot { pos: p.pos, yaw: p.yaw, swinging: true, from: p.pos, from_yaw: p.yaw, to: to, to_yaw: yaw }
+    f.active = i
+    f.progress = 0.0
+}
+
+priv fn arc(mut f: Footsteps) {
+    let i = f.active
+    let p = f.feet[i]
+    let t = std.f32.clamp(f.progress, 0.0, 1.0)
+    if t >= 1.0 {
+        f.feet[i] = planted(p.to, p.to_yaw)
+        return
+    }
+    // A walking foot moves forward at a steady rate, so it keeps pace with the body.
+    let e = if f.mode == .Walk { t } else { t * t * (3.0 - 2.0 * t) }
+    let lift = std.f32.sqrt(std.f32.min(1.0, flat(p.from, p.to) / (0.12 * f.scale) + std.f32.abs(wrap(p.to_yaw - p.from_yaw)) / 1.5))
+    let wave = std.f32.sin(std.f32.PI * t)
+    let curve = wave * wave * lift
+    let y = p.from.y * (1.0 - e) + LIFT * f.scale * curve
+    // Carry the swinging boot outside the planted boot.
+    let out = if f.mode == .Walk { side(i) * CLEARANCE * f.scale * curve } else { 0.0f32 }
+    f.feet[i].pos = rules.mesh.v3(
+        std.f32.lerp(p.from.x, p.to.x, e) + std.f32.cos(p.to_yaw) * out,
+        std.f32.max(0.0, y),
+        std.f32.lerp(p.from.z, p.to.z, e) - std.f32.sin(p.to_yaw) * out,
+    )
+    f.feet[i].yaw = p.from_yaw + wrap(p.to_yaw - p.from_yaw) * e
+}
+
+// Body position and facing after travelling dist along a path with the given curvature.
+priv fn predict(x: f32, z: f32, yaw: f32, curvature: f32, dist: f32) -> (f32, f32, f32) {
+    if std.f32.abs(curvature) < 0.001 {
+        return (x + std.f32.sin(yaw) * dist, z + std.f32.cos(yaw) * dist, yaw)
+    }
+    let end = yaw + curvature * dist
+    let px = x + (std.f32.cos(yaw) - std.f32.cos(end)) / curvature
+    let pz = z + (std.f32.sin(end) - std.f32.sin(yaw)) / curvature
+    (px, pz, end)
+}
+
+// Slower walks take shorter steps and fewer steps per second.
+pub fn step_length(scale: f32, speed: f32) -> f32 {
+    STEP * scale * std.f32.sqrt(speed / WALK_SPEED)
+}
+
+priv fn walk_step(mut f: Footsteps, i: u64, x: f32, z: f32, yaw: f32, curvature: f32, length: f32) {
+    let lead = f.step * 0.5
+    let (px, pz, pyaw) = predict(x, z, yaw, curvature, length + lead)
+    begin(mut f, i, at(f, i, px, pz, pyaw, 0.0), pyaw)
+    f.length = length
+}
+
+priv fn error(f: Footsteps, i: u64) -> f32 {
+    let p = f.feet[i]
+    flat(p.pos, home(f, i)) / f.scale + std.f32.abs(wrap(p.yaw - f.yaw)) * 0.12
+}
+
+priv fn settle_next(mut f: Footsteps) -> bool {
+    let e0 = error(f, 0)
+    let e1 = error(f, 1)
+    if e0 < 0.001 && e1 < 0.001 && !f.feet[0].swinging && !f.feet[1].swinging {
+        f.mode = .Rest
+        return false
+    }
+    let i = if e0 >= e1 { 0u64 } else { 1u64 }
+    begin(mut f, i, home(f, i), f.yaw)
+    true
+}
+
+// Moves the body to x, z facing yaw. dt drives only the steps taken while standing still.
+pub fn update(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
+    if dt <= 0.0 { return }
+    let old_x = f.x
+    let old_z = f.z
+    let old_yaw = f.yaw
+    let dx = x - old_x
+    let dz = z - old_z
+    let dist = std.f32.hypot(dx, dz)
+    let turn = wrap(yaw - old_yaw)
+    f.x = x
+    f.z = z
+    f.yaw = yaw
+
+    if dist > 0.000001 {
+        // Follow the distance actually walked, also when the body slides along a wall.
+        let direction = std.f32.atan2(dx, dz)
+        // A large turn in one frame is a change of direction, with a straight path after it.
+        let bend = if std.f32.abs(turn) > 0.5 { 0.0f32 } else { turn }
+        let curvature = std.f32.clamp(bend / dist, -2.0, 2.0)
+        let step = step_length(f.scale, dist / dt)
+        f.step = step
+        if f.mode != .Walk {
+            let was = f.mode
+            f.mode = .Walk
+            let i = if was == .Settle {
+                f.active
+            } else {
+                // Start with the foot farther back along the new direction.
+                let l = f.feet[0].pos
+                let r = f.feet[1].pos
+                if (l.x - r.x) * dx + (l.z - r.z) * dz <= 0.0 { 0u64 } else { 1u64 }
+            }
+            // The first step is half a step: the other foot starts under the body.
+            let first = if was == .Rest { step * 0.5 } else { step }
+            walk_step(mut f, i, old_x, old_z, direction - bend * 0.5, curvature, first)
+        }
+        let left = dist
+        let done = 0.0f32
+        while left > 0.0000001 {
+            let remain = (1.0 - f.progress) * f.length
+            let take = std.f32.min(left, std.f32.max(0.0, remain))
+            f.progress += take / f.length
+            left -= take
+            done += take
+            if f.progress >= 0.99999 {
+                f.progress = 1.0
+                arc(mut f)
+                let next = 1 - f.active
+                let u = done / dist
+                // The walked direction of the frame is the middle of its path.
+                let dir = direction + bend * (u - 0.5)
+                walk_step(mut f, next, old_x + dx * u, old_z + dz * u, dir, curvature, step)
+            } else {
+                arc(mut f)
+            }
+        }
+        f.amount = std.f32.min(1.0, f.amount + dist / (step * 0.5))
+        return
+    }
+
+    if f.mode == .Walk {
+        f.mode = .Settle
+        let i = f.active
+        if f.feet[i].swinging {
+            begin(mut f, i, home(f, i), yaw)
+        } else {
+            let _ = settle_next(mut f)
+        }
+    } else if f.mode == .Rest {
+        let turned = std.f32.abs(wrap(f.feet[0].yaw - yaw)) > 0.3 || std.f32.abs(wrap(f.feet[1].yaw - yaw)) > 0.3
+        let displaced = flat(f.feet[0].pos, home(f, 0)) > 0.04 * f.scale || flat(f.feet[1].pos, home(f, 1)) > 0.04 * f.scale
+        if turned || displaced {
+            f.mode = .Settle
+            let _ = settle_next(mut f)
+        }
+    }
+
+    if f.mode == .Settle {
+        f.amount = std.f32.min(1.0, f.amount + dt / 0.08)
+        let speed = dt / SETTLE_TIME
+        let next = f.progress + speed
+        if next >= 1.0 {
+            f.progress = 1.0
+            arc(mut f)
+            let _ = settle_next(mut f)
+        } else {
+            f.progress = next
+            arc(mut f)
+        }
+    } else {
+        f.amount = std.f32.max(0.0, f.amount - dt / 0.12)
+    }
+}
+
+// A steady walk at a chosen point of one full stride, from 0 to 1, for frozen review frames.
+pub fn review(x: f32, z: f32, yaw: f32, scale: f32, build_width: f32, phase: f32) -> Footsteps {
+    let stride = 2.0 * step_length(scale, WALK_SPEED)
+    let p = std.f32.clamp(phase, 0.0, 1.0)
+    // Walk two full strides before the shown stride to reach a steady cycle.
+    let travel = stride * (2.0 + p)
+    let s = std.f32.sin(yaw)
+    let c = std.f32.cos(yaw)
+    let f = new(x - s * travel, z - c * travel, yaw, scale, build_width)
+    let count: u64 = 64
+    for k in 1..=count {
+        let d = travel * k.to_f32() / count.to_f32()
+        update(mut f, x - s * (travel - d), z - c * (travel - d), yaw, travel / count.to_f32() / WALK_SPEED)
+    }
+    f
+}
+
+// Frozen frames of a character starting from rest or stopping after a walk.
+// phase 0 is the moment of the change. The body ends at x, z when it stops.
+pub fn review_change(x: f32, z: f32, yaw: f32, scale: f32, build_width: f32, phase: f32, stopping: bool) -> Footsteps {
+    let p = std.f32.clamp(phase, 0.0, 1.0)
+    let shown = p * (if stopping { 0.50f32 } else { 0.35f32 })
+    let walking = if stopping { 0.60f32 } else { shown }
+    let start = -WALK_SPEED * (if stopping { 0.60f32 } else { 0.175f32 })
+    let s = std.f32.sin(yaw)
+    let c = std.f32.cos(yaw)
+    let f = new(x + s * start, z + c * start, yaw, scale, build_width)
+    let count: u64 = 60
+    if walking > 0.0 {
+        for k in 1..=count {
+            let d = start + WALK_SPEED * walking * k.to_f32() / count.to_f32()
+            update(mut f, x + s * d, z + c * d, yaw, walking / count.to_f32())
+        }
+    }
+    if stopping && shown > 0.0 {
+        for _ in 0..count {
+            update(mut f, f.x, f.z, yaw, shown / count.to_f32())
+        }
+    }
+    f
+}
+
+// Existing arm swing follows the difference between the feet.
+pub fn arm_swing(f: Footsteps) -> f32 {
+    if !engaged(f) { return 0.0 }
+    let l = f.feet[0].pos
+    let r = f.feet[1].pos
+    let ahead = (l.x - r.x) * std.f32.sin(f.yaw) + (l.z - r.z) * std.f32.cos(f.yaw)
+    std.f32.clamp(ahead / f.step, -1.0, 1.0) * 0.55 * f.amount
+}
