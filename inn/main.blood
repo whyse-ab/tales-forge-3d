@@ -582,6 +582,10 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
     } else {
         0.0f32
     }
+    // While Brenna walks, the fitted arm curves replace her idle arm sway and walking gesture.
+    let arm_rest = 1.0 - g.keeper_steps.blend
+    let arm_sway = sway * arm_rest
+    let arm_gesture = if waiting { gesture } else { gesture * arm_rest }
     let face = if g.keeper.phase != .Walking && (waiting || g.talk.phase is .Showing) {
         keeper_face(g)
     } else {
@@ -593,7 +597,7 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
     if g.view == 4 {
         rules.characters.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, rules.characters.brenna_look(g.seed), mut characters)
     } else {
-        rules.characters.walking(mut out, g.keeper_steps, b.x, b.z, face, sway, gesture, turn, rules.characters.brenna_look(g.seed), mut characters, 0.0, 0.5, frozen)
+        rules.characters.walking(mut out, g.keeper_steps, b.x, b.z, face, arm_sway, arm_gesture, turn, rules.characters.brenna_look(g.seed), mut characters, 0.0, 0.5, frozen)
     }
 
     if gait(g) {

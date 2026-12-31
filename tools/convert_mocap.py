@@ -552,8 +552,9 @@ def upright_walk(local):
     local = list(local)
     for b in (1, 2, 3):
         w = world_rotations(local)
-        turn = rz(math.atan2(w[b][0][1], w[b][1][1]))
-        local[b] = m_mul(m_T(w[PARENTS[b]]), m_mul(turn, w[b]))
+        # Keep the turn around the vertical axis; the shoulders and the eyes stay level.
+        heading = ry(math.atan2(w[b][0][2], w[b][2][2]))
+        local[b] = m_mul(m_T(w[PARENTS[b]]), heading)
 
     for thigh, side in ((10, -1.0), (13, 1.0)):
         shin, foot = thigh + 1, thigh + 2
@@ -584,7 +585,7 @@ def relaxed_walk_arms(local):
     for upper, sign in ((4, 1.0), (7, -1.0)):
         forward = sign * swing
         local[upper] = m_mul(chest_inv, rx(-forward))
-        # The cloak already bends the forearm forward, so a small elbow bend keeps the hand low.
+        # A small elbow bend keeps the hand low.
         local[upper + 1] = rx(-math.radians(8.0) - 0.2 * max(0.0, forward))
         local[upper + 2] = m_id()
     return local

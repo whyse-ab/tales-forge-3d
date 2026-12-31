@@ -16,7 +16,7 @@
 
 | Clip | Frames | k | Largest angle error | Error with k + 1 | Largest hip offset error |
 |---|---:|---:|---:|---:|---:|
-| Walk 137_29 | 34 | 6 | 0.07047 rad (4.038°) | 3.363° | 0.00747 reference units |
+| Walk 137_29 | 34 | 6 | 0.07888 rad (4.519°) | 3.820° | 0.00838 reference units |
 | Idle 140_06 | 48 | 2 | 0.02812 rad (1.611°) | 1.037° | 0.00001 reference units |
 
 ## Stride
@@ -34,6 +34,13 @@
 - MAX_HIP_DROP remains 0.090 reference units. At rest, the idle hips lower by the small amount that keeps both boots on the floor.
 - The catch-up step from [decision 0032](0032-hip-drop-limit.md) remains. When both feet are beyond reach, the planted foot catches up first, and the other free foot lands beside the body.
 - Settling steps after a stop keep their existing lift.
+
+## Walking posture and clothes
+
+- Before fitting, the walk hips, chest and head keep only their turn around the vertical axis. This keeps the shoulders and the eyes level through the loop.
+- The arms of every walking look follow the arm bones. The lower cloak opens at the sides so the arms swing beside the body.
+- While Brenna walks, her idle arm sway and walking gesture give way to the fitted arm curves.
+- The skirt hem follows half of the forward and backward distance of the feet, and its depth keeps the ankles covered.
 
 ## Data layout
 

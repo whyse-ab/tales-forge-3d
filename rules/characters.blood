@@ -235,17 +235,14 @@ priv fn attached_arm_part(
         let t = std.f32.max(0.0, std.f32.min(1.0, (y - low) / (high - low)))
         let shift = t * t * (3.0 - 2.0 * t)
         let slope = 6.0 * t * (1.0 - t) / (high - low)
-        // Under a cloak the upper arm rests close to the body, and the forearm comes forward.
-        let below = std.f32.max(0.0, std.f32.min(1.0, (shoulder.y - 0.27 - y) / 0.30))
+        // Under a cloak the upper arm rests close to the body.
         let tuck = if cloaked { 0.22 * std.f32.abs(shoulder.x) * (1.0 - shift) } else { 0.0 }
-        let forward = if cloaked { 0.18 * below } else { 0.0 }
         let px = out[k] - side * (inward * shift + tuck) - bone_origin.x
         let py = y - bone_origin.y
-        let pz = out[k + 2] + forward - bone_origin.z
+        let pz = out[k + 2] - bone_origin.z
         let tuck_slope = if cloaked { -0.22 * std.f32.abs(shoulder.x) * slope } else { 0.0 }
-        let bend = if cloaked && below > 0.0 && below < 1.0 { -0.60f32 } else { 0.0f32 }
         let nx = out[k + 3]
-        let ny = out[k + 4] + side * (inward * slope + tuck_slope) * nx - bend * out[k + 5]
+        let ny = out[k + 4] + side * (inward * slope + tuck_slope) * nx
         let nz = out[k + 5]
         let len = std.f32.sqrt(nx * nx + ny * ny + nz * nz)
         out[k] = px
@@ -384,8 +381,8 @@ priv fn skirt_hem(mut out: Vec<f32>, start: u64, world: [rules.skeleton.BoneTran
         let along = dx * root.forward.x + dz * root.forward.z
         let half_depth = 0.18 * body_depth(look.build_width) * scale
         let front = std.f32.clamp(0.5 + along / (2.0 * half_depth), 0.0, 1.0)
-        // The forward boot pushes the front of the hem, and the back boot pulls the back.
-        let shift = w * walk_amount * std.f32.lerp(std.f32.min(lf, rf), std.f32.max(lf, rf), front)
+        // The hem follows half of each step; its depth covers the ankles.
+        let shift = w * walk_amount * 0.5 * std.f32.lerp(std.f32.min(lf, rf), std.f32.max(lf, rf), front)
         let side = std.f32.lerp(ldx * root.right.x + ldz * root.right.z, rdx * root.right.x + rdz * root.right.z, right)
         out[k] += w * walk_amount * 0.6 * side * root.right.x + shift * root.forward.x
         out[k + 2] += w * walk_amount * 0.6 * side * root.right.z + shift * root.forward.z
@@ -498,9 +495,8 @@ pub fn build_standing(
                 shoulder, elbow, side, look.sleeves, rules.mesh.SLEEVES, true)
         }
         let hx = if look.apron { -0.020 * width * side } else { -0.020 * width * side - 0.22 * shoulder.x }
-        let hz = if look.apron { 0.0f32 } else { 0.18f32 }
         attached_part(mut out, world[hand_bone], scale, .Hand,
-            rules.mesh.v3(hx, 0.0, hz), rules.mesh.v3(0.075 * limb, 0.09 * limb, 0.08 * limb),
+            rules.mesh.v3(hx, 0.0, 0.0), rules.mesh.v3(0.075 * limb, 0.09 * limb, 0.08 * limb),
             look.skin, rules.mesh.SKIN)
     }
 
