@@ -63,6 +63,15 @@ Measured by Fredrik on 2026-12-30. The first table is the box characters before 
 
 From #43 on, the stress scene is measured on the Mac only (Fredrik, 2026-12-30).
 
+### After human heights (#65) and patrons (#55), Mac
+
+| Scene | Shadows | FPS | CPU ms | GPU scene ms | GPU shadow ms | GPU glow ms | Triangles | Draw calls |
+|---|---|---|---|---|---|---|---|---|
+| Stress (`?scene=stress`) | On | 120 (refresh cap) | 1.8 | 1.8 | 2.2 | 2.9 | 61,691 | 16 |
+| Inn (default page) | None in the inn | 120 (refresh cap) | 2.5 | 2.8 | 0.0 | 3.4 | 40,407 | 11 |
+
+The stress scene has no patrons or props, so the inn row is the one that shows what #55 costs. Glow is the largest pass in both.
+
 ## Why
 
 - Leaves cause overdraw, and shadows draw the scene twice. These two parts are the main performance risks.
