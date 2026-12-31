@@ -413,7 +413,7 @@ test "standing characters record the soles of both boots" {
             if phase < 0.0 {
                 rules.characters.standing(mut out, 1.0, 2.0, 0.7, 0.0, 0.0, 0.0, look, mut cs)
             } else {
-                let f = rules.footsteps.review(1.0, 2.0, 0.7, rules.characters.scale_of(look.stature), look.build_width, phase)
+                let f = rules.footsteps.review(1.0, 2.0, 0.7, rules.characters.scale_of(look.stature), look.build_width, phase, rules.footsteps.WALK_SPEED, look.stature)
                 rules.characters.walking(mut out, f, 1.0, 2.0, 0.7, 0.0, 0.0, 0.0, look, mut cs)
             }
             let bottom = 10.0f32

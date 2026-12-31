@@ -30,7 +30,7 @@ test "planted feet stay in place and knees bend forward through every stride" {
         let planted_frames: u64 = 0
         let lifted = [false, false]
         for frame in 1..=120 {
-            let d = 2.6 * dt * frame.to_f32()
+            let d = rules.footsteps.WALK_SPEED * dt * frame.to_f32()
             rules.footsteps.update(mut f, 1.0 + std.f32.sin(yaw) * d, 2.0 + std.f32.cos(yaw) * d, yaw, dt)
             let w = world(f, look)
             for i in 0u64..2u64 {
@@ -84,13 +84,13 @@ test "stride length times step rate equals distance walked at player and stress 
     let stress = rules.stress.generate(1, 0, 1.0, false)
     let walker = stress.walkers[1]
     let slow = walker.radius * walker.speed
-    for speed in [2.6f32, slow] {
+    for speed in [rules.gait_curves_data.WALK_SPEED, slow] {
         let look = rules.characters.player_look()
         let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
         let landings: Vec<f32> = []
         let distances: Vec<f32> = []
         let times: Vec<f32> = []
-        for frame in 1..=300 {
+        for frame in 1..=600 {
             let saved = f
             let z0 = speed * dt * (frame - 1).to_f32()
             let z1 = speed * dt * frame.to_f32()
@@ -128,7 +128,7 @@ test "stride length times step rate equals distance walked at player and stress 
         assert std.f32.abs(footfall * rate * elapsed - walked) < SLIDE_TOLERANCE
         assert std.f32.abs(footfall - 2.0 * rules.footsteps.step_length(f.scale, speed)) < SLIDE_TOLERANCE
         let step = footfall * 0.5
-        if speed == 2.6 {
+        if speed == rules.gait_curves_data.WALK_SPEED {
             assert std.f32.abs(step - 0.98566 * f.scale * 0.5) < 0.001
         } else {
             assert step < 0.98566 * f.scale * 0.5
@@ -188,7 +188,7 @@ test "a character starts with a step and brings both feet together after stoppin
         let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
         let z = 0.0f32
         for frame in 1..=stop {
-            z = 2.6 * dt * frame.to_f32()
+            z = rules.footsteps.WALK_SPEED * dt * frame.to_f32()
             rules.footsteps.update(mut f, 0.0, z, 0.0, dt)
             if frame == 1 {
                 assert f.feet[0].swinging || f.feet[1].swinging
@@ -244,7 +244,7 @@ test "stress walkers keep their feet on circular paths within reach" {
     let clearing = rules.stress.generate(1, 0, 1.0, false)
     for i in 0..clearing.walkers.len() {
         let w = clearing.walkers[i]
-        let look = rules.characters.seeded_look(w.seed, i)
+        let look = rules.characters.stress_look(w.seed, i)
         let p0 = rules.stress.spot(w, 0.0)
         let f = rules.characters.new_footsteps(p0.x, p0.z, rules.stress.yaw(w, 0.0), look)
         for frame in 1..=180 {
@@ -269,7 +269,7 @@ test "Brenna's boots and skirt hem follow her steps" {
     let dress = rules.mesh.rgb(look.dress)
     let boots: Vec<f32> = []
     for phase in [0.125f32, 0.375, 0.625, 0.875] {
-        let f = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, phase)
+        let f = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, phase, rules.footsteps.WALK_SPEED, look.stature)
         let build: Vec<f32> = []
         let cs: Vec<rules.characters.Character> = []
         rules.characters.walking(mut build, f, f.x, f.z, 0.0, 0.0, 0.0, 0.0, look, mut cs)
@@ -342,7 +342,15 @@ priv struct Watch {
 priv fn advance(mut watch: Watch, mut f: Footsteps, look: rules.characters.Look, x: f32, z: f32, yaw: f32, dt: f32) {
     let saved = f.feet
     let saved_progress = f.progress
+    let was_catching = f.catching
     update(mut f, x, z, yaw, dt)
+    // Walking feet recover in the frame in which they go beyond reach.
+    if f.catching {
+        let i = f.active
+        if !was_catching || gap(f.feet[i].from, saved[i].from) > 0.00001 || !saved[i].swinging {
+            watch.episodes += 1
+        }
+    }
     let plan = rules.characters.body_plan(look)
     let pose = rules.characters.walking_pose(f, f.x, f.z, f.yaw, 0.0, 0.0, 0.0, look)
     let w = rules.skeleton.solve(plan, pose)
@@ -376,7 +384,6 @@ priv fn advance(mut watch: Watch, mut f: Footsteps, look: rules.characters.Look,
             watch.away[i] += 1
             if watch.away[i] > watch.longest { watch.longest = watch.away[i] }
             if watch.away[i] == 1 {
-                watch.episodes += 1
                 watch.pending[i] = true
                 watch.waited[i] = 0
             }

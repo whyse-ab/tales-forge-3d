@@ -82,7 +82,7 @@ namespace rules.skeleton_tests
 
 test "outside code reads the angles of a pose" {
     let look = rules.characters.player_look()
-    let f = rules.footsteps.review(0.0, 0.0, 0.0, rules.characters.scale_of(look.stature), look.build_width, 0.25)
+    let f = rules.footsteps.review(0.0, 0.0, 0.0, rules.characters.scale_of(look.stature), look.build_width, 0.25, rules.footsteps.WALK_SPEED, look.stature)
     let pose = rules.characters.walking_pose(f, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look)
     let knee = pose[rules.skeleton.LEFT_SHIN].pitch
     assert knee > 0.0 && knee <= 2.7
@@ -124,7 +124,7 @@ test "normal gait strips keep their hip drop within the cap" {
         let scale = rules.characters.scale_of(look.stature)
         let plan = rules.characters.body_plan(look)
         for k in 0..8 {
-            let f = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, k.to_f32() / 8.0)
+            let f = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, k.to_f32() / 8.0, rules.footsteps.WALK_SPEED, look.stature)
             let pose = rules.characters.walking_pose(f, f.x, f.z, f.yaw, 0.0, 0.0, 0.0, look)
             let w = rules.skeleton.solve(plan, pose)
             let drop = plan.bones[rules.skeleton.HIPS].rest.y - w[rules.skeleton.HIPS].origin.y

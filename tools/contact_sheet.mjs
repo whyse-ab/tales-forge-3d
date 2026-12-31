@@ -269,6 +269,10 @@ try {
         { view: "front", title: "Front view, close", brenna: true },
         { view: "side", title: "Starting, side view", brenna: false, change: 1 },
         { view: "side", title: "Stopping, side view", brenna: false, change: 2 },
+        { view: "side", title: "Slow walk 91_10, side view", brenna: false, change: 4 },
+        { view: "side", title: "Run 139_10, side view", brenna: false, change: 5 },
+        { view: "side", title: "Woman walk 144_33, side view", brenna: true, change: 6 },
+        { view: "front", title: "Turning in place 90 degrees, front view", brenna: false, change: 3 },
       );
     }
     for (const { view, title, brenna, change = 0 } of strips) {
@@ -289,10 +293,10 @@ try {
       }, url);
       const frames = [];
       for (let i = 0; i < 8; i++) {
-        const transition = change === 1 || change === 2;
+        const transition = change >= 1 && change <= 3;
         const phase = transition ? i / 7 : i / 8;
         const frame = await evaluate("window.clientDebug.gait(" + JSON.stringify(view) + ", " + phase + ", " + change + ")");
-        if (transition) frame.label = (phase * (change === 2 ? 0.50 : 0.35)).toFixed(2) + " s";
+        if (transition) frame.label = (phase * (change === 2 ? 0.50 : change === 3 ? 0.30 : 0.35)).toFixed(2) + " s";
         frames.push(frame);
       }
       gait.push({ title, frames });

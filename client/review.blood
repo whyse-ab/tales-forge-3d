@@ -25,7 +25,7 @@ pub fn drawn_camera(g: client.Game) -> rules.camera.Cam {
 }
 
 // Chooses the point in the stride, from 0 to 1, and the character of the gait review.
-// change: 0 = steady walk, 1 = start, 2 = stop.
+// change: 0 = steady walk, 1 = start, 2 = stop, 3 = turn in place, 4 = slow walk, 5 = run, 6 = woman walk.
 @export("gait")
 pub fn gait(h: u64, phase: f32, brenna: u32, change: u32) {
     let g = std.hot.box_take<client.Game>(h)
@@ -83,29 +83,39 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
         }
         let look = if g.gait_brenna { rules.characters.brenna_look(g.seed) } else { rules.characters.player_look() }
         let scale = rules.characters.scale_of(look.stature)
-        // The camera stays fixed while the character walks across one full stride.
-        let offset = (g.gait_phase - 0.5) * 2.0 * rules.footsteps.step_length(scale, client.SPEED)
-        let at = rules.place.Spot { x: spot.x + std.f32.sin(walk_yaw) * offset, z: spot.z + std.f32.cos(walk_yaw) * offset }
-        g.player.spot = at
-        g.player.yaw = walk_yaw
-        let review_steps = if g.gait_change == 0 {
-            rules.footsteps.review(at.x, at.z, walk_yaw, scale, look.build_width, g.gait_phase)
+        let speed = if g.gait_change == 4 {
+            rules.gait_curves_data.SLOW_WALK_SPEED
+        } else if g.gait_change == 5 {
+            rules.gait_curves_data.RUN_SPEED
+        } else if g.gait_change == 6 {
+            rules.gait_curves_data.WOMAN_WALK_SPEED
         } else {
-            rules.footsteps.review_change(spot.x, spot.z, walk_yaw, scale, look.build_width, g.gait_phase, g.gait_change == 2)
+            client.SPEED
+        }
+        // The camera stays fixed while the character walks across one full stride.
+        let offset = (g.gait_phase - 0.5) * 2.0 * rules.footsteps.step_length(scale, speed, look.stature)
+        let at = rules.place.Spot { x: spot.x + std.f32.sin(walk_yaw) * offset, z: spot.z + std.f32.cos(walk_yaw) * offset }
+        let review_steps = if g.gait_change == 1 || g.gait_change == 2 {
+            rules.footsteps.review_change(spot.x, spot.z, walk_yaw, scale, look.build_width, g.gait_phase, g.gait_change == 2, look.stature)
+        } else if g.gait_change == 3 {
+            rules.footsteps.review_turn(spot.x, spot.z, walk_yaw, scale, look.build_width, g.gait_phase, 1.5707964, look.stature)
+        } else {
+            rules.footsteps.review(at.x, at.z, walk_yaw, scale, look.build_width, g.gait_phase, speed, look.stature)
         }
         g.player.spot = rules.place.Spot { x: review_steps.x, z: review_steps.z }
+        g.player.yaw = review_steps.yaw
         if g.gait_brenna {
             // The gait review shows its character at the point chosen for this stride.
             match g.stranger.take() {
                 .Some(st) => {
-                    st.walk.spot = at
-                    st.walk.yaw = walk_yaw
+                    st.walk.spot = rules.place.Spot { x: review_steps.x, z: review_steps.z }
+                    st.walk.yaw = review_steps.yaw
                     st.walk.phase = .Walking
                     st.steps = move review_steps
                     g.stranger = .Some(move st)
                 }
                 .None => {
-                    let walk = rules.walk.new(at, walk_yaw)
+                    let walk = rules.walk.new(rules.place.Spot { x: review_steps.x, z: review_steps.z }, review_steps.yaw)
                     walk.phase = .Walking
                     g.stranger = .Some(client.Stranger { walk: move walk, steps: move review_steps })
                 }

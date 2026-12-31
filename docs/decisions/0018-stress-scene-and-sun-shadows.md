@@ -72,6 +72,14 @@ From #43 on, the stress scene is measured on the Mac only (Fredrik, 2026-12-30).
 
 The stress scene has no patrons or props, so the inn row is the one that shows what #55 costs. Glow is the largest pass in both.
 
+### Five men and five women (#93)
+
+New baseline for the stress scene with five men and five women on circles of 2.0 to 2.1 m radius ([decision 0039](0039-blended-gaits-from-fitted-curves.md)). Fredrik or Slick adds the Mac HUD numbers from the Pages build. The triangle count may change with the new looks.
+
+| Scene | Shadows | FPS | CPU ms | GPU scene ms | GPU shadow ms | GPU glow ms | Triangles | Draw calls |
+|---|---|---|---|---|---|---|---|---|
+| Stress (`?scene=stress`) | On | pending | pending | pending | pending | pending | pending | pending |
+
 ## Why
 
 - Leaves cause overdraw, and shadows draw the scene twice. These two parts are the main performance risks.

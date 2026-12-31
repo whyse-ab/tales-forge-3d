@@ -32,6 +32,34 @@ CLIPS = [
         True,
     ),
     (
+        "slow_walk",
+        "91_10",
+        "091/91_10.bvh",
+        "ed74f3531857f24e9b8e4010d08e975d6e476ed87459c021d1ab82cf839f738a",
+        563,
+        615,
+        True,
+    ),
+    (
+        "run",
+        "139_10",
+        "139/139_10.bvh",
+        "6662bd2269da1e8416d5df1852a3b30146229db4afc4fb38110c8d61629aed05",
+        160,
+        171,
+        True,
+    ),
+    # 144_33 walks back and forth; frames [798..835) are one stride of a straight stretch.
+    (
+        "woman_walk",
+        "144_33",
+        "144/144_33.bvh",
+        "a3a0617536b8eedfaac3cdd23b34539c1488f77b1fc7bf9d6375752550e9cae9",
+        798,
+        835,
+        True,
+    ),
+    (
         "idle",
         "140_06",
         "140/140_06.bvh",
@@ -41,6 +69,22 @@ CLIPS = [
         False,
     ),
 ]
+
+# JogThrough replaces Run only when Run does not loop cleanly.
+RUN_ALTERNATIVE = (
+    "run",
+    "104_01",
+    "104/104_01.bvh",
+    "8820a57680c074514431d068d0c649d1f012405fdca7eb3a9313a32ac9699b46",
+    25,
+    47,
+    True,
+)
+
+# rules/characters.blood: measured speeds are metres per second for these statures.
+REFERENCE_HEIGHT = 1.573
+MAN_STATURE = 1.75
+WOMAN_STATURE = 1.65
 
 TARGET_FPS = 30
 SOURCE_FPS = 120
@@ -709,6 +753,18 @@ def convert_clip(name, source_id, rel_path, sha256, start_30, end_30, is_walk):
             for i in range(len(path_pts) - 1)
         )
         stride_ref = dist_cmu * scale_to_ref
+        if name == "woman_walk":
+            dx = path_pts[-1][0] - path_pts[0][0]
+            dz = path_pts[-1][2] - path_pts[0][2]
+            straight = math.hypot(dx, dz)
+            if straight <= 0.0:
+                raise ValueError("The woman walk stretch does not move forward.")
+            lateral = max(
+                abs((p[0] - path_pts[0][0]) * dz - (p[2] - path_pts[0][2]) * dx) / straight
+                for p in path_pts
+            ) * scale_to_ref
+            if lateral > 0.12:
+                raise ValueError(f"The woman walk stretch is not straight: {lateral:.3f} reference units to the side.")
 
     fixed_eulers = fix_euler_flips(raw_eulers)
 
@@ -886,6 +942,9 @@ def generate_blood(clips: list[dict]) -> str:
         "namespace rules.gait_curves_data",
         "",
     ]
+    walk_start = next(
+        float(fmt_f32(left_swing_start(clip_frames(c)))) for c in clips if c["name"] == "walk"
+    )
     for clip in clips:
         name = clip["name"]
         frames = clip_frames(clip)
@@ -907,11 +966,23 @@ def generate_blood(clips: list[dict]) -> str:
         ])
         if name == "idle":
             lines.append(f"pub const IDLE_SECONDS: f32 = {fmt_f32(clip['frames'] / clip['fps'])}")
-        if name == "walk":
+        if name != "idle":
+            stature = WOMAN_STATURE if name == "woman_walk" else MAN_STATURE
+            speed = clip["stride"] * clip["fps"] / clip["frames"] * stature / REFERENCE_HEIGHT
+            clip["speed"] = speed
+            start = float(fmt_f32(left_swing_start(frames)))
             lines.extend([
-                f"pub const WALK_STRIDE: f32 = {fmt_f32(clip['stride'])}",
-                f"pub const LEFT_SWING_START: f32 = {fmt_f32(left_swing_start(frames))}",
+                f"pub const {upper}_STRIDE: f32 = {fmt_f32(clip['stride'])}",
+                f"// Metres per second at a stature of {stature:.2f} m.",
+                f"pub const {upper}_SPEED: f32 = {fmt_f32(speed)}",
             ])
+            if name == "walk":
+                lines.append(f"pub const LEFT_SWING_START: f32 = {fmt_f32(start)}")
+            else:
+                lines.append(
+                    "// Phase added to the walk phase so this clip starts the left swing with the walk.\n"
+                    f"pub const {upper}_PHASE_SHIFT: f32 = {fmt_f32(start - walk_start)}"
+                )
         lines.extend([
             "",
             "// Each row is one channel: 16 bones * (pitch, yaw, roll) in radians, then hips offset (x, y, z).",
@@ -921,13 +992,12 @@ def generate_blood(clips: list[dict]) -> str:
         for c in curves:
             lines.append("    " + ", ".join(fmt_f32(v) for v in c) + ",")
         lines.extend(["]", ""])
-        if name == "walk":
-            start = float(fmt_f32(left_swing_start(frames)))
+        if name != "idle":
             rows = swing_curves(curves, start)
             lines.extend([
                 "// Free foot lift: left foot, then right foot.",
                 "// Each row is h = 1..k coefficients of sin(pi * h * t) over one swing, in reference units.",
-                f"pub const SWING: [f32; {2 * k}] = [",
+                f"pub const {'SWING' if name == 'walk' else upper + '_SWING'}: [f32; {2 * k}] = [",
             ])
             for row in rows:
                 lines.append("    " + ", ".join(fmt_f32(v) for v in row) + ",")
@@ -958,7 +1028,12 @@ def main() -> int:
     parser.add_argument("--stats", action="store_true", help="Print clip conversion statistics.")
     args = parser.parse_args()
 
-    clips = [convert_clip(*spec) for spec in CLIPS]
+    clips = []
+    for spec in CLIPS:
+        clip = convert_clip(*spec)
+        if clip["name"] == "run" and clip["stats"]["seam_max_deg"] > clip["stats"]["inner_max_deg"]:
+            clip = convert_clip(*RUN_ALTERNATIVE)
+        clips.append(clip)
     output = generate_blood(clips)
 
     if args.stats:
@@ -971,7 +1046,7 @@ def main() -> int:
             )
             print(
                 f"{c['name']} ({c['source']}): {c['frames']} frames @ {c['fps']} fps, "
-                f"stride={st['stride_ref']:.4f} ref, "
+                f"stride={st['stride_ref']:.5f} ref, speed={c.get('speed', 0.0):.5f} m/s, "
                 f"seam={st['seam_max_deg']:.2f} deg <= inner={st['inner_max_deg']:.2f} deg, "
                 f"max_turn raw={st['raw_max_jump_deg']:.2f} deg -> fixed={st['fixed_max_euler_deg']:.2f} deg"
             )
