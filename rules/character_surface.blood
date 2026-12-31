@@ -5,12 +5,21 @@ namespace rules.character_surface
 pub const TORSO_HALF: f32 = 0.15
 pub const SHOULDER_X: f32 = 0.175
 pub const SHOULDER_Y: f32 = 1.27
+pub const HIP_X: f32 = 0.070
+pub const HIP_Y: f32 = 0.35
 pub const BELT_Y: f32 = 0.69
 pub const SEAT_HEIGHT: f32 = 0.49
 pub const SEATED_BELT_Y: f32 = 0.57
 pub const BODY_TOP: f32 = 1.33
 pub const SEATED_TOP: f32 = 1.08
 pub const SEATED_SHOULDER_Y: f32 = 1.02
+pub const HEAD_HEIGHT: f32 = 0.22
+pub const THIGH_LENGTH: f32 = 0.13
+pub const SHIN_LENGTH: f32 = 0.13
+pub const FOOT_LENGTH: f32 = 0.22
+pub const UPPER_ARM_LENGTH: f32 = 0.29
+pub const FOREARM_LENGTH: f32 = 0.28
+pub const HAND_LENGTH: f32 = 0.09
 
 @derive(Copy)
 pub struct Frame {
