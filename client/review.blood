@@ -25,7 +25,8 @@ pub fn drawn_camera(g: client.Game) -> rules.camera.Cam {
 }
 
 // Chooses the point in the stride, from 0 to 1, and the character of the gait review.
-// change: 0 = steady walk, 1 = start, 2 = stop, 3 = turn in place, 4 = slow walk, 5 = run, 6 = woman walk.
+// change: 0 = steady walk, 1 = start, 2 = stop, 3 = turn in place, 4 = slow walk, 5 = run, 6 = woman walk,
+// 7 = sit 143_18, 8 = drink 79_41, 9 = wipe 143_26, 10 = serve 80_27, 11 = talk 18_08, 12 = talk 139_25.
 @export("gait")
 pub fn gait(h: u64, phase: f32, brenna: u32, change: u32) {
     let g = std.hot.box_take<client.Game>(h)
@@ -93,7 +94,7 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
             client.SPEED
         }
         // The camera stays fixed while the character walks across one full stride.
-        let offset = (g.gait_phase - 0.5) * 2.0 * rules.footsteps.step_length(scale, speed, look.stature)
+        let offset = if g.gait_change >= 7 { 0.0f32 } else { (g.gait_phase - 0.5) * 2.0 * rules.footsteps.step_length(scale, speed, look.stature) }
         let at = rules.place.Spot { x: spot.x + std.f32.sin(walk_yaw) * offset, z: spot.z + std.f32.cos(walk_yaw) * offset }
         let review_steps = if g.gait_change == 1 || g.gait_change == 2 {
             rules.footsteps.review_change(spot.x, spot.z, walk_yaw, scale, look.build_width, g.gait_phase, g.gait_change == 2, look.stature)

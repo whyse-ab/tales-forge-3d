@@ -273,9 +273,21 @@ try {
         { view: "side", title: "Run 139_10, side view", brenna: false, change: 5 },
         { view: "side", title: "Woman walk 144_33, side view", brenna: true, change: 6 },
         { view: "front", title: "Turning in place 90 degrees, front view", brenna: false, change: 3 },
+        { view: "side", title: "Sit 143_18, side view", brenna: false, change: 7, seconds: 2.50 },
+        { view: "play", title: "Sit 143_18, play camera", brenna: false, change: 7, seconds: 2.50 },
+        { view: "side", title: "Drink 79_41, side view", brenna: false, change: 8, seconds: 2.40 },
+        { view: "play", title: "Drink 79_41, play camera", brenna: false, change: 8, seconds: 2.40 },
+        { view: "side", title: "Wipe 143_26, side view", brenna: false, change: 9, seconds: 3.87 },
+        { view: "play", title: "Wipe 143_26, play camera", brenna: false, change: 9, seconds: 3.87 },
+        { view: "side", title: "Serve 80_27, side view", brenna: false, change: 10, seconds: 2.60 },
+        { view: "play", title: "Serve 80_27, play camera", brenna: false, change: 10, seconds: 2.60 },
+        { view: "side", title: "Talk 18_08 (explain), side view", brenna: true, change: 11, seconds: 2.17 },
+        { view: "play", title: "Talk 18_08 (explain), play camera", brenna: true, change: 11, seconds: 2.17 },
+        { view: "side", title: "Talk 139_25 (directions), side view", brenna: true, change: 12, seconds: 4.00 },
+        { view: "play", title: "Talk 139_25 (directions), play camera", brenna: true, change: 12, seconds: 4.00 },
       );
     }
-    for (const { view, title, brenna, change = 0 } of strips) {
+    for (const { view, title, brenna, change = 0, seconds = 0 } of strips) {
       const query = { asset: "gait", seed: "1", light: "neutral", view };
       if (brenna) query.character = "brenna";
       const url = base + "/?" + new URLSearchParams(query);
@@ -294,9 +306,11 @@ try {
       const frames = [];
       for (let i = 0; i < 8; i++) {
         const transition = change >= 1 && change <= 3;
-        const phase = transition ? i / 7 : i / 8;
+        const actionClip = change >= 7;
+        const phase = transition || actionClip ? i / 7 : i / 8;
         const frame = await evaluate("window.clientDebug.gait(" + JSON.stringify(view) + ", " + phase + ", " + change + ")");
         if (transition) frame.label = (phase * (change === 2 ? 0.50 : change === 3 ? 0.30 : 0.35)).toFixed(2) + " s";
+        else if (actionClip && seconds > 0) frame.label = (phase * seconds).toFixed(2) + " s";
         frames.push(frame);
       }
       gait.push({ title, frames });

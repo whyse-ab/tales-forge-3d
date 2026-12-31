@@ -343,7 +343,7 @@ pub fn new_footsteps(x: f32, z: f32, yaw: f32, look: Look) -> rules.footsteps.Fo
 
 // Builds a standing or walking pose from the fitted curves, with feet on the stored world targets.
 // sway and the arm gestures add to the arms; turn adds to the head.
-pub fn walking_pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, sway: f32, arm_r: f32, turn: f32, look: Look, arm_l: f32 = 0.0, idle_offset: f32 = 0.0, frozen: bool = false) -> Vec<rules.skeleton.Joint> {
+pub fn walking_pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, sway: f32, arm_r: f32, turn: f32, look: Look, arm_l: f32 = 0.0, idle_offset: f32 = 0.0, frozen: bool = false, talk_weight: f32 = 0.0, talk_phase: f32 = 0.0) -> Vec<rules.skeleton.Joint> {
     let idle = if frozen { idle_offset } else { steps.idle_phase + idle_offset }
     let pose = rules.gait_curves.blended(steps.phase, steps.speed, steps.blend, look, idle, x, z, yaw)
     if sway != 0.0 || arm_r != 0.0 {
@@ -362,6 +362,9 @@ pub fn walking_pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, 
     let l = steps.feet[0]
     let r = steps.feet[1]
     rules.skeleton.reach_feet(mut pose, body_plan(look), scale_of(look.stature), l.pos, r.pos, l.yaw, r.yaw, steps.amount)
+    if talk_weight > 0.0 {
+        rules.motion_clips.apply_upper_body(mut pose, .TalkExplain, talk_phase, talk_weight)
+    }
     move pose
 }
 
@@ -524,8 +527,8 @@ pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, arm_swing: f32, arm
 }
 
 // A standing or walking character whose feet reach the world targets in steps.
-pub fn walking(mut out: Vec<f32>, steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, sway: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0, idle_offset: f32 = 0.0, frozen: bool = false) {
-    let pose = walking_pose(steps, x, z, yaw, sway, arm_r, turn, look, arm_l, idle_offset, frozen)
+pub fn walking(mut out: Vec<f32>, steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, sway: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0, idle_offset: f32 = 0.0, frozen: bool = false, talk_weight: f32 = 0.0, talk_phase: f32 = 0.0) {
+    let pose = walking_pose(steps, x, z, yaw, sway, arm_r, turn, look, arm_l, idle_offset, frozen, talk_weight, talk_phase)
     build_standing(mut out, pose, look, mut characters, steps.blend)
 }
 
