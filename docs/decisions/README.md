@@ -38,3 +38,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0032](0032-hip-drop-limit.md) | Hip drop limit |
 | [0033](0033-cmu-mocap-clips.md) | CMU motion capture clips on the 16-bone skeleton |
 | [0034](0034-gait-from-fitted-curves.md) | Walking and standing from fitted curves |
+| [0035](0035-client-not-place.md) | The client is general and serves any place |
