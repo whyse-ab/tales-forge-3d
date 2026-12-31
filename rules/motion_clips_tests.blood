@@ -1,0 +1,58 @@
+namespace rules.motion_clips_tests
+
+fn max_frame_diff(clip: rules.motion_clips.Clip, a: u64, b: u64) -> f32 {
+    let base_a = a * rules.motion_clips_data.FLOATS_PER_FRAME
+    let base_b = b * rules.motion_clips_data.FLOATS_PER_FRAME
+    let worst = 0.0f32
+    for bone in 1u64..rules.skeleton.HUMANOID_BONES {
+        for c in 0u64..3u64 {
+            let d = std.f32.abs(clip.data[base_a + bone * 3 + c] - clip.data[base_b + bone * 3 + c])
+            if d > worst {
+                worst = d
+            }
+        }
+    }
+    worst
+}
+
+test "walk and idle clips have valid metadata and stride" {
+    let w = rules.motion_clips.walk()
+    let id = rules.motion_clips.idle()
+    assert(w.fps == 30)
+    assert(id.fps == 30)
+    assert(w.frames > 10)
+    assert(id.frames > 10)
+    assert(w.data.len() == w.frames * rules.motion_clips_data.FLOATS_PER_FRAME)
+    assert(id.data.len() == id.frames * rules.motion_clips_data.FLOATS_PER_FRAME)
+    assert(w.stride > 0.7 && w.stride < 1.5)
+}
+
+test "walk and idle loop seams stay within the largest neighbouring-frame change" {
+    for clip in [rules.motion_clips.walk(), rules.motion_clips.idle()] {
+        let inner = 0.0f32
+        for f in 0u64..(clip.frames - 1) {
+            let d = max_frame_diff(clip, f, f + 1)
+            if d > inner {
+                inner = d
+            }
+        }
+        let seam = max_frame_diff(clip, clip.frames - 1, 0)
+        assert(seam <= inner)
+        // No joint flips: every bone turns by less than 20 degrees per 30 fps frame.
+        assert(inner < 0.35)
+    }
+}
+
+test "walk and idle keep feet on the floor for 1.75 m player and 1.65 m Brenna" {
+    let looks = [rules.characters.player_look(), rules.characters.brenna_look(1)]
+    for clip in [rules.motion_clips.walk(), rules.motion_clips.idle()] {
+        for look in looks {
+            for f in 0u64..clip.frames {
+                let pose = rules.motion_clips.pose_at(clip, f, 0.0, 0.0, 0.0, look)
+                let y = rules.motion_clips.lowest_boot_y(pose, look)
+                assert(y >= -0.0005)
+                assert(y <= 0.005)
+            }
+        }
+    }
+}

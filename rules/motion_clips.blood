@@ -1,0 +1,106 @@
+// Motion capture clips on the 16-bone humanoid skeleton, stored in reference units (stature scale 1).
+namespace rules.motion_clips
+
+pub struct Clip {
+    pub name: str
+    pub source: str
+    pub fps: u32
+    pub frames: u64
+    pub stride: f32
+    pub data: Vec<f32>
+}
+
+pub fn walk() -> Clip {
+    Clip {
+        name: rules.motion_clips_data.walk_name(),
+        source: rules.motion_clips_data.walk_source(),
+        fps: rules.motion_clips_data.walk_fps(),
+        frames: rules.motion_clips_data.walk_frames(),
+        stride: rules.motion_clips_data.walk_stride(),
+        data: rules.motion_clips_data.walk_data(),
+    }
+}
+
+pub fn idle() -> Clip {
+    Clip {
+        name: rules.motion_clips_data.idle_name(),
+        source: rules.motion_clips_data.idle_source(),
+        fps: rules.motion_clips_data.idle_fps(),
+        frames: rules.motion_clips_data.idle_frames(),
+        stride: rules.motion_clips_data.idle_stride(),
+        data: rules.motion_clips_data.idle_data(),
+    }
+}
+
+// Lowest world Y of either boot box for a solved pose and character look.
+pub fn lowest_boot_y(pose: [rules.skeleton.Joint], look: rules.characters.Look) -> f32 {
+    let scale = rules.characters.scale_of(look.stature)
+    let plan = rules.characters.body_plan(look)
+    let world = rules.skeleton.solve(plan, pose)
+    let depth = rules.characters.body_depth(look.build_width)
+    let limb = look.limb_size
+    let cx = 0.0f32
+    let cy = if look.skirt { -0.045f32 } else { -0.04f32 }
+    let cz = if look.skirt { 0.15f32 * depth } else { 0.035f32 }
+    let hx = 0.055f32 * limb
+    let hy = if look.skirt { 0.045f32 } else { 0.05f32 }
+    let hz = 0.11f32
+
+    let min_y = 1000.0f32
+    for bone in [rules.skeleton.LEFT_FOOT, rules.skeleton.RIGHT_FOOT] {
+        let tf = world[bone]
+        for sx in [-1.0f32, 1.0f32] {
+            for sy in [-1.0f32, 1.0f32] {
+                for sz in [-1.0f32, 1.0f32] {
+                    let p = rules.skeleton.transform_point(
+                        tf,
+                        rules.mesh.v3(cx + sx * hx, cy + sy * hy, cz + sz * hz),
+                        scale,
+                    )
+                    if p.y < min_y {
+                        min_y = p.y
+                    }
+                }
+            }
+        }
+    }
+    min_y
+}
+
+// Builds a 16-bone pose for one frame of a clip, scaled to look.stature and grounded so boots stay on the floor.
+pub fn pose_at(clip: Clip, frame: u64, x: f32, z: f32, yaw: f32, look: rules.characters.Look) -> Vec<rules.skeleton.Joint> {
+    let scale = rules.characters.scale_of(look.stature)
+    let plan = rules.characters.body_plan(look)
+    let pose = rules.skeleton.rest_pose(plan)
+    let f = if clip.frames > 0 { frame % clip.frames } else { 0u64 }
+    let base = f * rules.motion_clips_data.FLOATS_PER_FRAME
+
+    rules.skeleton.set_joint(mut pose, rules.skeleton.ROOT, 0.0, yaw, 0.0, rules.mesh.v3(x, 0.0, z))
+    let hx = clip.data[base + 48] * scale
+    let hy = clip.data[base + 49] * scale
+    let hz = clip.data[base + 50] * scale
+    for b in 1u64..rules.skeleton.HUMANOID_BONES {
+        let k = base + b * 3
+        let off = if b == rules.skeleton.HIPS {
+            rules.mesh.v3(hx, hy, hz)
+        } else {
+            rules.mesh.v3(0.0, 0.0, 0.0)
+        }
+        rules.skeleton.set_joint(mut pose, b, clip.data[k], clip.data[k + 1], clip.data[k + 2], off)
+    }
+
+    // Keep the lowest boot point on y = 0 for looks whose boot box differs (for example skirt looks).
+    let low = lowest_boot_y(pose, look)
+    if std.f32.abs(low) > 0.0001 {
+        let hk = base + rules.skeleton.HIPS * 3
+        rules.skeleton.set_joint(
+            mut pose,
+            rules.skeleton.HIPS,
+            clip.data[hk],
+            clip.data[hk + 1],
+            clip.data[hk + 2],
+            rules.mesh.v3(hx, hy - low, hz),
+        )
+    }
+    move pose
+}

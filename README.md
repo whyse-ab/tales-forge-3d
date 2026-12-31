@@ -101,3 +101,7 @@ Pull requests that change assets, the mood board, its palette or their tools run
 ## Reference
 
 [Blood World](https://github.com/mormonnegro/blood-world) shows what a 3D game in Blood can do. It has no licence of its own, so we learn from its structure and do not copy its code.
+
+## Credits
+
+The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
