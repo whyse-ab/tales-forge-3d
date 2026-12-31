@@ -12,6 +12,11 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = join(root, "web");
 const output = join(root, "contact-sheet.png");
 const assets = process.argv[2] === "stress" ? [] : process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
+const validAssets = ["inn", "fire", "stone", "wood", "brenna", "south-wall", "bar", "camera-0", "camera-90", "camera-180", "camera-270", "stress", "stress-under"];
+if (process.argv[2] && !validAssets.includes(process.argv[2])) {
+  console.error(`Usage: node tools/contact_sheet.mjs [asset]. Valid names: ${validAssets.join(", ")}`);
+  process.exit(1);
+}
 const seeds = [1, 2, 3, 4];
 // Each asset uses an existing seed at the edge of its range for shapes, texture, offsets or blinking.
 const extremeSeeds = new Map([
