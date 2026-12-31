@@ -1,39 +1,87 @@
 // Draws a generated place from rules.place_gen.GeneratedPlace using the #8 texture and #9 shapes.
 namespace inn.generated_space
 
-priv fn build_floor(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) {
-    let tiles_x = (place.width + 0.5).to_u64()
-    let tiles_z = (place.depth + 0.5).to_u64()
-    let base_hex = match place.materials.floor {
-        .Wood => rules.mesh.OAK
-        .Stone => 0x6b6660
-        .Plaster => 0x8e8478
+priv fn floor_mix(a: rules.mesh.V3, b: rules.mesh.V3, t: f32) -> rules.mesh.V3 {
+    rules.mesh.v3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)
+}
+
+priv fn colour_stone(mut out: Vec<f32>, start: u64, s: rules.flagstones.Stone, routes: [rules.flagstones.Route]) {
+    let stone = floor_mix(rules.mesh.rgb(rules.mesh.SMOKE), rules.mesh.rgb(rules.mesh.OAK), 0.12 + 0.23 * s.warm)
+    let k = 0.95 + 0.08 * s.tone
+    let c = rules.mesh.v3(stone.x * k, stone.y * k, stone.z * k)
+    let mortar = floor_mix(rules.mesh.rgb(rules.mesh.TIMBER), rules.mesh.rgb(rules.mesh.INK), s.tone)
+    for i in (start / rules.mesh.STRIDE)..(out.len() / rules.mesh.STRIDE) {
+        let v = i * rules.mesh.STRIDE
+        let x = out[v]
+        let z = out[v + 2]
+        let wear = rules.flagstones.wear(routes, x, z)
+        let worn = floor_mix(c, rules.mesh.rgb(rules.mesh.PARCHMENT), 0.16 * wear)
+        let edge = x == s.x0 || x == s.x1 || z == s.z0 || z == s.z1
+        let colour = if edge { floor_mix(worn, mortar, 0.24 - 0.10 * wear) } else { worn }
+        out[v + 6] = colour.x
+        out[v + 7] = colour.y
+        out[v + 8] = colour.z
+        let mark = if s.cracked { rules.mesh.CRACKED } else { 0.0f32 }
+        out[v + 9] = rules.mesh.STONE + mark + wear * rules.mesh.WEAR_SCALE
     }
-    let mat = inn.props.surface_id(place.materials.floor)
-    let start = out.len()
-    for i in 0..tiles_x {
-        for j in 0..tiles_z {
-            let x0 = place.width * i.to_f32() / tiles_x.to_f32()
-            let x1 = place.width * (i + 1).to_f32() / tiles_x.to_f32()
-            let z0 = place.depth * j.to_f32() / tiles_z.to_f32()
-            let z1 = place.depth * (j + 1).to_f32() / tiles_z.to_f32()
-            let h = rules.surface_noise.hash(i.to_u32(), j.to_u32(), place.seed ^ 0x7001)
-            let k = 0.80 + h * 0.18
-            let c = inn.props.shade(base_hex, k)
-            rules.mesh.quad(mut out,
-                rules.mesh.v3(x0, 0.0, z0), rules.mesh.v3(x0, 0.0, z1),
-                rules.mesh.v3(x1, 0.0, z1), rules.mesh.v3(x1, 0.0, z0), c)
+}
+
+priv fn floor_point(x: f32, z: f32) -> rules.mesh.V3 { rules.mesh.v3(x, 0.0, z) }
+
+priv fn build_flagstones(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) {
+    let routes = rules.flagstones.routes(place)
+    let stones = rules.flagstones.layout(place)
+    let up = rules.mesh.v3(0.0, 1.0, 0.0)
+    for s in stones {
+        let start = out.len()
+        let mx = std.f32.min(0.055f32, (s.x1 - s.x0) * 0.2)
+        let mz = std.f32.min(0.055f32, (s.z1 - s.z0) * 0.2)
+        let outer = [floor_point(s.x0, s.z0), floor_point(s.x0, s.z1),
+            floor_point(s.x1, s.z1), floor_point(s.x1, s.z0)]
+        let inner = [floor_point(s.x0 + mx, s.z0 + mz), floor_point(s.x0 + mx, s.z1 - mz),
+            floor_point(s.x1 - mx, s.z1 - mz), floor_point(s.x1 - mx, s.z0 + mz)]
+        let base = rules.mesh.rgb(rules.mesh.SMOKE)
+        let centre = floor_point((s.x0 + s.x1) * 0.5, (s.z0 + s.z1) * 0.5)
+        for i in 0..4 {
+            let j = (i + 1) % 4
+            rules.mesh.quad(mut out, outer[i], outer[j], inner[j], inner[i], base)
+            rules.mesh.smooth_tri(mut out, inner[i], up, inner[j], up, centre, up, base)
         }
+        colour_stone(mut out, start, s, routes)
     }
-    rules.mesh.set_material(mut out, start, mat)
+}
+
+priv fn build_floor(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace) {
+    let start = out.len()
+    if place.materials.floor == .Stone {
+        build_flagstones(mut out, place)
+    } else {
+        let tiles_x = (place.width + 0.5).to_u64()
+        let tiles_z = (place.depth + 0.5).to_u64()
+        let base_hex = if place.materials.floor == .Wood { rules.mesh.OAK } else { 0x8e8478 }
+        for i in 0..tiles_x {
+            for j in 0..tiles_z {
+                let x0 = place.width * i.to_f32() / tiles_x.to_f32()
+                let x1 = place.width * (i + 1).to_f32() / tiles_x.to_f32()
+                let z0 = place.depth * j.to_f32() / tiles_z.to_f32()
+                let z1 = place.depth * (j + 1).to_f32() / tiles_z.to_f32()
+                let h = rules.surface_noise.hash(i.to_u32(), j.to_u32(), place.seed ^ 0x7001)
+                let k = 0.80 + h * 0.18
+                let c = inn.props.shade(base_hex, k)
+                rules.mesh.quad(mut out,
+                    floor_point(x0, z0), floor_point(x0, z1),
+                    floor_point(x1, z1), floor_point(x1, z0), c)
+            }
+        }
+        rules.mesh.set_material(mut out, start, inn.props.surface_id(place.materials.floor))
+    }
     rules.mesh.keep_whole(mut out, start)
 }
 
 priv fn plaster_colour(tone: f32) -> rules.mesh.V3 {
     let p = rules.mesh.rgb(rules.mesh.PARCHMENT)
     let h = rules.mesh.rgb(rules.mesh.HEARTH)
-    let k = tone * 0.12
-    rules.mesh.v3(p.x + (h.x - p.x) * k, p.y + (h.y - p.y) * k, p.z + (h.z - p.z) * k)
+    floor_mix(p, h, tone * 0.12)
 }
 
 priv fn wall_point(w: rules.place_gen.WallSeg, a: f32, y: f32, across: f32) -> rules.mesh.V3 {

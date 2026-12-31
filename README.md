@@ -65,7 +65,7 @@ Open `?asset=inn&seed=2&light=neutral` to see one asset from a fixed camera at a
 - `asset=south-wall` shows the character beside the low south wall in the play view.
 - `asset=bar` shows the character behind the bar in the play view.
 - `asset=camera-0`, `asset=camera-90`, `asset=camera-180` and `asset=camera-270` show the play view at the middle zoom from four angles.
-- `seed` takes a whole number from 0 to 4294967295. The seed changes the chairs of the patrons, the props, the shape of the flame, the surface texture, the planks, the hearth rocks, the blink timing, and the shades of Brenna's hair and apron.
+- `seed` takes a whole number from 0 to 4294967295. The seed changes the flagstone floor, the chairs of the patrons, the props, the shape of the flame, the surface texture, the planks, the hearth rocks, the blink timing, and the shades of Brenna's hair and apron.
 - `light=dusk` uses the normal lighting and is the default when `light` is absent. `light=neutral` uses neutral white light for review only, so each asset keeps its own colours.
 
 An unknown asset, an unknown light or a missing seed shows the normal game.
