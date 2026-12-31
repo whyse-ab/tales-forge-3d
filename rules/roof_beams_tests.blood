@@ -442,7 +442,7 @@ test "play view clears far-side roof timbers over the player and Brenna behind t
         let inn = rules.place.create(seed)
         let pieces = rules.roof_beams.layout(inn)
         let bar = rules.place.bar(inn)
-        let brenna = rules.place.brenna(inn)
+        let brenna = rules.place.serving_spot(inn).get()?
         let player = rules.place.Spot { x: bar.x0 + rules.place.RADIUS, z: brenna.z }
         for c in [player, brenna] {
             let mesh: Vec<f32> = []

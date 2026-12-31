@@ -1,8 +1,11 @@
-// Walks to the fixtures of the inn, and one arrival for each completed walk.
+// Walks to the fixtures of a place, and one arrival for each completed walk.
 namespace rules.fixture_walk
 
-pub fn keeper(inn: rules.place_gen.GeneratedPlace) -> rules.walk.FixtureWalk {
-    rules.walk.new(rules.place.brenna(inn), 3.1416)
+pub fn serving_stranger(place: rules.place_gen.GeneratedPlace) -> Option<rules.walk.FixtureWalk> {
+    match rules.place.serving_spot(place) {
+        .Some(spot) => .Some(rules.walk.new(spot, 3.1416))
+        .None => .None
+    }
 }
 
 pub fn distance(a: rules.place.Spot, b: rules.place.Spot) -> f32 {
@@ -11,40 +14,90 @@ pub fn distance(a: rules.place.Spot, b: rules.place.Spot) -> f32 {
     std.f32.sqrt(dx * dx + dz * dz)
 }
 
+// 0 = no arrival. Other numbers are the index in the place's destination list, plus 1.
 pub fn code(target: rules.walk.Target) -> u32 {
     match target {
         .None => 0
-        .Hearth => 1
-        .BarCounter => 2
+        .Fixture(i) => (i + 1).to_u32()
     }
 }
 
-// The fixture names that the server sends in /go commands.
-pub fn named(inn: rules.place_gen.GeneratedPlace, name: str) -> rules.walk.Target {
-    let target: rules.walk.Target = if name == "hearth" {
-        .Hearth
-    } else if name == "bar counter" {
-        .BarCounter
-    } else {
-        .None
+pub fn destination(place: rules.place_gen.GeneratedPlace, target: rules.walk.Target) -> Option<rules.place_gen.Destination> {
+    match target {
+        .None => .None
+        .Fixture(i) => if i < place.destinations.len() { .Some(place.destinations[i].clone()) } else { .None }
     }
-    if target == .None { return .None }
-    for f in inn.fixtures {
-        if f.kind == rules.walk.kind(target) { return target }
+}
+
+// The drawn fixture of a destination: the first fixture of its kind.
+pub fn drawn(place: rules.place_gen.GeneratedPlace, target: rules.walk.Target) -> Option<rules.place_gen.Fixture> {
+    let .Some(d) = destination(place, target) else { return .None }
+    for f in place.fixtures {
+        if f.kind == d.kind { return .Some(f) }
+    }
+    .None
+}
+
+// The fixture whose /go text the server sends.
+pub fn named(place: rules.place_gen.GeneratedPlace, name: str) -> rules.walk.Target {
+    for i in 0..place.destinations.len() {
+        if place.destinations[i].go == name {
+            let target = rules.walk.Target.Fixture(i)
+            if drawn(place, target) is .Some(_) { return target }
+        }
+    }
+    .None
+}
+
+// The destination at a drawn fixture.
+pub fn at_fixture(place: rules.place_gen.GeneratedPlace, f: rules.place_gen.Fixture) -> rules.walk.Target {
+    for i in 0..place.destinations.len() {
+        let target = rules.walk.Target.Fixture(i)
+        if drawn(place, target) is .Some(d) {
+            if d.kind == f.kind && d.cx == f.cx && d.cz == f.cz { return target }
+        }
+    }
+    .None
+}
+
+pub fn serving_destination(place: rules.place_gen.GeneratedPlace) -> rules.walk.Target {
+    for i in 0..place.destinations.len() {
+        if place.destinations[i].serves { return rules.walk.Target.Fixture(i) }
     }
     .None
 }
 
 // The walk to the first free spot beside the fixture that the character can reach.
-pub fn plan(inn: rules.place_gen.GeneratedPlace, from: rules.place.Spot, target: rules.walk.Target) -> rules.walk.Steps {
-    if target == .None { return rules.walk.Steps { found: false, points: [] } }
-    for f in inn.fixtures {
-        if f.kind == rules.walk.kind(target) {
-            let front = if target == .BarCounter { -1.0f32 } else { 1.0f32 }
-            return plan_fixture(inn, from, f, front)
+pub fn plan(place: rules.place_gen.GeneratedPlace, from: rules.place.Spot, target: rules.walk.Target) -> rules.walk.Steps {
+    let .Some(d) = destination(place, target) else { return rules.walk.Steps { found: false, points: [] } }
+    let .Some(f) = drawn(place, target) else { return rules.walk.Steps { found: false, points: [] } }
+    plan_side(place, from, f, d.approach)
+}
+
+pub fn plan_side(place: rules.place_gen.GeneratedPlace, from: rules.place.Spot, f: rules.place_gen.Fixture, side: rules.place_gen.Side) -> rules.walk.Steps {
+    match side {
+        .Front => plan_fixture(place, from, f, 1.0)
+        .Back => plan_fixture(place, from, f, -1.0)
+        .Left | .Right => {
+            let side_size = rules.place_gen.side_size(f, side)
+            let gap = rules.place.RADIUS + 0.18
+            let z = side_size.z + gap
+            let x = side_size.x + gap
+            let local: Vec<rules.place.Spot> = [
+                rules.place.Spot { x: 0.0, z: z },
+                rules.place.Spot { x: -side_size.x * 0.6, z: z },
+                rules.place.Spot { x: side_size.x * 0.6, z: z },
+                rules.place.Spot { x: -x, z: 0.0 },
+                rules.place.Spot { x: x, z: 0.0 },
+                rules.place.Spot { x: 0.0, z: -z },
+            ]
+            for p in local {
+                let w = rules.walk.steps(place, from, rules.place_gen.side_point(f, side, p.x, p.z))
+                if w.found { return w }
+            }
+            rules.walk.Steps { found: false, points: [] }
         }
     }
-    rules.walk.Steps { found: false, points: [] }
 }
 
 // The walk to one fixture. front selects the local side of the fixture to try first.
@@ -68,14 +121,15 @@ pub fn plan_fixture(inn: rules.place_gen.GeneratedPlace, from: rules.place.Spot,
     rules.walk.Steps { found: false, points: [] }
 }
 
-// Starts the keeper's walk from a command of the server.
-pub fn receive(mut w: rules.walk.FixtureWalk, inn: rules.place_gen.GeneratedPlace, character: str, command: str) -> bool {
-    if character != "innkeep" { return false }
+// Starts the serving stranger's walk from a command of the server.
+pub fn receive(mut w: rules.walk.FixtureWalk, place: rules.place_gen.GeneratedPlace, character: str, command: str) -> bool {
+    let .Some(who) = place.serving_stranger else { return false }
+    if character != who { return false }
     if w.phase == .Walking || w.pending != .None { return false }
     if !command.starts_with("/go ") { return false }
-    let target = named(inn, command[4..])
+    let target = named(place, command[4..])
     if target == .None { return false }
-    start(mut w, inn, target)
+    start(mut w, place, target)
 }
 
 pub fn start(mut w: rules.walk.FixtureWalk, inn: rules.place_gen.GeneratedPlace, target: rules.walk.Target) -> bool {
@@ -102,12 +156,28 @@ pub fn near_opening(inn: rules.place_gen.GeneratedPlace, p: rules.place.Spot) ->
 }
 
 // The fixture beside a floor spot where the player can stand.
-pub fn beside(inn: rules.place_gen.GeneratedPlace, p: rules.place.Spot) -> rules.walk.Target {
-    for f in inn.fixtures {
-        if f.kind == .OpenHearth && gap(f, p) <= 0.85 && named(inn, "hearth") == .Hearth { return .Hearth }
-        if f.kind == .Bar && p.z < rules.place_gen.fixture_box(f).z0 && gap(f, p) <= 0.85 && named(inn, "bar counter") == .BarCounter {
-            return .BarCounter
+pub fn beside(place: rules.place_gen.GeneratedPlace, p: rules.place.Spot) -> rules.walk.Target {
+    for f in place.fixtures {
+        let target = at_fixture(place, f)
+        if destination(place, target) is .Some(d) {
+            let size = rules.place_gen.side_size(f, d.approach)
+            let local = rules.place_gen.toward_side(f, d.approach, p)
+            if gap(f, p) <= 0.85 && (d.taps_from_any_side || local.z > size.z) { return target }
         }
     }
     .None
+}
+
+// The arrival that a tap on the floor reports. Only live mode reports arrivals.
+pub fn floor_target(place: rules.place_gen.GeneratedPlace, p: rules.place.Spot, live: bool) -> rules.walk.Target {
+    if !live || near_opening(place, p) { return .None }
+    beside(place, p)
+}
+
+// The player can talk at the serving fixture, or beside the serving stranger after the stranger leaves it.
+pub fn can_talk(place: rules.place_gen.GeneratedPlace, player: rules.place.Spot, stranger: rules.walk.FixtureWalk, live: bool) -> bool {
+    if place.clearing.active { return false }
+    if place.serving_stranger is .None { return false }
+    if rules.place.near_serving_spot(place, player) { return true }
+    live && stranger.phase != .Standing && distance(player, stranger.spot) <= 2.0
 }

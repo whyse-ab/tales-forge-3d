@@ -42,5 +42,17 @@ pub fn description() -> rules.place_gen.PlaceDesc {
         },
         grid: move rows,
         legend: move legend,
+        serving_stranger: .Some("innkeep"),
+        destinations: [
+            rules.place_gen.Destination { id: "hearth", go: "hearth", kind: rules.place_gen.FixtureKind.OpenHearth, approach: rules.place_gen.Side.Front, taps_from_any_side: true, serves: false },
+            rules.place_gen.Destination { id: "bar_counter", go: "bar counter", kind: rules.place_gen.FixtureKind.Bar, approach: rules.place_gen.Side.Back, taps_from_any_side: false, serves: true },
+        ],
+        text: rules.place_gen.PlaceText {
+            fallback: "My mind is elsewhere for a moment, friend. Ask me again, and I will listen.",
+            rate_limited: "Brenna needs a short rest. Come back and talk to her in a while.",
+            unavailable: "Brenna is away from the bar. Enjoy the inn in offline mode.",
+            timeout: "The connection to Brenna took a long time. Try again.",
+            arrival_title: "Valley Inn",
+        },
     }
 }

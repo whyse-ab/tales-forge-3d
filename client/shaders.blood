@@ -56,8 +56,8 @@ uniform vec4 u_flicker;
 uniform vec4 u_neutral;
 uniform vec4 u_character;
 uniform vec4 u_camera;
-uniform vec4 u_brenna;
-uniform vec4 u_brenna_camera;
+uniform vec4 u_stranger;
+uniform vec4 u_stranger_camera;
 // xy: width and depth of the place. z: candle count. w: 1 for exterior dusk light.
 uniform vec4 u_space;
 uniform vec4 u_candles[${rules.candle_lights.LIMIT}];
@@ -125,7 +125,7 @@ bool sight_cut(vec3 p) {
     }
     // On the far side, roof timbers also clear the line from the camera to the player and Brenna.
     if (u_character.w < 0.5 || v_floor == 1) return false;
-    float cut = max(cut_amount(p, u_character, u_camera.xyz), cut_amount(p, u_brenna, u_brenna_camera.xyz));
+    float cut = max(cut_amount(p, u_character, u_camera.xyz), cut_amount(p, u_stranger, u_stranger_camera.xyz));
     if (v_roof == 1 && !play_roof) {
         // The same fade as rules.sight_cut.roof_fade.
         vec3 dir = normalize(u_camera.xyz - u_character.xyz);

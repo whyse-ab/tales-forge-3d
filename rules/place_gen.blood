@@ -20,6 +20,30 @@ pub struct Materials {
     pub stair: Material
 }
 
+// A side of a fixture in its local frame. Front is local +z.
+@derive(Copy, Eq)
+pub enum Side { Front, Back, Left, Right }
+
+// A fixture that accepts walks and arrivals.
+pub struct Destination {
+    pub id: str
+    pub go: str
+    pub kind: FixtureKind
+    pub approach: Side
+    pub taps_from_any_side: bool = true
+    pub serves: bool = false
+}
+
+// The lines that the browser shows for the serving stranger.
+@derive(std.Json)
+pub struct PlaceText {
+    pub fallback: str = ""
+    pub rate_limited: str = ""
+    pub unavailable: str = ""
+    pub timeout: str = ""
+    pub arrival_title: str = ""
+}
+
 pub struct PlaceDesc {
     pub cols: u64
     pub rows: u64
@@ -28,6 +52,9 @@ pub struct PlaceDesc {
     pub materials: Materials
     pub grid: Vec<str>
     pub legend: Vec<LegendEntry>
+    pub serving_stranger: Option<str> = .None
+    pub destinations: Vec<Destination> = []
+    pub text: PlaceText = PlaceText {}
 }
 
 @derive(Copy, Eq)
@@ -107,6 +134,9 @@ pub struct GeneratedPlace {
     pub colliders: Vec<rules.place.Box2>
     pub clearing: rules.stress.Clearing = rules.stress.empty()
     pub patrons: Vec<rules.patrons.Patron> = []
+    pub serving_stranger: Option<str> = .None
+    pub destinations: Vec<Destination> = []
+    pub text: PlaceText = PlaceText {}
 }
 
 priv fn decode(desc: PlaceDesc) -> Vec<CellKind> {
@@ -492,6 +522,47 @@ pub fn fixture_point(f: Fixture, x: f32, z: f32) -> rules.place.Spot {
     }
 }
 
+// A point of a fixture, measured toward one side: z is positive on that side.
+pub fn side_point(f: Fixture, side: Side, x: f32, z: f32) -> rules.place.Spot {
+    match side {
+        .Front => fixture_point(f, x, z)
+        .Back => fixture_point(f, -x, -z)
+        .Left => fixture_point(f, -z, x)
+        .Right => fixture_point(f, z, -x)
+    }
+}
+
+// The coordinates of a world spot, measured from the centre of a fixture toward one side.
+pub fn toward_side(f: Fixture, side: Side, p: rules.place.Spot) -> rules.place.Spot {
+    let dx = p.x - f.cx
+    let dz = p.z - f.cz
+    let lx = dx * std.f32.cos(f.yaw) - dz * std.f32.sin(f.yaw)
+    let lz = dx * std.f32.sin(f.yaw) + dz * std.f32.cos(f.yaw)
+    match side {
+        .Front => rules.place.Spot { x: lx, z: lz }
+        .Back => rules.place.Spot { x: -lx, z: -lz }
+        .Left => rules.place.Spot { x: lz, z: -lx }
+        .Right => rules.place.Spot { x: -lz, z: lx }
+    }
+}
+
+// Half width and half depth of a fixture, seen from one side.
+pub fn side_size(f: Fixture, side: Side) -> rules.place.Spot {
+    match side {
+        .Front | .Back => rules.place.Spot { x: f.half_x, z: f.half_z }
+        .Left | .Right => rules.place.Spot { x: f.half_z, z: f.half_x }
+    }
+}
+
+pub fn opposite(side: Side) -> Side {
+    match side {
+        .Front => .Back
+        .Back => .Front
+        .Left => .Right
+        .Right => .Left
+    }
+}
+
 priv fn direction(a: Fixture, b: Fixture) -> rules.place.Spot {
     let dx = b.cx - a.cx
     let dz = b.cz - a.cz
@@ -762,5 +833,8 @@ pub fn generate(desc: PlaceDesc, seed: u32, include_fixtures: bool) -> Generated
         fixtures: move fixtures,
         chairs: move chairs,
         colliders: move colliders,
+        serving_stranger: desc.serving_stranger.clone(),
+        destinations: desc.destinations.clone(),
+        text: desc.text.clone(),
     }
 }

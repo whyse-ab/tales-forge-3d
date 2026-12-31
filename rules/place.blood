@@ -1,4 +1,4 @@
-// The Valley Inn: its generated size and where characters stand.
+// A place: its generated size and where characters stand.
 // x runs west to east, z runs south (the near side, open to the camera) to north (the back wall).
 namespace rules.place
 
@@ -46,18 +46,63 @@ pub fn bar(inn: rules.place_gen.GeneratedPlace) -> Box2 {
     Box2 { x0: 0.0, z0: 0.0, x1: 0.0, z1: 0.0 }
 }
 
-// Brenna stands between the north side of the bar and the north wall.
-pub fn brenna(inn: rules.place_gen.GeneratedPlace) -> Spot {
-    let b = bar(inn)
-    let x = (b.x0 + b.x1) * 0.5
-    let wall = inn.depth
-    for w in inn.walls {
-        if w.horizontal && w.z0 >= b.z1 && w.x0 <= x && w.x1 >= x && w.z0 < wall {
-            wall = w.z0
+// The serving stranger stands on the side of the serving fixture opposite to the player.
+// With a wall behind that side, the stranger stands between the fixture and the wall.
+pub fn serving_spot(place: rules.place_gen.GeneratedPlace) -> Option<Spot> {
+    let target = rules.fixture_walk.serving_destination(place)
+    let .Some(d) = rules.fixture_walk.destination(place, target) else { return .None }
+    let .Some(f) = rules.fixture_walk.drawn(place, target) else { return .None }
+    let back = rules.place_gen.opposite(d.approach)
+    let unit = rules.place_gen.side_point(f, back, 0.0, 1.0)
+    let dx = unit.x - f.cx
+    let dz = unit.z - f.cz
+
+    // Walls follow the axes of the place. Measure along the axis nearest to the back side.
+    let dir = if std.f32.abs(dz) >= std.f32.abs(dx) {
+        Spot { x: 0.0, z: if dz > 0.0 { 1.0f32 } else { -1.0f32 } }
+    } else {
+        Spot { x: if dx > 0.0 { 1.0f32 } else { -1.0f32 }, z: 0.0 }
+    }
+    let positive = dir.x + dir.z > 0.0
+    let b = rules.place_gen.fixture_box(f)
+    let centre = Spot { x: (b.x0 + b.x1) * 0.5, z: (b.z0 + b.z1) * 0.5 }
+    let edge = back_line(centre, dir, if positive { Spot { x: b.x1, z: b.z1 } } else { Spot { x: b.x0, z: b.z0 } })
+
+    // The nearest wall behind the serving fixture, starting at the boundary of the place.
+    let wall = back_line(centre, dir, if positive { Spot { x: place.width, z: place.depth } } else { Spot { x: 0.0, z: 0.0 } })
+    let middle = across_dir(dir, centre)
+    for w in place.walls {
+        if w.horizontal != (dir.z != 0.0) { continue }
+        let c0 = Spot { x: w.x0, z: w.z0 }
+        let c1 = Spot { x: w.x1, z: w.z1 }
+        let candidate = back_line(centre, dir, if positive { c0 } else { c1 })
+        let a0 = across_dir(dir, c0)
+        let a1 = across_dir(dir, c1)
+        if along_dir(dir, candidate) >= along_dir(dir, edge) &&
+           std.f32.min(a0, a1) <= middle && std.f32.max(a0, a1) >= middle &&
+           along_dir(dir, candidate) < along_dir(dir, wall) {
+            wall = candidate
         }
     }
-    Spot { x: x, z: (b.z1 + wall) * 0.5 }
+    let gap = std.f32.abs(wall.x - edge.x) + std.f32.abs(wall.z - edge.z)
+    if gap <= 2.5 {
+        return .Some(Spot { x: (edge.x + wall.x) * 0.5, z: (edge.z + wall.z) * 0.5 })
+    }
+    let away = RADIUS + 0.18
+    .Some(Spot { x: edge.x + dir.x * away, z: edge.z + dir.z * away })
 }
+
+// The point on the line behind the centre, at the depth of p.
+fn back_line(centre: Spot, dir: Spot, p: Spot) -> Spot {
+    Spot {
+        x: if dir.x != 0.0 { p.x } else { centre.x },
+        z: if dir.z != 0.0 { p.z } else { centre.z },
+    }
+}
+
+fn along_dir(dir: Spot, p: Spot) -> f32 { dir.x * p.x + dir.z * p.z }
+
+fn across_dir(dir: Spot, p: Spot) -> f32 { dir.z * p.x - dir.x * p.z }
 
 // The seated guest sits on the first chair and faces its table.
 pub fn guest(inn: rules.place_gen.GeneratedPlace) -> Spot {
@@ -73,8 +118,13 @@ pub fn guest_yaw(inn: rules.place_gen.GeneratedPlace) -> f32 {
     0.0
 }
 
-// The player talks to Brenna from the customer side, south of the bar.
-pub fn near_brenna(inn: rules.place_gen.GeneratedPlace, p: Spot) -> bool {
-    let b = bar(inn)
-    p.z < b.z0 && p.z > b.z0 - 1.6 && p.x > b.x0 && p.x < b.x1
+// The player talks to the serving stranger from the approach side of the serving fixture.
+pub fn near_serving_spot(place: rules.place_gen.GeneratedPlace, p: Spot) -> bool {
+    let .Some(_) = place.serving_stranger else { return false }
+    let target = rules.fixture_walk.serving_destination(place)
+    let .Some(d) = rules.fixture_walk.destination(place, target) else { return false }
+    let .Some(f) = rules.fixture_walk.drawn(place, target) else { return false }
+    let size = rules.place_gen.side_size(f, d.approach)
+    let local = rules.place_gen.toward_side(f, d.approach, p)
+    local.z > size.z && local.z < size.z + 1.6 && local.x > -size.x && local.x < size.x
 }

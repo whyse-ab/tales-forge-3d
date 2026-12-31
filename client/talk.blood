@@ -1,11 +1,12 @@
 // The talk bridge between the browser and the game, and the arrivals at fixtures.
 namespace client.talk
 
-// The player talks to Brenna at the bar, or beside her after she leaves the bar.
-pub fn near_keeper(g: client.Game) -> bool {
-    if g.place.clearing.active { return false }
-    if rules.place.near_brenna(g.place, g.player.spot) { return true }
-    g.talk.live && g.keeper.phase != .Standing && rules.fixture_walk.distance(g.player.spot, g.keeper.spot) <= 2.0
+// The player talks to the serving stranger at the serving fixture, or beside the stranger after the stranger leaves it.
+pub fn can_talk(g: client.Game) -> bool {
+    match g.stranger {
+        .Some(st) => rules.fixture_walk.can_talk(g.place, g.player.spot, st.walk, g.talk.live)
+        .None => false
+    }
 }
 
 @export("command")
@@ -13,18 +14,32 @@ pub fn command(h: u64, character: [u8], command: [u8]) -> u32 {
     let g = std.hot.box_take<client.Game>(h)
     let who = std.text.from_utf8_lossy(character)
     let line = std.text.from_utf8_lossy(command)
-    let started = g.talk.live && rules.fixture_walk.receive(mut g.keeper, g.place, who, line)
+    let started = match g.stranger.take() {
+        .Some(st) => {
+            let received = g.talk.live && rules.fixture_walk.receive(mut st.walk, g.place, who, line)
+            g.stranger = .Some(move st)
+            received
+        }
+        .None => false
+    }
     std.hot.box_put<client.Game>(h, move g)
     if started { 1 } else { 0 }
 }
 
-// Returns the fixture of an arrival once: 0 = no arrival, 1 = hearth, 2 = bar counter.
-// who: 0 = the player, 1 = the keeper.
+// Returns the fixture of an arrival once: 0 = no arrival, otherwise the index in the place's destination list, plus 1.
+// who: 0 = the player, 1 = the serving stranger.
 @export("take_arrival")
 pub fn take_arrival(h: u64, who: u32) -> u32 {
     let g = std.hot.box_take<client.Game>(h)
     let target: rules.walk.Target = if who == 1 {
-        rules.walk.take_arrival(mut g.keeper)
+        match g.stranger.take() {
+            .Some(st) => {
+                let arrival = rules.walk.take_arrival(mut st.walk)
+                g.stranger = .Some(move st)
+                arrival
+            }
+            .None => .None
+        }
     } else {
         rules.walk.take_arrival(mut g.player)
     }
@@ -33,10 +48,10 @@ pub fn take_arrival(h: u64, who: u32) -> u32 {
     if live { rules.fixture_walk.code(target) } else { 0 }
 }
 
-@export("near_brenna")
-pub fn near_brenna(h: u64) -> u32 {
+@export("near_stranger")
+pub fn near_stranger(h: u64) -> u32 {
     let g = std.hot.box_take<client.Game>(h)
-    let near = if near_keeper(g) { 1 } else { 0 }
+    let near = if can_talk(g) { 1 } else { 0 }
     std.hot.box_put<client.Game>(h, move g)
     near
 }
@@ -52,7 +67,7 @@ pub fn set_live(h: u64, live: u32) {
 pub fn talk_start(h: u64) -> u32 {
     let g = std.hot.box_take<client.Game>(h)
     let before = g.talk.phase
-    g.talk.near = near_keeper(g)
+    g.talk.near = can_talk(g)
     g.talk = rules.talk.start_live(g.talk)
     let started = if !(before is .Waiting) && g.talk.phase is .Waiting { 1 } else { 0 }
     std.hot.box_put<client.Game>(h, move g)
@@ -73,9 +88,39 @@ pub fn talk_fail(h: u64) -> u32 {
 fn finish_talk(h: u64, fallback: bool) -> u32 {
     let g = std.hot.box_take<client.Game>(h)
     let waiting = g.talk.phase is .Waiting
-    g.talk.near = near_keeper(g)
+    g.talk.near = can_talk(g)
     g.talk = if fallback { rules.talk.receive_fallback(g.talk) } else { rules.talk.receive_reply(g.talk) }
     let shown = if waiting && g.talk.phase is .Showing { 1 } else { 0 }
     std.hot.box_put<client.Game>(h, move g)
     shown
+}
+
+@derive(std.Json)
+struct BridgeData {
+    serving_stranger: Option<str>
+    fixtures: Vec<str>
+    text: rules.place_gen.PlaceText
+}
+
+// Copies the place data for the browser as JSON. Returns the number of bytes of the whole text.
+@export("place_data")
+pub fn place_data(h: u64, mut out: [u8]) -> u32 {
+    let g = std.hot.box_take<client.Game>(h)
+    let fixtures: Vec<str> = []
+    for d in g.place.destinations {
+        fixtures.push(d.go.clone())
+    }
+    let data = BridgeData {
+        serving_stranger: g.place.serving_stranger.clone(),
+        fixtures: move fixtures,
+        text: g.place.text.clone(),
+    }
+    let bytes = std.bytes.of_str(std.json.encode(data))
+    if out.len() >= bytes.len() {
+        for i in 0..bytes.len() {
+            out[i] = bytes[i]
+        }
+    }
+    std.hot.box_put<client.Game>(h, move g)
+    bytes.len().to_u32()
 }

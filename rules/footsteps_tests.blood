@@ -389,13 +389,22 @@ priv fn advance(mut watch: Watch, mut f: Footsteps, look: rules.characters.Look,
     }
 }
 
+// The destination with this stable id in the Valley Inn.
+fn valley_fixture(inn: rules.place_gen.GeneratedPlace, id: str) -> rules.walk.Target {
+    for i in 0..inn.destinations.len() {
+        if inn.destinations[i].id == id { return rules.walk.Target.Fixture(i) }
+    }
+    assert false
+    .None
+}
+
 test "a steady walk across the inn keeps hips high and feet within reach" {
     let dt = 1.0f32 / 60.0
     let inn = rules.place.default_inn()
     for look in [rules.characters.player_look(), rules.characters.brenna_look(1)] {
         let start = rules.place.player_start(inn)
         let w = rules.walk.new(start, 3.1416)
-        let path = rules.fixture_walk.plan(inn, start, .BarCounter)
+        let path = rules.fixture_walk.plan(inn, start, valley_fixture(inn, "bar_counter"))
         assert path.found
         rules.walk.begin(mut w, inn, move path, .None)
         let f = rules.characters.new_footsteps(w.spot.x, w.spot.z, w.yaw, look)
