@@ -566,6 +566,26 @@ def upright_walk(local):
     return local
 
 
+def relaxed_walk_arms(local):
+    """Swings both walking arms equally against the legs and keeps the hands beside the body."""
+    local = list(local)
+    p = positions(local)
+    legs = []
+    for thigh in (10, 13):
+        v = v_sub(p[thigh + 2], p[thigh])
+        legs.append(math.atan2(v[2], -v[1]))
+    # Forward angle of the left arm. The right arm mirrors this angle.
+    swing = -0.35 * (legs[0] - legs[1])
+    chest_inv = m_T(world_rotations(local)[2])
+    for upper, sign in ((4, 1.0), (7, -1.0)):
+        forward = sign * swing
+        local[upper] = m_mul(chest_inv, rx(-forward))
+        # The cloak already bends the forearm forward, so a small elbow bend keeps the hand low.
+        local[upper + 1] = rx(-math.radians(8.0) - 0.2 * max(0.0, forward))
+        local[upper + 2] = m_id()
+    return local
+
+
 def close_idle_loop(extended):
     """Spreads the drift from the first frame to the closing frame across the idle loop."""
     e = fix_euler_flips([[mat_to_euler_yxz(m) for m in frame] for frame in extended])
@@ -653,7 +673,7 @@ def convert_clip(name, source_id, rel_path, sha256, start_30, end_30, is_walk):
         local_rot_frames.append(retarget_local_rotations(mapped, B, remove_root_yaw=True))
 
     if is_walk:
-        local_rot_frames = [upright_walk(local) for local in local_rot_frames]
+        local_rot_frames = [relaxed_walk_arms(upright_walk(local)) for local in local_rot_frames]
     else:
         _, _, end_lr = eval_bvh_frame(joints, frames[1 + end_30 * DECIMATE])
         closing = retarget_local_rotations(map_local_rotations(joints, end_lr), B, remove_root_yaw=True)

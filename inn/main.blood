@@ -570,7 +570,7 @@ fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
         let look = if g.gait_brenna { rules.characters.brenna_look(g.seed) } else { rules.characters.player_look() }
         let f = (g.gait_phase * clip.frames.to_f32()).to_u64() % clip.frames
         let pose = rules.motion_clips.pose_at(clip, f, g.player.spot.x, g.player.spot.z, g.player.yaw, look)
-        rules.characters.build_standing(mut out, pose, look, mut characters)
+        rules.characters.build_standing(mut out, pose, look, mut characters, g.gait_change == 3)
         return (move out, move characters)
     }
     let arms = rules.footsteps.arm_swing(g.player_steps)

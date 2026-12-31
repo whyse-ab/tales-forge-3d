@@ -344,9 +344,9 @@ pub fn walking_pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, 
 
 // Shifts the lower part of a skirt or apron with the boot on the same side.
 // The cloth stays fixed at the waist.
-priv fn skirt_hem(mut out: Vec<f32>, start: u64, world: [rules.skeleton.BoneTransform], scale: f32, look: Look) {
+priv fn skirt_hem(mut out: Vec<f32>, start: u64, world: [rules.skeleton.BoneTransform], scale: f32, look: Look, walk_clip: bool = false) {
     let hips = world[rules.skeleton.HIPS]
-    if hips.origin.y >= rules.character_surface.HIP_Y * scale + world[rules.skeleton.ROOT].origin.y - 0.000001 {
+    if !walk_clip && hips.origin.y >= rules.character_surface.HIP_Y * scale + world[rules.skeleton.ROOT].origin.y - 0.000001 {
         return
     }
     let root = world[rules.skeleton.ROOT]
@@ -367,7 +367,19 @@ priv fn skirt_hem(mut out: Vec<f32>, start: u64, world: [rules.skeleton.BoneTran
         let lateral = (dx * root.right.x + dz * root.right.z) / std.f32.max(half * 2.0, 0.0001)
         let right = std.f32.clamp(0.5 + lateral * 0.5, 0.0, 1.0)
         out[k] += w * 0.6 * std.f32.lerp(ldx, rdx, right)
-        out[k + 2] += w * 0.6 * std.f32.lerp(ldz, rdz, right)
+        if walk_clip {
+            // The forward boot pushes the front of the hem, and the back boot pulls the back.
+            let lf = ldx * root.forward.x + ldz * root.forward.z
+            let rf = rdx * root.forward.x + rdz * root.forward.z
+            let along = dx * root.forward.x + dz * root.forward.z
+            let half_depth = 0.18 * body_depth(look.build_width) * scale
+            let front = std.f32.clamp(0.5 + along / (2.0 * half_depth), 0.0, 1.0)
+            let shift = w * std.f32.lerp(std.f32.min(lf, rf), std.f32.max(lf, rf), front)
+            out[k] += shift * root.forward.x
+            out[k + 2] += shift * root.forward.z
+        } else {
+            out[k + 2] += w * 0.6 * std.f32.lerp(ldz, rdz, right)
+        }
     }
 }
 
@@ -386,6 +398,7 @@ pub fn build_standing(
     pose: [rules.skeleton.Joint],
     look: Look,
     mut characters: Vec<Character>,
+    walk_clip: bool = false,
 ) {
     let begin = out.len()
     let scale = scale_of(look.stature)
@@ -404,7 +417,7 @@ pub fn build_standing(
         attached_part(mut out, world[rules.skeleton.HIPS], scale, .Skirt,
             rules.mesh.v3(0.0, 0.38 - rules.character_surface.HIP_Y, 0.0),
             rules.mesh.v3(0.46 * width, 0.68, 0.40 * depth), look.dress, rules.mesh.DRESS)
-        skirt_hem(mut out, skirt_start, world, scale, look)
+        skirt_hem(mut out, skirt_start, world, scale, look, walk_clip)
         let left_boot_local = rules.mesh.v3(0.0, -0.045, 0.15 * depth)
         let right_boot_local = rules.mesh.v3(0.0, -0.045, 0.15 * depth)
         attached_part(mut out, world[rules.skeleton.LEFT_FOOT], scale, .Boot, left_boot_local, rules.mesh.v3(0.11 * limb, 0.09, 0.22), boots)
@@ -449,7 +462,7 @@ pub fn build_standing(
     }
     rules.skeleton.transform_mesh(mut out, shell_start, chest_tf, scale)
     if look.skirt && look.apron {
-        skirt_hem(mut out, shell_start, world, scale, look)
+        skirt_hem(mut out, shell_start, world, scale, look, walk_clip)
     }
 
     // Arms split at the elbow into upper arm, forearm and hand.
