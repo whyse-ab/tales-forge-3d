@@ -2,13 +2,16 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'bobby/**']
     tags: ['v*']
   pull_request:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
       - name: Install clang and wasm-ld
@@ -20,8 +23,34 @@ jobs:
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Build and test
         run: ./build.sh
+      - name: Label the build
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/bobby/'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          label="${GITHUB_SHA:0:7}"
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            pr=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" --jq '.[0].number // empty')
+            if [ -n "$pr" ]; then
+              label="$label · PR $pr"
+            else
+              label="$label · $GITHUB_REF_NAME"
+            fi
+          fi
+          LABEL="$label" python3 - <<'PY'
+          import html, os
+          from pathlib import Path
+
+          page = Path("web/index.html")
+          text = page.read_text()
+          old = '<div id="fps"></div>'
+          if text.count(old) != 1:
+              raise SystemExit("Expected one HUD element in web/index.html")
+          label = html.escape(os.environ["LABEL"], quote=True)
+          page.write_text(text.replace(old, f'<div id="fps" data-build="{label}">{label}</div>'))
+          PY
       - name: Upload the site
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/bobby/'))
         uses: actions/upload-artifact@v7
         with:
           name: web
@@ -29,12 +58,16 @@ jobs:
           if-no-files-found: error
 
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/bobby/'))
     needs: build
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: true
     permissions:
       pages: write
       id-token: write
+      statuses: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -48,6 +81,16 @@ jobs:
           path: web
       - id: deployment
         uses: actions/deploy-pages@v5
+      - name: Set the Pages status
+        if: startsWith(github.ref, 'refs/heads/bobby/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f state=success \
+            -f context=pages \
+            -f description="The build is live on GitHub Pages" \
+            -f target_url="https://whyse-ab.github.io/tales-forge-3d/"
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')

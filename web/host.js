@@ -851,6 +851,7 @@ function frame(now) {
     let counter = window.innStats.fps + " fps · CPU " + avgMs.toFixed(1) + " ms · " + gpuText +
       " · " + triangles + " triangles · " + drawCalls + " draw calls";
     if (stress) counter += shadowComparison(gpuPasses, avgMs);
+    if (fpsBox.dataset.build) counter += " · " + fpsBox.dataset.build;
     fpsBox.textContent = counter;
     frames = 0;
     frameTimeSum = 0;
