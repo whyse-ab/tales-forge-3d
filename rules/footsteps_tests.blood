@@ -126,7 +126,13 @@ test "stride length times step rate equals distance walked at player and stress 
         let rate = strides / elapsed
         let walked = distances[last] - distances[first]
         assert std.f32.abs(footfall * rate * elapsed - walked) < SLIDE_TOLERANCE
-        assert std.f32.abs(footfall - 2.0 * rules.footsteps.STEP * f.scale) < SLIDE_TOLERANCE
+        assert std.f32.abs(footfall - 2.0 * rules.footsteps.step_length(f.scale, speed)) < SLIDE_TOLERANCE
+        let step = footfall * 0.5
+        if speed == 2.6 {
+            assert step >= 0.60 && step <= 0.70
+        } else {
+            assert step < 0.60
+        }
     }
 }
 

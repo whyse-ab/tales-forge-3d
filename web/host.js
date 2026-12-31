@@ -43,7 +43,7 @@ let gaitFrame = {
   brenna: params.get("character") === "brenna",
 };
 assets.set("gait", (exports, game, seed, light) => {
-  exports.inn_gait(game, gaitFrame.phase, gaitFrame.brenna ? 1 : 0);
+  exports.inn_gait(game, gaitFrame.phase, gaitFrame.brenna ? 1 : 0, gaitFrame.change ?? 0);
   exports.inn_review(game, seed, light === "neutral" ? 1 : 0, gaitFrame.view);
 });
 
@@ -864,9 +864,9 @@ window.innDebug = {
   x: () => e.inn_x(game),
   z: () => e.inn_z(game),
   phase: () => e.inn_phase(game),
-  gait: (view, phase) => {
+  gait: (view, phase, change = 0) => {
     if (!review || assetName !== "gait") throw new Error("Open the gait review view first.");
-    gaitFrame = { ...gaitFrame, view: gaitViews.get(view) ?? gaitFrame.view, phase: phase ?? gaitFrame.phase };
+    gaitFrame = { ...gaitFrame, view: gaitViews.get(view) ?? gaitFrame.view, phase: phase ?? gaitFrame.phase, change };
     drawReview();
     return {
       image: canvas.toDataURL("image/png"),

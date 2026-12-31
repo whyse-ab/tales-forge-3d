@@ -1,7 +1,7 @@
 // The browser entry: keeps the game state, steps it each frame and draws the space.
 namespace inn
 
-const SPEED: f32 = 2.6
+const SPEED: f32 = rules.footsteps.WALK_SPEED
 
 pub struct Game {
     place: rules.place_gen.GeneratedPlace
@@ -13,6 +13,7 @@ pub struct Game {
     keeper_steps: rules.footsteps.Footsteps
     stress_steps: Vec<rules.footsteps.Footsteps> = []
     gait_phase: f32 = 0.0
+    gait_change: u32 = 0
     talks: u64
     keys: u32
     focus: rules.place.Spot
@@ -792,11 +793,13 @@ fn drawn_camera(g: Game) -> rules.camera.Cam {
 }
 
 // Chooses the point in the stride, from 0 to 1, and the character of the gait review.
+// change: 0 = steady walk, 1 = start, 2 = stop.
 @export("inn_gait")
-pub fn inn_gait(h: u64, phase: f32, brenna: u32) {
+pub fn inn_gait(h: u64, phase: f32, brenna: u32, change: u32) {
     let g = std.hot.box_take<Game>(h)
     g.gait_phase = std.f32.clamp(phase, 0.0, 1.0)
     g.gait_brenna = brenna != 0
+    g.gait_change = change
     std.hot.box_put<Game>(h, move g)
 }
 
@@ -849,11 +852,16 @@ pub fn inn_review(h: u64, seed: u32, neutral: u32, view: u32) {
         let look = if g.gait_brenna { rules.characters.brenna_look(g.seed) } else { rules.characters.player_look() }
         let scale = rules.characters.scale_of(look.stature)
         // The camera stays fixed while the character walks across one full stride.
-        let offset = (g.gait_phase - 0.5) * 2.0 * rules.footsteps.STEP * scale
+        let offset = (g.gait_phase - 0.5) * 2.0 * rules.footsteps.step_length(scale, SPEED)
         let at = rules.place.Spot { x: spot.x + std.f32.sin(walk_yaw) * offset, z: spot.z + std.f32.cos(walk_yaw) * offset }
         g.player.spot = at
         g.player.yaw = walk_yaw
-        let review_steps = rules.footsteps.review(at.x, at.z, walk_yaw, scale, look.build_width, g.gait_phase)
+        let review_steps = if g.gait_change == 0 {
+            rules.footsteps.review(at.x, at.z, walk_yaw, scale, look.build_width, g.gait_phase)
+        } else {
+            rules.footsteps.review_change(spot.x, spot.z, walk_yaw, scale, look.build_width, g.gait_phase, g.gait_change == 2)
+        }
+        g.player.spot = rules.place.Spot { x: review_steps.x, z: review_steps.z }
         if g.gait_brenna {
             g.keeper.spot = at
             g.keeper.yaw = walk_yaw

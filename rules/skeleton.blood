@@ -394,11 +394,12 @@ pub fn reach_feet(mut pose: Vec<Joint>, plan: BodyPlan, scale: f32, left: rules.
     let hip0 = transform_point(frame, rules.mesh.v3(plan.bones[LEFT_THIGH].rest.x, hip_y, 0.0), 1.0)
     let hip1 = transform_point(frame, rules.mesh.v3(plan.bones[RIGHT_THIGH].rest.x, hip_y, 0.0), 1.0)
     let hips = [hip0, hip1]
-    let reach = plan.bones[LEFT_THIGH].length + plan.bones[LEFT_SHIN].length - 0.004 * scale
-    let drop = HIP_DROP * scale * amount
+    // Lower the hips only as far as the legs need to reach the feet with a small bend.
+    let reach = plan.bones[LEFT_THIGH].length + plan.bones[LEFT_SHIN].length - 0.004 * scale * amount
+    let drop = 0.0f32
     for i in 0u64..2u64 {
         let needed = hips[i].y - hip_room(hips[i], ankles[i], reach)
-        drop = std.f32.max(drop, std.f32.min(needed, 0.09 * scale))
+        drop = std.f32.max(drop, needed)
     }
     put(mut pose, HIPS, 0.0, 0.0, 0.0, rules.mesh.v3(0.0, -drop, 0.0))
     let yaws = [left_yaw, right_yaw]
@@ -422,6 +423,3 @@ pub fn reach_feet(mut pose: Vec<Joint>, plan: BodyPlan, scale: f32, left: rules.
         orient(mut pose, foot, lower, flat)
     }
 }
-
-// Lowers the hips by this much in a full walk, in reference units.
-pub const HIP_DROP: f32 = 0.036

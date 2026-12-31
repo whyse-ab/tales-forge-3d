@@ -54,7 +54,7 @@ test "turning one bone moves only the parts attached to it" {
                 moved += 1
                 // Every moved vertex must belong to the left lower leg or left boot (x < 0, y below knee).
                 assert a[k] < 0.02
-                if a[k + 1] > 0.35 {
+                if a[k + 1] > (rules.character_surface.HIP_Y - rules.character_surface.THIGH_LENGTH + 0.04) * rules.characters.scale_of(look.stature) {
                     upper_moved += 1
                 }
             } else {

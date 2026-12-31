@@ -416,8 +416,8 @@ pub fn build_standing(
             let thigh_bone = if side < 0.0 { rules.skeleton.LEFT_THIGH } else { rules.skeleton.RIGHT_THIGH }
             let shin_bone = if side < 0.0 { rules.skeleton.LEFT_SHIN } else { rules.skeleton.RIGHT_SHIN }
             let foot_bone = if side < 0.0 { rules.skeleton.LEFT_FOOT } else { rules.skeleton.RIGHT_FOOT }
-            attached_part(mut out, world[thigh_bone], scale, .Limb, rules.mesh.v3(0.0, -0.055, 0.0), rules.mesh.v3(0.115 * limb, 0.21, 0.12 * limb), 0x3a3028)
-            attached_part(mut out, world[shin_bone], scale, .Limb, rules.mesh.v3(0.0, -0.08, 0.0), rules.mesh.v3(0.108 * limb, 0.20, 0.112 * limb), 0x3a3028)
+            attached_part(mut out, world[thigh_bone], scale, .Limb, rules.mesh.v3(0.0, -rules.character_surface.THIGH_LENGTH * 0.5, 0.0), rules.mesh.v3(0.115 * limb, rules.character_surface.THIGH_LENGTH + 0.06, 0.12 * limb), 0x3a3028)
+            attached_part(mut out, world[shin_bone], scale, .Limb, rules.mesh.v3(0.0, -rules.character_surface.SHIN_LENGTH * 0.5 - 0.01, 0.0), rules.mesh.v3(0.108 * limb, rules.character_surface.SHIN_LENGTH + 0.06, 0.112 * limb), 0x3a3028)
             attached_part(mut out, world[foot_bone], scale, .Boot, rules.mesh.v3(0.0, -0.04, 0.035), rules.mesh.v3(0.11 * limb, 0.10, 0.22), boots)
             let sole = rules.skeleton.transform_point(world[foot_bone], rules.mesh.v3(0.0, -0.09, 0.035), scale)
             if side < 0.0 {

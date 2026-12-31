@@ -254,12 +254,26 @@ try {
     tiles.push({ image: "data:image/png;base64," + shot.data, label: name + " / seed " + seed + extreme + " / " + light });
   }
 
-  // Three strips of eight frames, evenly spaced over one full stride.
+  // Strips of eight frames: full strides, then the player starting and stopping.
   const gait = [];
   if (!process.argv[2] || process.argv[2] === "gait") {
-    for (const [view, title] of [["side", "Side view, close"], ["front", "Front view, close"], ["play", "Play camera, middle zoom"]]) {
+    const onlyBrenna = process.argv[2] === "gait" && process.argv[3] === "brenna";
+    const strips = [
+      { view: "side", title: "Side view, close", brenna: onlyBrenna },
+      { view: "front", title: "Front view, close", brenna: onlyBrenna },
+      { view: "play", title: "Play camera, middle zoom", brenna: onlyBrenna },
+    ];
+    if (!onlyBrenna) {
+      strips.push(
+        { view: "side", title: "Side view, close", brenna: true },
+        { view: "front", title: "Front view, close", brenna: true },
+        { view: "side", title: "Starting, side view", brenna: false, change: 1 },
+        { view: "side", title: "Stopping, side view", brenna: false, change: 2 },
+      );
+    }
+    for (const { view, title, brenna, change = 0 } of strips) {
       const query = { asset: "gait", seed: "1", light: "neutral", view };
-      if (process.argv[2] === "gait" && process.argv[3] === "brenna") query.character = "brenna";
+      if (brenna) query.character = "brenna";
       const url = base + "/?" + new URLSearchParams(query);
       await send("Page.navigate", { url });
       await until(async () => {
@@ -275,7 +289,10 @@ try {
       }, url);
       const frames = [];
       for (let i = 0; i < 8; i++) {
-        frames.push(await evaluate("window.innDebug.gait(" + JSON.stringify(view) + ", " + i / 8 + ")"));
+        const phase = change ? i / 7 : i / 8;
+        const frame = await evaluate("window.innDebug.gait(" + JSON.stringify(view) + ", " + phase + ", " + change + ")");
+        if (change) frame.label = (phase * (change === 2 ? 0.50 : 0.35)).toFixed(2) + " s";
+        frames.push(frame);
       }
       gait.push({ title, frames });
     }
@@ -483,7 +500,7 @@ try {
           ctx.fillStyle = "#ffffff";
           ctx.font = "20px sans-serif";
           ctx.textBaseline = "middle";
-          ctx.fillText(character + " / Frame " + (i + 1), x + 12, topImage + fh + 18);
+          ctx.fillText(character + " / " + (frame.label ?? "Frame " + (i + 1)), x + 12, topImage + fh + 18);
         }
       }
     }
