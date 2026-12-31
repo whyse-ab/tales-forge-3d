@@ -451,8 +451,14 @@ test "Brenna walking to the hearth uses the woman walk and keeps her boots on th
             for b in 1u64..10u64 {
                 for c in 0u64..3u64 {
                     let rest = m.idle * angle(idle[b], c) + m.slow * angle(slow[b], c) + m.run * angle(run[b], c)
-                    let own = rest + m.walk * angle(woman[b], c)
-                    let other = rest + m.walk * angle(man[b], c)
+                    // Walking keeps the arms forward until the speed rises above walking speed.
+                    let back = if c == 0 && (b == rules.skeleton.LEFT_UPPER_ARM || b == rules.skeleton.RIGHT_UPPER_ARM) {
+                        rules.gait_curves_data.RUN_ARM_BACK * m.run * (1.0 - rules.gait_curves.run_amount(f.speed))
+                    } else {
+                        0.0f32
+                    }
+                    let own = rest + m.walk * angle(woman[b], c) - back
+                    let other = rest + m.walk * angle(man[b], c) - back
                     assert std.f32.abs(turn(angle(p[b], c), own)) < 0.001
                     apart = std.f32.max(apart, std.f32.abs(turn(angle(p[b], c), other)))
                 }

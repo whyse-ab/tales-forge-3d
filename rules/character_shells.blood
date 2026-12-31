@@ -450,6 +450,7 @@ pub fn cloak_shell(
     look: rules.characters.Look,
     seated: bool,
     sway: f32,
+    run: f32 = 0.0,
 ) {
     let cols: u64 = 15
     let inner_off = if seated { 0.010f32 } else { 0.012f32 }
@@ -478,7 +479,10 @@ pub fn cloak_shell(
         let cloak_z = 0.07 + (0.0475 * look.limb_size + 0.075) * spread + 0.06 * std.f32.max(0.0, d - 0.23)
         // The cloak opens at the sides below the elbows, leaving room for the swinging forearms.
         let open = smoothstep(0.20, 0.76, d)
-        let half_angle = 2.90 - (if seated { 1.25 } else { 1.85 }) * open
+        let drape = 2.90 - (if seated { 1.25 } else { 1.85 }) * open
+        // Running opens the cloak at the sides, leaving both arms free.
+        let side_open = run * smoothstep(0.10, 0.54, d)
+        let half_angle = drape + (std.f32.min(drape, 1.05) - drape) * side_open
         for c in 0..cols {
             let u = c.to_f32() / (cols - 1).to_f32()
             let phi = std.f32.PI - half_angle + 2.0 * half_angle * u

@@ -118,6 +118,7 @@ ACTION_CLIPS = [
 
 REFERENCE_HEIGHT = 1.573
 RUN_STRIDE_FACTOR = 1.25
+RUN_ARM_BACK = math.radians(45.0)
 MAN_STATURE = 1.75
 WOMAN_STATURE = 1.65
 
@@ -661,7 +662,7 @@ def relaxed_walk_arms(local, name="walk"):
     # The runner pumps bent arms; the woman swings her softer arms beside her skirt.
     gain, elbow, outward = 0.35, 8.0, 0.0
     if name == "run":
-        gain, elbow, outward = 0.70, 75.0, 5.0
+        gain, elbow, outward = 0.55, 80.0, 10.0
     elif name == "woman_walk":
         gain, elbow, outward = 0.30, 18.0, 16.0
     # Forward angle of the left arm. The right arm mirrors this angle.
@@ -669,12 +670,17 @@ def relaxed_walk_arms(local, name="walk"):
     chest_inv = m_T(world_rotations(local)[2])
     for upper, sign in ((4, 1.0), (7, -1.0)):
         forward = sign * swing
+        # A small elbow bend keeps the walking hand low.
+        bend = math.radians(elbow) + 0.2 * max(0.0, forward)
+        if name == "run":
+            # Nearly right-angle elbows pump both hands low, and each arm goes back behind its hip.
+            bend = math.radians(elbow)
+            forward -= RUN_ARM_BACK
         arm = rx(-forward)
         if outward:
             arm = m_mul(rz(-sign * math.radians(outward)), arm)
         local[upper] = m_mul(chest_inv, arm)
-        # A small elbow bend keeps the walking hand low.
-        local[upper + 1] = rx(-math.radians(elbow) - 0.2 * max(0.0, forward))
+        local[upper + 1] = rx(-bend)
         local[upper + 2] = m_id()
     return local
 
@@ -1104,6 +1110,8 @@ def generate_blood(clips: list[dict]) -> str:
                 lines.extend([
                     "// Flight adds distance to the short, quick steps of the captured run.",
                     f"pub const RUN_STRIDE_FACTOR: f32 = {fmt_f32(RUN_STRIDE_FACTOR)}",
+                    "// Backward shift of each running upper arm, in radians.",
+                    f"pub const RUN_ARM_BACK: f32 = {fmt_f32(RUN_ARM_BACK)}",
                     "// Part of a stride in which one running foot is off the floor.",
                     f"pub const RUN_SWING_SHARE: f32 = {fmt_f32(clip['swing_share'])}",
                     "",
