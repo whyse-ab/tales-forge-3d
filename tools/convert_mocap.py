@@ -117,6 +117,7 @@ ACTION_CLIPS = [
 ]
 
 REFERENCE_HEIGHT = 1.573
+RUN_STRIDE_FACTOR = 1.25
 MAN_STATURE = 1.75
 WOMAN_STATURE = 1.65
 
@@ -1101,6 +1102,8 @@ def generate_blood(clips: list[dict]) -> str:
         if name != "idle":
             if name == "run":
                 lines.extend([
+                    "// Flight adds distance to the short, quick steps of the captured run.",
+                    f"pub const RUN_STRIDE_FACTOR: f32 = {fmt_f32(RUN_STRIDE_FACTOR)}",
                     "// Part of a stride in which one running foot is off the floor.",
                     f"pub const RUN_SWING_SHARE: f32 = {fmt_f32(clip['swing_share'])}",
                     "",

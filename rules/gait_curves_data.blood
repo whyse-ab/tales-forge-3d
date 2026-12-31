@@ -212,6 +212,8 @@ pub const RUN: [f32; 561] = [
     0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
 ]
 
+// Flight adds distance to the short, quick steps of the captured run.
+pub const RUN_STRIDE_FACTOR: f32 = 1.25
 // Part of a stride in which one running foot is off the floor.
 pub const RUN_SWING_SHARE: f32 = 0.71591
 

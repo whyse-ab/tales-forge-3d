@@ -52,3 +52,9 @@
 - rules/gait_source_tests.blood stores the corrected source frames for the fit-error test only. The release build leaves this test data out.
 - python3 tools/convert_mocap.py --check verifies both generated files. CI also verifies that two runs produce identical files.
 - The CMU credit and licence choices from #91 and #95 remain.
+
+## Run recording (#104)
+
+- The run is fitted to CMU clip 139_10, frames [160..171), rather than the alternative 104_01.
+- 139_10 loops cleanly at 3.6474 m/s and has a clean flight phase: each foot swings for 0.71591 of the stride (RUN_SWING_SHARE), leaving both feet off the floor between steps.
+- RUN_STRIDE_FACTOR (1.25) in rules/gait_curves_data.blood lengthens the captured run stride so flight covers more ground than the walk.

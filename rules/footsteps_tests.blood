@@ -83,8 +83,8 @@ test "stride length times step rate equals distance walked at player and stress 
     let dt = 1.0f32 / 60.0
     let stress = rules.stress.generate(1, 0, 1.0, false)
     let walker = stress.walkers[1]
-    let slow = walker.radius * walker.speed
-    for speed in [rules.gait_curves_data.WALK_SPEED, slow] {
+    let stress_speed = walker.radius * walker.speed
+    for speed in [rules.gait_curves_data.SLOW_WALK_SPEED, rules.gait_curves_data.WALK_SPEED, stress_speed] {
         let look = rules.characters.player_look()
         let f = rules.characters.new_footsteps(0.0, 0.0, 0.0, look)
         let landings: Vec<f32> = []
@@ -111,8 +111,13 @@ test "stride length times step rate equals distance walked at player and stress 
                     times.push((lo + hi) * 0.5 / speed)
                 }
             }
-            // The feet alternate: both feet are never in the air together.
-            assert !(f.feet[0].swinging && f.feet[1].swinging)
+            // At or below walking speed, both feet are never in the air together.
+            if speed <= rules.footsteps.WALK_SPEED {
+                assert !(f.feet[0].swinging && f.feet[1].swinging)
+            } else {
+                let p = rules.characters.walking_pose(f, f.x, f.z, f.yaw, 0.0, 0.0, 0.0, look)
+                assert rules.gait_curves.lowest_boot_y(p, look) <= 0.005
+            }
         }
         // Compare successive full strides of the same foot after the first stride.
         assert landings.len() >= 8
@@ -130,8 +135,10 @@ test "stride length times step rate equals distance walked at player and stress 
         let step = footfall * 0.5
         if speed == rules.gait_curves_data.WALK_SPEED {
             assert std.f32.abs(step - 0.98566 * f.scale * 0.5) < 0.001
-        } else {
+        } else if speed < rules.gait_curves_data.WALK_SPEED {
             assert step < 0.98566 * f.scale * 0.5
+        } else {
+            assert step > 0.98566 * f.scale * 0.5
         }
     }
 }

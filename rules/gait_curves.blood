@@ -40,7 +40,7 @@ priv fn gait_stride(gait: Gait) -> f32 {
         .Walk => rules.gait_curves_data.WALK_STRIDE,
         .WomanWalk => rules.gait_curves_data.WOMAN_WALK_STRIDE,
         // Flight adds distance to the short, quick steps of the captured run.
-        .Run => rules.gait_curves_data.RUN_STRIDE * 1.25,
+        .Run => rules.gait_curves_data.RUN_STRIDE * rules.gait_curves_data.RUN_STRIDE_FACTOR,
     }
 }
 
