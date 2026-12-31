@@ -1,0 +1,171 @@
+namespace rules.motion_clips_tests
+
+fn max_frame_diff(clip: rules.motion_clips.Clip, a: u64, b: u64) -> f32 {
+    let base_a = a * rules.motion_clips_data.FLOATS_PER_FRAME
+    let base_b = b * rules.motion_clips_data.FLOATS_PER_FRAME
+    let worst = 0.0f32
+    for bone in 1u64..rules.skeleton.HUMANOID_BONES {
+        for c in 0u64..3u64 {
+            let d = std.f32.abs(clip.data[base_a + bone * 3 + c] - clip.data[base_b + bone * 3 + c])
+            if d > worst {
+                worst = d
+            }
+        }
+    }
+    worst
+}
+
+test "walk and idle clips have valid metadata and stride" {
+    let w = rules.motion_clips.walk()
+    let id = rules.motion_clips.idle()
+    assert(w.fps == 30)
+    assert(id.fps == 30)
+    assert(w.frames > 10)
+    assert(id.frames > 10)
+    assert(w.data.len() == w.frames * rules.motion_clips_data.FLOATS_PER_FRAME)
+    assert(id.data.len() == id.frames * rules.motion_clips_data.FLOATS_PER_FRAME)
+    assert(w.stride > 0.7 && w.stride < 1.5)
+}
+
+test "walk and idle loop seams stay within the largest neighbouring-frame change" {
+    for clip in [rules.motion_clips.walk(), rules.motion_clips.idle()] {
+        let inner = 0.0f32
+        for f in 0u64..(clip.frames - 1) {
+            let d = max_frame_diff(clip, f, f + 1)
+            if d > inner {
+                inner = d
+            }
+        }
+        let seam = max_frame_diff(clip, clip.frames - 1, 0)
+        assert(seam <= inner)
+        // No joint flips: every bone turns by less than 20 degrees per 30 fps frame.
+        assert(inner < 0.35)
+    }
+}
+
+test "walk and idle keep feet on the floor for 1.75 m player and 1.65 m Brenna" {
+    let looks = [rules.characters.player_look(), rules.characters.brenna_look(1)]
+    for clip in [rules.motion_clips.walk(), rules.motion_clips.idle()] {
+        for look in looks {
+            for f in 0u64..clip.frames {
+                let pose = rules.motion_clips.pose_at(clip, f, 0.0, 0.0, 0.0, look)
+                let y = rules.motion_clips.lowest_boot_y(pose, look)
+                assert(y >= -0.0005)
+                assert(y <= 0.005)
+            }
+        }
+    }
+}
+
+test "walk stays upright and centred with feet hip-width apart" {
+    let w = rules.motion_clips.walk()
+    let look = rules.characters.player_look()
+    let scale = rules.characters.scale_of(look.stature)
+    let plan = rules.characters.body_plan(look)
+    for f in 0u64..w.frames {
+        let pose = rules.motion_clips.pose_at(w, f, 0.0, 0.0, 0.0, look)
+        let world = rules.skeleton.solve(plan, pose)
+        for bone in [rules.skeleton.HIPS, rules.skeleton.CHEST, rules.skeleton.HEAD] {
+            assert(std.f32.abs(world[bone].up.x) < 0.001)
+        }
+        assert(std.f32.abs(world[rules.skeleton.HEAD].origin.x) < 0.001)
+        assert(std.f32.abs(world[rules.skeleton.LEFT_FOOT].origin.x + rules.character_surface.HIP_X * scale) < 0.001)
+        assert(std.f32.abs(world[rules.skeleton.RIGHT_FOOT].origin.x - rules.character_surface.HIP_X * scale) < 0.001)
+    }
+}
+
+test "idle keeps both feet planted for 1.75 m player and 1.65 m Brenna" {
+    let id = rules.motion_clips.idle()
+    let looks = [rules.characters.player_look(), rules.characters.brenna_look(1)]
+    for look in looks {
+        let plan = rules.characters.body_plan(look)
+        let first = rules.skeleton.solve(plan, rules.motion_clips.pose_at(id, 0, 0.0, 0.0, 0.0, look))
+        for f in 0u64..id.frames {
+            let pose = rules.motion_clips.pose_at(id, f, 0.0, 0.0, 0.0, look)
+            let world = rules.skeleton.solve(plan, pose)
+            for bone in [rules.skeleton.LEFT_FOOT, rules.skeleton.RIGHT_FOOT] {
+                let y = rules.motion_clips.boot_y(pose, look, bone)
+                assert(y >= -0.0005 && y <= 0.005)
+                assert(std.f32.abs(world[bone].origin.x - first[bone].origin.x) < 0.001)
+                assert(std.f32.abs(world[bone].origin.z - first[bone].origin.z) < 0.001)
+            }
+        }
+    }
+}
+
+test "walk swings both arms low against the legs and close to the sides" {
+    let w = rules.motion_clips.walk()
+    let looks = [rules.characters.player_look(), rules.characters.brenna_look(1)]
+    for look in looks {
+        let scale = rules.characters.scale_of(look.stature)
+        let plan = rules.characters.body_plan(look)
+        let left_min = 100.0f32
+        let left_max = -100.0f32
+        let right_min = 100.0f32
+        let right_max = -100.0f32
+        for f in 0u64..w.frames {
+            let pose = rules.motion_clips.pose_at(w, f, 0.0, 0.0, 0.0, look)
+            let world = rules.skeleton.solve(plan, pose)
+            let legs = world[rules.skeleton.LEFT_FOOT].origin.z - world[rules.skeleton.RIGHT_FOOT].origin.z
+            let lh = world[rules.skeleton.LEFT_HAND].origin
+            let rh = world[rules.skeleton.RIGHT_HAND].origin
+            let ls = world[rules.skeleton.LEFT_UPPER_ARM].origin
+            let rs = world[rules.skeleton.RIGHT_UPPER_ARM].origin
+            let lz = (lh.z - ls.z) / scale
+            let rz = (rh.z - rs.z) / scale
+            assert(std.f32.abs(lh.x - ls.x) < 0.001)
+            assert(std.f32.abs(rh.x - rs.x) < 0.001)
+            assert((ls.y - lh.y) / scale > 0.48)
+            assert((rs.y - rh.y) / scale > 0.48)
+            // The left upper arm moves back when the left foot moves forward; the right upper arm mirrors it.
+            let lu = world[rules.skeleton.LEFT_FOREARM].origin.z - ls.z
+            let ru = world[rules.skeleton.RIGHT_FOREARM].origin.z - rs.z
+            if legs > 0.05 * scale {
+                assert(lu < 0.0 && ru > 0.0)
+            }
+            if legs < -0.05 * scale {
+                assert(lu > 0.0 && ru < 0.0)
+            }
+            left_min = std.f32.min(left_min, lz)
+            left_max = std.f32.max(left_max, lz)
+            right_min = std.f32.min(right_min, rz)
+            right_max = std.f32.max(right_max, rz)
+        }
+        assert(left_max - left_min > 0.25)
+        assert(right_max - right_min > 0.25)
+    }
+}
+
+test "walk clip moves Brenna's skirt hem over her boots" {
+    let w = rules.motion_clips.walk()
+    let look = rules.characters.brenna_look(1)
+    let scale = rules.characters.scale_of(look.stature)
+    let dress = rules.mesh.rgb(look.dress)
+    let timber = rules.mesh.rgb(rules.mesh.TIMBER)
+    for f in 0u64..w.frames {
+        let pose = rules.motion_clips.pose_at(w, f, 0.0, 0.0, 0.0, look)
+        let world = rules.skeleton.solve(rules.characters.body_plan(look), pose)
+        let hips = world[rules.skeleton.HIPS].origin.y
+        let out: Vec<f32> = []
+        let cs: Vec<rules.characters.Character> = []
+        rules.characters.build_standing(mut out, pose, look, mut cs, true)
+        let hem_back = 100.0f32
+        let hem_front = -100.0f32
+        let boot_back = 100.0f32
+        let boot_front = -100.0f32
+        for i in 0..(out.len() / rules.mesh.STRIDE) {
+            let k = i * rules.mesh.STRIDE
+            if (hips - out[k + 1]) / scale > 0.45 && out[k + 9] == rules.mesh.DRESS && std.f32.abs(out[k + 6] - dress.x) < 0.001 {
+                hem_back = std.f32.min(hem_back, out[k + 2])
+                hem_front = std.f32.max(hem_front, out[k + 2])
+            }
+            if out[k + 9] == rules.mesh.PLAIN && std.f32.abs(out[k + 6] - timber.x) < 0.001 && std.f32.abs(out[k + 7] - timber.y) < 0.001 && (hips - out[k + 1]) / scale > 0.25 {
+                boot_back = std.f32.min(boot_back, out[k + 2])
+                boot_front = std.f32.max(boot_front, out[k + 2])
+            }
+        }
+        assert(hem_front > hem_back && boot_front > boot_back)
+        assert((hem_back - boot_back) / scale < 0.04)
+        assert((boot_front - hem_front) / scale < 0.08)
+    }
+}

@@ -21,6 +21,15 @@ jobs:
           curl -fsSL https://blood-lang.org/install.sh -o /tmp/blood-install.sh
           sh /tmp/blood-install.sh --version 0.0.28
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Cache CMU motion capture files
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/tales-forge-3d/cmu-mocap
+          key: cmu-mocap-09a07f54f3bbb58797325f009282d0b2048a2871-${{ hashFiles('tools/convert_mocap.py') }}
+      - name: Check motion capture clips
+        run: |
+          python3 -m unittest tools/test_convert_mocap.py
+          python3 tools/convert_mocap.py --check
       - name: Build and test
         run: ./build.sh
       - name: Label the build

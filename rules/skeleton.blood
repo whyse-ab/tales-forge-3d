@@ -248,6 +248,11 @@ priv fn place(mut pose: Vec<Joint>, x: f32, z: f32, yaw: f32, turn: f32) {
     put(mut pose, HEAD, 0.0, wrap(turn))
 }
 
+// Sets one bone's local pose from clip data, within humanoid joint limits.
+pub fn set_joint(mut pose: Vec<Joint>, index: u64, pitch: f32, yaw: f32, roll: f32, offset: rules.mesh.V3 = ZERO) {
+    put(mut pose, index, pitch, yaw, roll, offset)
+}
+
 // Sets the standing body: position, facing, arms and head. The legs stay straight until reach_feet moves them.
 pub fn stand(mut pose: Vec<Joint>, x: f32, z: f32, yaw: f32, arm_right: f32, arm_left: f32, turn: f32) {
     place(mut pose, x, z, yaw, turn)
