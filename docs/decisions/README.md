@@ -34,3 +34,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0028](0028-smoke-haze-and-candle-glow.md) | Smoke haze and candle glow |
 | [0029](0029-body-plan-and-humanoid-skeleton.md) | Body-plan format and 16-bone humanoid skeleton |
 | [0030](0030-planted-feet-and-two-joint-ik.md) | Planted feet and two-joint IK |
+| [0031](0031-pages-shows-the-pr-under-review.md) | Pages shows the PR under review |
