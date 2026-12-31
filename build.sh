@@ -17,9 +17,13 @@ if [ "$have" != "$BLOOD_VERSION" ]; then
 fi
 
 python3 tools/compile_place.py
-blood test
-blood check
-blood lint
+if [ "${1:-}" = "--quick" ]; then
+    echo "Quick build: tests and checks skipped"
+else
+    blood test
+    blood check
+    blood lint
+fi
 mkdir -p web
 blood build inn --target wasm32-unknown-unknown --emit cdylib --release -o web/inn.wasm
 echo "Built web/inn.wasm with Blood $have"
