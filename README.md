@@ -34,7 +34,7 @@ cd web && python3 -m http.server 8123
 
 Open http://localhost:8123/.
 
-- Desktop: walk with WASD or the arrow keys. Click to go to a spot. Press Q or E to turn the camera by 90°. Use the scroll wheel or + and − to change between three zoom steps: the whole space, the middle view and the close view. Press R to centre the camera on the character.
+- Desktop: walk with WASD or the arrow keys. Hold Shift to run. Click to go to a spot. The Run button on the screen changes between walking and running for keyboard and click movement. Press Q or E to turn the camera by 90°. Use the scroll wheel or + and − to change between three zoom steps: the whole space, the middle view and the close view. Press R to centre the camera on the character.
 - Phone: tap to go to a spot. Pinch to change the zoom. The ↺ and ↻ buttons turn the camera.
 - Walk up to the bar to talk to Brenna.
 - When you are connected to Tales Forge, click or tap the hearth or the bar counter to walk to it.
@@ -82,7 +82,7 @@ The script writes `contact-sheet.png` in the repository root. It shows the inn, 
 
 The full contact sheet ends with gait strips of the player: a close side view, a close front view and the play camera at middle zoom. Brenna has a close side view and a close front view. Each walking strip has eight frames across one full stride. Two more strips show the player starting and stopping. Coloured marks show the feet on the ground, within 5 mm of the floor. Run `node tools/contact_sheet.mjs gait` to render only these strips, or `node tools/contact_sheet.mjs gait brenna` to render Brenna.
 
-Run `node tools/contact_sheet.mjs brenna-quaternius` to render the Quaternius Brenna from the front, the side and the play camera, beside the original Brenna. Add the path to a `client.wasm` built from main as the last argument to show Brenna from that build. The full contact sheet starts with these comparisons. Run `node tools/contact_sheet.mjs brenna-phone` to render the inn with Brenna at 390 x 844. The converter for the Quaternius models is described in [credits/quaternius](credits/quaternius/README.md).
+Run `node tools/contact_sheet.mjs brenna-quaternius` to render the Quaternius Brenna from the front, the side and the play camera, beside the original Brenna. Add the path to a `client.wasm` built from main as the last argument to show Brenna from that build. The full contact sheet starts with these comparisons. Run `node tools/contact_sheet.mjs player-quaternius` to render the Quaternius player standing, walking and running from the front, the side and the play camera, beside the original player. Add the path to a `client.wasm` built from main as the last argument to show the player from that build. Run `node tools/contact_sheet.mjs brenna-phone` to render the inn with Brenna at 390 x 844. The converter for the Quaternius models is described in [credits/quaternius](credits/quaternius/README.md).
 
 Pull requests that change assets, the mood board, its palette or their tools run the **Contact sheet** workflow. For pull requests from this repository, the workflow stores the image on the `contact-sheets` branch and shows it in one pull request comment. Each new push updates that comment. Pull requests from forks provide their sheet as a downloadable `contact-sheet` artifact, which is also available for every run.
 

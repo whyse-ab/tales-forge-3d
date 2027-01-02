@@ -1,5 +1,6 @@
 // Builds a contact sheet of the assets for four seeds, at dusk and in neutral white light.
 import { createServer } from "node:http";
+import { playerStrips } from "./player_sheet.mjs";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -11,8 +12,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = join(root, "web");
 const output = join(root, "contact-sheet.png");
-const assets = ["stress", "gait", "brenna-quaternius", "brenna-phone"].includes(process.argv[2]) ? [] : process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
-const validAssets = ["inn", "fire", "stone", "wood", "brenna", "brenna-talk", "south-wall", "bar", "camera-0", "camera-90", "camera-180", "camera-270", "stress", "stress-under", "gait", "brenna-quaternius", "brenna-phone"];
+const assets = ["stress", "gait", "brenna-quaternius", "brenna-phone", "player-quaternius"].includes(process.argv[2]) ? [] : process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
+const validAssets = ["inn", "fire", "stone", "wood", "brenna", "brenna-talk", "south-wall", "bar", "camera-0", "camera-90", "camera-180", "camera-270", "stress", "stress-under", "gait", "brenna-quaternius", "brenna-phone", "player-quaternius"];
 if (process.argv[2] && !validAssets.includes(process.argv[2])) {
   console.error(`Usage: node tools/contact_sheet.mjs [asset]. Valid names: ${validAssets.join(", ")}`);
   process.exit(1);
@@ -35,6 +36,8 @@ const seedsFor = (asset) => {
 };
 const lights = ["dusk", "neutral"];
 let mainWasm = false;
+let mainWasmPath = process.argv[3];
+if (!process.argv[2] && process.env.MAIN_CLIENT_WASM) mainWasmPath = process.env.MAIN_CLIENT_WASM;
 const width = 640;
 const height = 480;
 const types = {
@@ -90,7 +93,7 @@ const server = createServer(async (req, res) => {
       res.writeHead(403).end();
       return;
     }
-    const data = await readFile(mainWasm && pathname === "/client.wasm" ? resolve(process.argv[3]) : file);
+    const data = await readFile(mainWasm && pathname === "/client.wasm" ? resolve(mainWasmPath) : file);
     res.writeHead(200, { "Content-Type": types[extname(file)] || "application/octet-stream" });
     res.end(data);
   } catch {
@@ -126,10 +129,10 @@ async function evaluate(expression) {
 
 let browserLog = "";
 const watchdog = setTimeout(() => {
-  console.error("The contact sheet took more than three minutes.");
+  console.error("The contact sheet took more than ten minutes.");
   if (browser) browser.kill("SIGKILL");
   process.exit(1);
-}, 180000);
+}, 600000);
 
 try {
   if (!existsSync(join(web, "client.wasm"))) throw new Error("Run ./build.sh first.");
@@ -249,7 +252,7 @@ try {
       { change: 0, phase: 0.5, label: "Mid-walk 3" },
     ];
     async function capture(view, look, selected, light = "neutral") {
-      mainWasm = look === "original" && Boolean(process.argv[3]);
+      mainWasm = look === "original" && Boolean(mainWasmPath);
       const query = { asset: "gait", seed: "1", light, view, character: "brenna", change: String(selected[0].change) };
       if (look === "rigid" || (look === "original" && !mainWasm)) query.look = look;
       await open(query);
@@ -261,11 +264,11 @@ try {
       mainWasm = false;
       return frames;
     }
-    const originalName = process.argv[3] ? "Brenna from main" : "Original Brenna";
+    const originalName = mainWasmPath ? "Brenna from main" : "Original Brenna";
     const captured = {};
-    // Main shows a standing Brenna at the start of the first walking change.
+    // Main shows a standing Brenna at the end of stopping.
     const comparison = [
-      process.argv[3] ? { change: 1, phase: 0, label: "Standing" } : poses[0],
+      mainWasmPath ? { change: 2, phase: 1, label: "Standing" } : poses[0],
       poses[2],
     ];
     for (const { view, title } of views) {
@@ -497,6 +500,12 @@ try {
     }
   }
 
+  if (!process.argv[2] || process.argv[2] === "player-quaternius") {
+    const fromMain = process.argv[2] === "player-quaternius" ? Boolean(process.argv[3]) : Boolean(process.env.MAIN_CLIENT_WASM);
+    const player = await playerStrips({ base, send, evaluate, until, errors, useMain: (on) => { mainWasm = on; }, fromMain });
+    gait.unshift(...player);
+  }
+
   if (!process.argv[2]) {
     collectConsole = true;
     await send("Log.enable");
@@ -618,7 +627,7 @@ try {
   await evaluate(`(async () => {
     const tiles = ${JSON.stringify(tiles)};
     const gait = ${JSON.stringify(gait)};
-    const gaitOnly = ${process.argv[2] === "gait"};
+    const gaitOnly = ${process.argv[2] === "gait" || process.argv[2] === "player-quaternius"};
     const labelHeight = 36;
     const referenceHeight = 460;
     const tilesBottom = referenceHeight + ${(height + 36) * Math.ceil(tiles.length / seeds.length)};
@@ -655,11 +664,11 @@ try {
           await image.decode();
           const x = i * fw;
           // Crop a wide capture to the shape of a strip frame, around the character.
-          const sw = Math.min(frame.width, frame.height * fw / fh);
+          const sw = strip.comparison ? (strip.comparison === "play" ? 230 : 340) : Math.min(frame.width, frame.height * fw / fh);
           const sh = sw * fh / fw;
           const same = frame.width / frame.height === fw / fh;
-          const sx = same ? 0 : Math.max(0, Math.min(frame.width - sw, frame.data[0] * frame.width - sw / 2));
-          const sy = same ? 0 : Math.max(0, Math.min(frame.height - sh, frame.data[1] * frame.height - sh * 0.62));
+          const sx = strip.comparison ? (frame.data[2] + frame.data[5]) * 0.5 * frame.width - sw / 2 : same ? 0 : Math.max(0, Math.min(frame.width - sw, frame.data[0] * frame.width - sw / 2));
+          const sy = strip.comparison ? frame.data[1] * frame.height - sh * 0.85 : same ? 0 : Math.max(0, Math.min(frame.height - sh, frame.data[1] * frame.height - sh * 0.62));
           const topImage = y + 40;
           const px = (u) => x + (u * frame.width - sx) / sw * fw;
           const py = (v) => topImage + (v * frame.height - sy) / sh * fh;
@@ -699,7 +708,7 @@ try {
           ctx.fillStyle = "#ffffff";
           ctx.font = "20px sans-serif";
           ctx.textBaseline = "middle";
-          ctx.fillText(character + " / " + (frame.label ?? "Frame " + (i + 1)), x + 12, topImage + fh + 18);
+          ctx.fillText(strip.comparison ? frame.label : character + " / " + (frame.label ?? "Frame " + (i + 1)), x + 12, topImage + fh + 18);
         }
       }
     }

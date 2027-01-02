@@ -64,7 +64,24 @@ test "while showing, Brenna gestures and other characters do not" {
         best = std.f32.max(best, upper_skin_diff(chars[1], others[1]))
         for i in 0..chars.len() {
             if i != 1 {
-                assert same_mesh(mesh, chars[i], other, others[i])
+                if chars[i].skin_pose.len() > 0 {
+                    // The skinned player compares bone positions and directions.
+                    assert chars[i].skin_pose.len() == others[i].skin_pose.len()
+                    for k in 0..chars[i].skin_pose.len() {
+                        let u = chars[i].skin_pose[k]
+                        let v = others[i].skin_pose[k]
+                        assert u.pos.x == v.pos.x && u.pos.y == v.pos.y && u.pos.z == v.pos.z
+                        let ud = rules.brenna_model.direction(u, rules.mesh.v3(0.0, 0.0, 1.0))
+                        let vd = rules.brenna_model.direction(v, rules.mesh.v3(0.0, 0.0, 1.0))
+                        assert ud.x == vd.x && ud.y == vd.y && ud.z == vd.z
+                        let uu = rules.brenna_model.direction(u, rules.mesh.v3(0.0, 1.0, 0.0))
+                        let vu = rules.brenna_model.direction(v, rules.mesh.v3(0.0, 1.0, 0.0))
+                        assert uu.x == vu.x && uu.y == vu.y && uu.z == vu.z
+                    }
+                    assert chars[i].clip is .None
+                } else {
+                    assert same_mesh(mesh, chars[i], other, others[i])
+                }
                 assert chars[i].seated == others[i].seated
             }
         }

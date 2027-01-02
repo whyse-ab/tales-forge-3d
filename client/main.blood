@@ -51,6 +51,9 @@ pub struct Game {
     // Review only: 0 = skinned Brenna, 2 = original Brenna, 3 = rigid triangles with skinning off.
     brenna_review: u32 = 0
     skinned_mesh: client.characters.SkinnedMesh = client.characters.SkinnedMesh { layout: 0, count: 0 }
+    player_mesh: client.characters.SkinnedMesh = client.characters.SkinnedMesh { layout: 0, count: 0 }
+    // Review only: the original player for comparison.
+    player_original: bool = false
     fire: client.fire.Fire
     glow: client.glow.Glow
 }
@@ -136,6 +139,7 @@ fn prepare(mut g: Game) needs { client.host.Gl } {
     g.dyn_vao = setup_layout(g.dyn_buf)
     if !g.place.clearing.active && g.view != 3 {
         g.skinned_mesh = client.characters.upload_skinned(g.review && g.brenna_review == 3)
+        g.player_mesh = client.characters.upload_skinned(false, true)
     }
     let noise = rules.surface_noise.generate(g.seed)
     client.host.Gl.use_program(g.program)
@@ -148,15 +152,17 @@ fn prepare(mut g: Game) needs { client.host.Gl } {
 
 fn step_move(mut g: Game, dt: f32) {
     let d = rules.camera.walk_direction(current_camera(g), g.keys)
+    // Bit 16 is the run control: Shift or the Run button.
+    let speed = if g.keys & 16 != 0 { rules.gait_curves_data.RUN_SPEED } else { SPEED }
     if d.x != 0.0 || d.z != 0.0 {
         rules.walk.cancel(mut g.player)
         let dx = d.x
         let dz = d.z
-        g.player.spot = rules.collision.walk(g.place, g.player.spot, dx * SPEED * dt, dz * SPEED * dt)
+        g.player.spot = rules.collision.walk(g.place, g.player.spot, dx * speed * dt, dz * speed * dt)
         g.player.yaw = std.f32.atan2(dx, dz)
         return
     }
-    rules.walk.step(mut g.player, g.place, SPEED * dt)
+    rules.walk.step(mut g.player, g.place, speed * dt)
 }
 
 // The camera of the current frame, for drawing, walking and taps.
@@ -284,7 +290,7 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
         }
         return (move out, move characters)
     }
-    if client.review.is_gait(g) && g.gait_change >= 7 {
+    if client.review.is_gait(g) && g.gait_change >= 7 && !(!g.gait_brenna && g.gait_change == 14) {
         let action = match g.gait_change {
             7 | 13 => rules.motion_clips.Action.Sit,
             10 => rules.motion_clips.Action.Serve,
@@ -304,7 +310,15 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
         return (move out, move characters)
     }
     if g.view != 4 && !(client.review.is_gait(g) && g.gait_brenna) {
-        rules.characters.walking(mut out, g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, 0.0, 0.0, 0.0, rules.characters.player_look(), mut characters)
+        let look = rules.characters.player_look()
+        if g.review && client.review.is_gait(g) && g.player_original {
+            rules.characters.walking(mut out, g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, 0.0, 0.0, 0.0, look, mut characters)
+        } else {
+            let at = (out.len() / rules.mesh.STRIDE).to_u32()
+            let hold = !g.talk.keep_moving || client.review.is_gait(g)
+            let posed = rules.brenna_model.player_pose(g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, g.time, hold)
+            rules.brenna_model.append(mut characters, at, g.player.spot.x, g.player.spot.z, g.player.yaw, look, move posed, false, true)
+        }
     }
 
     // The serving stranger: idle loop, or an upper-body talk clip while waiting and showing.
@@ -432,7 +446,8 @@ pub fn draw(mut g: Game) needs { client.host.Gl } {
                 client.host.Gl.set(cp, std.bytes.of_str("u_player"), 1.0, 0.0, 0.0, 0.0)
             }
             if character.skin_pose.len() > 0 {
-                client.characters.draw_skinned(cp, character, opened, g.skinned_mesh)
+                let mesh = if character.skinned_player { g.player_mesh } else { g.skinned_mesh }
+                client.characters.draw_skinned(cp, character, opened, mesh)
                 client.host.Gl.bind_layout(g.dyn_vao)
             } else {
                 client.characters.draw(cp, character, opened)

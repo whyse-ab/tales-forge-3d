@@ -32,6 +32,7 @@ pub struct Character {
     pub clip: Option<rules.motion_clips.Action> = .None
     // Posed bones of the skinned look test. Empty for characters built on the CPU.
     pub skin_pose: Vec<rules.brenna_model.Posed> = []
+    pub skinned_player: bool = false
 }
 
 @derive(Copy, Eq)

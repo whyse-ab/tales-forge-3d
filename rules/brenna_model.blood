@@ -78,14 +78,19 @@ priv fn yaw_q(yaw: f32) -> Q {
     Q { x: 0.0, y: std.f32.sin(yaw * 0.5), z: 0.0, w: std.f32.cos(yaw * 0.5) }
 }
 
-pub fn rest(i: u64) -> rules.mesh.V3 {
+pub fn rest(i: u64) -> rules.mesh.V3 { rest_of(i, false) }
+
+pub fn rest_of(i: u64, player: bool) -> rules.mesh.V3 {
+    if player {
+        return rules.mesh.v3(rules.player_model_data.REST[i * 3], rules.player_model_data.REST[i * 3 + 1], rules.player_model_data.REST[i * 3 + 2])
+    }
     rules.mesh.v3(rules.brenna_model_data.REST[i * 3], rules.brenna_model_data.REST[i * 3 + 1], rules.brenna_model_data.REST[i * 3 + 2])
 }
 
 pub fn direction(p: Posed, v: rules.mesh.V3) -> rules.mesh.V3 { rotate(p.rot, v) }
 
-pub fn point(p: Posed, bone: u64, v: rules.mesh.V3) -> rules.mesh.V3 {
-    add(p.pos, rotate(p.rot, sub(v, rest(bone))))
+pub fn point(p: Posed, bone: u64, v: rules.mesh.V3, player: bool = false) -> rules.mesh.V3 {
+    add(p.pos, rotate(p.rot, sub(v, rest_of(bone, player))))
 }
 
 @derive(Copy)
@@ -128,32 +133,60 @@ priv fn drop(hip: rules.mesh.V3, ankle: rules.mesh.V3, reach: f32) -> f32 {
     std.f32.max(0.0, hip.y - height)
 }
 
+@derive(Copy, Eq)
+pub enum Model { Brenna, Player }
+
 // Samples idle, walk and talk, then places both legs on the foot targets of rules.footsteps.
 pub fn pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, time: f32, frozen: bool, talk_weight: f32, talk_time: f32) -> Vec<Posed> {
-    let idle_phase = if frozen { 0.0f32 } else { time / rules.brenna_model_data.IDLE_SECONDS }
-    let walk_phase = steps.phase + rules.brenna_model_data.WALK_LEFT_SWING - rules.gait_curves_data.LEFT_SWING_START
-    let idle = sample(rules.brenna_model_data.IDLE_FRAMES, idle_phase)
-    let walk = sample(rules.brenna_model_data.WALK_FRAMES, walk_phase)
+    pose_model(.Brenna, steps, x, z, yaw, time, frozen, talk_weight, talk_time)
+}
+
+// The player plays idle, walk and run by speed, with the same foot planting as Brenna.
+pub fn player_pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, time: f32, frozen: bool) -> Vec<Posed> {
+    pose_model(.Player, steps, x, z, yaw, time, frozen, 0.0, 0.0)
+}
+
+priv fn pose_model(model: Model, steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, time: f32, frozen: bool, talk_weight: f32, talk_time: f32) -> Vec<Posed> {
+    let player = model == .Player
+    let idle_data = if player { rules.player_model_data.IDLE[0..rules.player_model_data.IDLE.len()] } else { rules.brenna_model_data.IDLE[0..rules.brenna_model_data.IDLE.len()] }
+    let walk_data = if player { rules.player_model_data.WALK[0..rules.player_model_data.WALK.len()] } else { rules.brenna_model_data.WALK[0..rules.brenna_model_data.WALK.len()] }
+    let idle_frames = if player { rules.player_model_data.IDLE_FRAMES } else { rules.brenna_model_data.IDLE_FRAMES }
+    let idle_seconds = if player { rules.player_model_data.IDLE_SECONDS } else { rules.brenna_model_data.IDLE_SECONDS }
+    let walk_frames = if player { rules.player_model_data.WALK_FRAMES } else { rules.brenna_model_data.WALK_FRAMES }
+    let walk_swing = if player { rules.player_model_data.WALK_LEFT_SWING } else { rules.brenna_model_data.WALK_LEFT_SWING }
+    let idle_phase = if frozen { 0.0f32 } else { time / idle_seconds }
+    let walk_phase = steps.phase + walk_swing - rules.gait_curves_data.LEFT_SWING_START
+    let run_phase = steps.phase + rules.player_model_data.RUN_LEFT_SWING - rules.gait_curves_data.LEFT_SWING_START
+    let idle = sample(idle_frames, idle_phase)
+    let walk = sample(walk_frames, walk_phase)
+    let run = sample(rules.player_model_data.RUN_FRAMES, run_phase)
     let talk = sample(rules.brenna_model_data.TALK_FRAMES, talk_time / rules.brenna_model_data.TALK_SECONDS)
     let w = std.f32.clamp(steps.blend, 0.0, 1.0)
+    let rw = if player { rules.gait_curves.run_amount(steps.speed) } else { 0.0f32 }
     let tw = std.f32.clamp(talk_weight, 0.0, 1.0)
-    let talk_w = if frozen { 0.0f32 } else { tw * tw * (3.0 - 2.0 * tw) }
-    let offset = mix(pelvis(rules.brenna_model_data.IDLE, idle), pelvis(rules.brenna_model_data.WALK, walk), w)
+    let talk_w = if frozen || player { 0.0f32 } else { tw * tw * (3.0 - 2.0 * tw) }
+    let moving = pelvis(walk_data, walk)
+    if rw > 0.0 { moving = mix(moving, pelvis(rules.player_model_data.RUN, run), rw) }
+    let offset = mix(pelvis(idle_data, idle), moving, w)
 
     let out: Vec<Posed> = Vec.with_capacity<Posed>(rules.brenna_model_data.BONES)
     for i in 0u64..rules.brenna_model_data.BONES {
-        let local = get(rules.brenna_model_data.IDLE, idle, i)
-        if w > 0.0 { local = blend(local, get(rules.brenna_model_data.WALK, walk, i), w) }
+        let local = get(idle_data, idle, i)
+        if w > 0.0 {
+            let movement = get(walk_data, walk, i)
+            if rw > 0.0 { movement = blend(movement, get(rules.player_model_data.RUN, run, i), rw) }
+            local = blend(local, movement, w)
+        }
         if talk_w > 0.0 && rules.brenna_model_data.UPPER_BODY[i] == 1 {
             local = blend(local, get(rules.brenna_model_data.TALK, talk, i), talk_w)
         }
         let attached = rules.brenna_model_data.ATTACHED_TO[i]
         if attached < 0 {
-            out.push(Posed { pos: rest(i), rot: ONE })
+            out.push(Posed { pos: rest_of(i, player), rot: ONE })
         } else {
             let b = attached.to_u64()
             let base = out[b]
-            let p = add(base.pos, rotate(base.rot, sub(rest(i), rest(b))))
+            let p = add(base.pos, rotate(base.rot, sub(rest_of(i, player), rest_of(b, player))))
             let shift = if i == rules.brenna_model_data.PELVIS { offset } else { rules.mesh.v3(0.0, 0.0, 0.0) }
             out.push(Posed { pos: add(p, shift), rot: qnorm(qmul(base.rot, local)) })
         }
@@ -171,10 +204,18 @@ pub fn pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, time: f3
         let f = steps.feet[side]
         let dx = f.pos.x - x
         let dz = f.pos.z - z
-        let target = rules.mesh.v3(c * dx - s * dz, rest(foot).y + std.f32.max(0.0, f.pos.y), s * dx + c * dz)
+        let target = rules.mesh.v3(c * dx - s * dz, rest_of(foot, player).y + std.f32.max(0.0, f.pos.y), s * dx + c * dz)
         targets.push(target)
-        let reach = len(sub(rest(calf), rest(thigh))) + len(sub(rest(foot), rest(calf))) - 0.002
+        let reach = len(sub(rest_of(calf, player), rest_of(thigh, player))) + len(sub(rest_of(foot, player), rest_of(calf, player))) - 0.002
         lower = std.f32.max(lower, drop(out[thigh].pos, target, reach))
+    }
+    if rw > 0.0 {
+        let flight = std.f32.min(std.f32.max(0.0, steps.feet[0].pos.y), std.f32.max(0.0, steps.feet[1].pos.y)) * rw * w
+        if flight > 0.0 {
+            for i in 1u64..rules.brenna_model_data.BONES {
+                out[i].pos.y += flight
+            }
+        }
     }
     if lower > 0.0 {
         for i in 1u64..rules.brenna_model_data.BONES {
@@ -187,15 +228,15 @@ pub fn pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, time: f3
         let calf = thigh + 1
         let foot = thigh + 2
         let hip = out[thigh].pos
-        let upper = sub(rest(calf), rest(thigh))
-        let bottom = sub(rest(foot), rest(calf))
+        let upper = sub(rest_of(calf, player), rest_of(thigh, player))
+        let bottom = sub(rest_of(foot, player), rest_of(calf, player))
         let leg = rules.skeleton.two_joint(hip, targets[side], rules.mesh.v3(0.0, 0.0, 1.0), len(upper), len(bottom))
         out[thigh] = Posed { pos: hip, rot: between(upper, sub(leg.knee, hip)) }
         out[calf] = Posed { pos: leg.knee, rot: between(bottom, sub(leg.foot, leg.knee)) }
         let flat = yaw_q(steps.feet[side].yaw - yaw)
         // The foot and its toes keep their rest shape and turn with the stored foot direction.
         for i in foot..(foot + 3) {
-            out[i] = Posed { pos: add(leg.foot, rotate(flat, sub(rest(i), rest(foot)))), rot: flat }
+            out[i] = Posed { pos: add(leg.foot, rotate(flat, sub(rest_of(i, player), rest_of(foot, player)))), rot: flat }
         }
     }
 
@@ -211,14 +252,14 @@ pub fn pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, time: f3
 }
 
 // Three rows of each affine bone matrix: rotation and translation from the rest mesh to the world.
-pub fn matrices(pose: [Posed]) -> Vec<f32> {
+pub fn matrices(pose: [Posed], player: bool = false) -> Vec<f32> {
     let out: Vec<f32> = Vec.with_capacity<f32>(pose.len() * 12)
     for i in 0u64..pose.len() {
         let p = pose[i]
         let a = rotate(p.rot, rules.mesh.v3(1.0, 0.0, 0.0))
         let b = rotate(p.rot, rules.mesh.v3(0.0, 1.0, 0.0))
         let c = rotate(p.rot, rules.mesh.v3(0.0, 0.0, 1.0))
-        let t = sub(p.pos, rotate(p.rot, rest(i)))
+        let t = sub(p.pos, rotate(p.rot, rest_of(i, player)))
         out.push(a.x)
         out.push(b.x)
         out.push(c.x)
@@ -236,21 +277,23 @@ pub fn matrices(pose: [Posed]) -> Vec<f32> {
 }
 
 // Adds Brenna to the drawn characters using bone data only.
-pub fn append(mut characters: Vec<rules.characters.Character>, at: u32, x: f32, z: f32, yaw: f32, look: rules.characters.Look, move posed: Vec<rules.brenna_model.Posed>, talking: bool) {
+pub fn append(mut characters: Vec<rules.characters.Character>, at: u32, x: f32, z: f32, yaw: f32, look: rules.characters.Look, move posed: Vec<rules.brenna_model.Posed>, talking: bool, player: bool = false) {
     let head_bone = rules.brenna_model_data.HEAD
     let h = posed[head_bone]
-    let hr = rest(head_bone)
-    let head = point(h, head_bone, rules.mesh.v3(hr.x, hr.y + 0.075, hr.z + 0.055))
+    let hr = rest_of(head_bone, player)
+    let head = point(h, head_bone, rules.mesh.v3(hr.x, hr.y + 0.075, hr.z + 0.055), player)
     let facing = direction(h, rules.mesh.v3(0.0, 0.0, 1.0))
     let l = posed[rules.brenna_model_data.LEFT_FOOT].pos
     let r = posed[rules.brenna_model_data.RIGHT_FOOT].pos
     let painted = look
     painted.apron = false
     painted.hair_style = .Down
-    painted.hair = rules.mesh.TIMBER
-    painted.skin = 0xf0a366
-    let lf = rules.mesh.v3(l.x, std.f32.max(0.0, l.y - rest(rules.brenna_model_data.LEFT_FOOT).y), l.z)
-    let rf = rules.mesh.v3(r.x, std.f32.max(0.0, r.y - rest(rules.brenna_model_data.RIGHT_FOOT).y), r.z)
+    if !player {
+        painted.hair = rules.mesh.TIMBER
+        painted.skin = 0xf0a366
+    }
+    let lf = rules.mesh.v3(l.x, std.f32.max(0.0, l.y - rest_of(rules.brenna_model_data.LEFT_FOOT, player).y), l.z)
+    let rf = rules.mesh.v3(r.x, std.f32.max(0.0, r.y - rest_of(rules.brenna_model_data.RIGHT_FOOT, player).y), r.z)
     characters.push(rules.characters.Character {
         start: at,
         end: at,
@@ -265,5 +308,6 @@ pub fn append(mut characters: Vec<rules.characters.Character>, at: u32, x: f32, 
         right_foot: rf,
         clip: if talking { .Some(.TalkExplain) } else { .None },
         skin_pose: move posed,
+        skinned_player: player,
     })
 }

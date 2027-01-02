@@ -383,7 +383,7 @@ pub struct SkinnedMesh {
     pub count: u32
 }
 
-pub fn upload_skinned(rigid: bool) -> SkinnedMesh needs { client.host.Gl } {
+pub fn upload_skinned(rigid: bool, player: bool = false) -> SkinnedMesh needs { client.host.Gl } {
     let buffer = client.host.Gl.buffer()
     let index_buffer = client.host.Gl.buffer()
     let layout = client.host.Gl.layout()
@@ -416,6 +416,9 @@ pub fn upload_skinned(rigid: bool) -> SkinnedMesh needs { client.host.Gl } {
         }
         client.host.Gl.upload(buffer, vertices)
         client.host.Gl.upload_indices(index_buffer, indices)
+    } else if player {
+        client.host.Gl.upload(buffer, rules.player_model_data.VERTICES)
+        client.host.Gl.upload_indices(index_buffer, rules.player_model_data.INDICES)
     } else {
         client.host.Gl.upload(buffer, rules.brenna_model_data.VERTICES)
         client.host.Gl.upload_indices(index_buffer, rules.brenna_model_data.INDICES)
@@ -426,7 +429,8 @@ pub fn upload_skinned(rigid: bool) -> SkinnedMesh needs { client.host.Gl } {
     client.host.Gl.attr(3, 1, buffer, 72, 36)
     client.host.Gl.attr(4, 4, buffer, 72, 40)
     client.host.Gl.attr(5, 4, buffer, 72, 56)
-    SkinnedMesh { layout: layout, count: rules.brenna_model_data.INDICES.len().to_u32() }
+    let count = if player { rules.player_model_data.INDICES.len() } else { rules.brenna_model_data.INDICES.len() }
+    SkinnedMesh { layout: layout, count: count.to_u32() }
 }
 
 // Selects the character program for the characters of this frame.
@@ -453,7 +457,7 @@ pub fn draw(p: u32, character: rules.characters.Character, opened: f32) needs { 
 // Sends the current bone matrices; the mesh stays in the buffer uploaded at the start.
 pub fn draw_skinned(p: u32, character: rules.characters.Character, opened: f32, mesh: SkinnedMesh) needs { client.host.Gl } {
     set_surface(p, character, opened)
-    let bones = rules.brenna_model.matrices(character.skin_pose)
+    let bones = rules.brenna_model.matrices(character.skin_pose, character.skinned_player)
     client.host.Gl.set_vec4s(p, std.bytes.of_str("u_bones[0]"), bones)
     client.host.Gl.set(p, std.bytes.of_str("u_skinned"), 1.0, 0.0, 0.0, 0.0)
     client.host.Gl.bind_layout(mesh.layout)

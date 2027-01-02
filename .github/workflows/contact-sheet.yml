@@ -10,6 +10,9 @@ on:
       - 'rules/surface_noise.blood'
       - 'rules/shapes.blood'
       - 'rules/characters.blood'
+      - 'rules/brenna_model.blood'
+      - 'rules/brenna_model_data.blood'
+      - 'rules/player_model_data.blood'
       - 'rules/skeleton.blood'
       - 'rules/footsteps.blood'
       - 'rules/gait_curves.blood'
@@ -55,6 +58,17 @@ jobs:
           node-version: 24
       - name: Build and test
         run: ./build.sh
+      - name: Build the base of the pull request for comparison
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/base" FETCH_HEAD
+          (cd "$RUNNER_TEMP/base" && ./build.sh --quick)
+          echo "MAIN_CLIENT_WASM=$RUNNER_TEMP/base/web/client.wasm" >> "$GITHUB_ENV"
       - name: Make the contact sheet
         run: node tools/contact_sheet.mjs
       - name: Upload the contact sheet

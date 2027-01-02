@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Converts pinned Quaternius models and clips into rules/brenna_model_data.blood.
+"""Converts pinned Quaternius models and clips into rules/brenna_model_data.blood and rules/player_model_data.blood.
 
 The input folder holds one folder for each Standard zip, named after the zip
 without "[Standard]". See credits/quaternius/README.md.
@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "rules" / "brenna_model_data.blood"
+PLAYER_OUT = ROOT / "rules" / "player_model_data.blood"
 
 BASE = "Universal Base Characters/Exports/Godot - UE/Female.glb"
 OUTFIT_DIR = "Modular Character Outfits - Fantasy/Modular Character Outfits - Fantasy[Standard]/Exports/glTF (Godot-Unreal)/Outfits/"
@@ -34,9 +35,25 @@ PINS = {
     "Universal Animation Library/Universal Animation Library[Standard]/Unreal-Godot/UAL1_Standard.glb": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
 }
 
+PLAYER_BASE = "Universal Base Characters/Exports/Godot - UE/Male.glb"
+PLAYER_OUTFIT = OUTFIT_DIR + "Male_Ranger.gltf"
+PLAYER_PINS = {
+    PLAYER_BASE: "44fa0157c61ac8cba1fac4174674dbd8b21a6d4ae8e64613be26be0a0e62c7c3",
+    PLAYER_OUTFIT: "51b24467660e7c72c94ab4f2635248f0823322deef8f6f6a1287ddf0a242eaa1",
+    OUTFIT_DIR + "Male_Ranger.bin": "28fb943aa111605a48920865f47ff65dfee78606c6c36e5493fbaeb7a68c6236",
+    OUTFIT_DIR + "T_Ranger_BaseColor.png": "846ef2170b04ee584ad83bb8a1e86dab57a9a43b1193204505912c274d949925",
+}
+
 HEIGHT = 1.65
+PLAYER_HEIGHT = 1.75
 FPS = 30
 CLIPS = [("IDLE", "Idle_Loop"), ("WALK", "Walk_Loop"), ("TALK", "Idle_Talking_Loop")]
+PLAYER_CLIPS = [("IDLE", "Idle_Loop"), ("WALK", "Walk_Loop"), ("RUN", "Jog_Fwd_Loop")]
+RANGER = [
+    "Male_Ranger_Acc_Pauldron", "Male_Ranger_Arms", "Male_Ranger_Arms_Bracer",
+    "Male_Ranger_Body", "Male_Ranger_Body_Belts", "Male_Ranger_Feet_Boots",
+    "Male_Ranger_Feet_KneePads", "Male_Ranger_Legs",
+]
 FINGERS = ("index", "middle", "pinky", "ring", "thumb")
 REQUIRED = ["root", "pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "Head"] + [
     f"{bone}_{side}"
@@ -397,7 +414,7 @@ def bind_transforms(model, primitive):
     return matrices
 
 
-def select_triangles(model, name, primitive, part):
+def select_triangles(model, name, primitive, part, player=False):
     attrs = primitive["attributes"]
     for required in ("POSITION", "NORMAL"):
         if required not in attrs:
@@ -415,8 +432,10 @@ def select_triangles(model, name, primitive, part):
     if part != "head":
         return triangles
     # Keep the head, neck and upper chest so the open neck of the blouse shows skin.
+    # The male head and neck sit 0.066 m higher than the female ones.
+    shift = 0.066 if player else 0.0
     keep = [
-        pos[1] >= 1.50 or (pos[1] >= 1.30 and abs(pos[0]) <= 0.17)
+        pos[1] >= 1.50 + shift or (pos[1] >= 1.30 + shift and abs(pos[0]) <= 0.17)
         for pos in positions
     ]
     result = []
@@ -427,7 +446,7 @@ def select_triangles(model, name, primitive, part):
             # The rolled sleeves show the forearms of the base character.
             x = sum(abs(positions[v][0]) for v in t) / 3.0
             y = sum(positions[v][1] for v in t) / 3.0
-            if 0.34 <= x <= 0.61 and y > 1.25:
+            if not player and 0.34 <= x <= 0.61 and y > 1.25:
                 result.append(t)
     return result
 
@@ -550,7 +569,24 @@ class Surface:
         return self.lookup[key]
 
 
-def add_model(surface, model, skeleton, wanted):
+def ranger_material(part, c, hand):
+    """Recolours the Ranger outfit with the player's blue tunic and green cloak."""
+    if part == "Male_Ranger_Arms" and hand >= 2:
+        return SKIN, c
+    if part in ("Male_Ranger_Body", "Male_Ranger_Arms"):
+        # The green cloth becomes the blue tunic; the brown leather stays brown.
+        if c[1] >= c[0] * 0.85:
+            return DRESS, c
+        return PLAIN, colour(0x5A3D28)
+    if part in ("Male_Ranger_Legs", "Male_Ranger_Acc_Pauldron"):
+        return CLOAK, c
+    # Belts, bracers, boots and knee pads are leather, with lighter metal details.
+    if max(c) - min(c) < 0.06 and max(c) > 0.30:
+        return PLAIN, colour(0x8C8178)
+    return PLAIN, colour(0x3B2618 if part == "Male_Ranger_Feet_Boots" else 0x5A3D28)
+
+
+def add_model(surface, model, skeleton, wanted, player=False):
     g = model.globals()
     found = set()
     for name in model.names:
@@ -566,7 +602,7 @@ def add_model(surface, model, skeleton, wanted):
             continue
         found.add(part)
         attrs = primitive["attributes"]
-        triangles = select_triangles(model, name, primitive, part)
+        triangles = select_triangles(model, name, primitive, part, player)
         positions = model.accessor(attrs["POSITION"])
         normals = model.accessor(attrs["NORMAL"])
         uvs = model.accessor(attrs["TEXCOORD_0"]) if "TEXCOORD_0" in attrs else None
@@ -601,6 +637,8 @@ def add_model(surface, model, skeleton, wanted):
         shaped = {}
 
         def shape(v):
+            if player:
+                return points[v]
             if v not in shaped:
                 p, n = points[v]
                 weight = weights[v]
@@ -639,7 +677,8 @@ def add_model(surface, model, skeleton, wanted):
                 material = SKIN
                 # Keep the lips of the source face as a darker skin colour.
                 mouth = tuple(sum(points[v][0][k] for v in triangle) / 3.0 for k in range(3))
-                if (image is not None and 1.532 < mouth[1] < 1.566 and abs(mouth[0]) < 0.035
+                lips = player or (1.532 < mouth[1] < 1.566 and abs(mouth[0]) < 0.035)
+                if (image is not None and lips
                         and c[0] > 0.25 and c[1] < c[0] * 0.56 and c[2] > c[1] * 0.75):
                     material = PLAIN
                     fixed = colour(0xB86F5B)
@@ -650,6 +689,8 @@ def add_model(surface, model, skeleton, wanted):
             elif part == "eyes":
                 sampled = image is not None
                 fixed = colour(0xEFE4C9) if image is None else c
+            elif part.startswith("Male_Ranger"):
+                material, fixed = ranger_material(part, c, hand)
             elif part.startswith("Female_Peasant"):
                 arm = part == "Female_Peasant_Arms"
                 foot = part == "Female_Peasant_Feet"
@@ -897,12 +938,12 @@ def fit_pelvis(clips, order, bones):
             data[k + p + 1] += lift
 
 
-def convert_clips(anim, order, skeleton, scale, floor):
+def convert_clips(anim, order, skeleton, scale, floor, selected=None):
     rest = anim.globals()
     clips = {}
     available = {a.get("name"): a for a in anim.doc.get("animations", [])}
     ratio = skeleton["pelvis"]["source"][1] / rest[anim.joints[anim.bone["pelvis"]]][0][1]
-    for key, name in CLIPS:
+    for key, name in (CLIPS if selected is None else selected):
         if name not in available:
             fail(anim.path, f"missing animation clip '{name}'.")
         at, duration = animation_sampler(anim, available[name])
@@ -960,7 +1001,7 @@ def walk_alignment(clip):
     return (math.atan2(s, c) / math.tau + 0.5) % 1.0
 
 
-def convert(base_path, outfit_path, anim_path, read_external=None):
+def convert(base_path, outfit_path, anim_path, read_external=None, player=False):
     base = Model(base_path, read_external)
     outfit = Model(outfit_path, read_external)
     anim = Model(anim_path, read_external)
@@ -981,23 +1022,37 @@ def convert(base_path, outfit_path, anim_path, read_external=None):
             fail(anim.path, f"missing bone '{name}'.")
 
     surface = Surface()
-    add_model(surface, base, skeleton, Parts({
-        "F_Human_Body": "head",
-        "F_Eyes": "eyes",
-        "F_Eyebrows": "brows",
-        "F_Eyelashes": "lashes",
-        "F_Hair": "hair",
-    }))
-    pieces = ["Female_Peasant_Arms", "Female_Peasant_Body", "Female_Peasant_Feet", "Female_Peasant_Legs"]
-    add_model(surface, outfit, skeleton, Parts({name: name for name in pieces}))
+    if player:
+        # The free male hairstyle is visible, so the Ranger hood is left out.
+        body = {
+            "M_Human_Body": "head",
+            "M_Eyes": "eyes",
+            "M_Eyebrows": "brows",
+            "M_Eyelashes": "lashes",
+            "M_Hair_SimpleParted": "hair",
+        }
+        pieces = RANGER
+    else:
+        body = {
+            "F_Human_Body": "head",
+            "F_Eyes": "eyes",
+            "F_Eyebrows": "brows",
+            "F_Eyelashes": "lashes",
+            "F_Hair": "hair",
+        }
+        pieces = ["Female_Peasant_Arms", "Female_Peasant_Body", "Female_Peasant_Feet", "Female_Peasant_Legs"]
+    add_model(surface, base, skeleton, Parts(body), player)
+    add_model(surface, outfit, skeleton, Parts({name: name for name in pieces}), player)
 
-    add_innkeeper_clothes(surface, skeleton)
+    if not player:
+        add_innkeeper_clothes(surface, skeleton)
 
     floor = min(v[1] for v in surface.vertices)
     top = max(v[1] for v in surface.vertices)
     if top <= floor:
         fail(base.path, "model has no height.")
-    scale = HEIGHT / (top - floor)
+    height = PLAYER_HEIGHT if player else HEIGHT
+    scale = height / (top - floor)
 
     def transform(p):
         return (p[0] * scale, (p[1] - floor) * scale, p[2] * scale)
@@ -1023,11 +1078,12 @@ def convert(base_path, outfit_path, anim_path, read_external=None):
     ]
     bones = [x - ankle_z if i % 3 == 2 else x for i, x in enumerate(bones)]
 
-    clips = convert_clips(anim, order, skeleton, scale, floor)
+    selected = PLAYER_CLIPS if player else CLIPS
+    clips = convert_clips(anim, order, skeleton, scale, floor, selected)
     fit_pelvis(clips, order, bones)
     lines = [
         "// Generated from Quaternius Standard assets by tools/convert_model.py. Do not edit by hand.",
-        "namespace rules.brenna_model_data",
+        "namespace rules.player_model_data" if player else "namespace rules.brenna_model_data",
         "",
         f"pub const BONES: u64 = {len(order)}",
         "// Position, normal, colour, material, four bone indices and four bone weights.",
@@ -1054,7 +1110,7 @@ def convert(base_path, outfit_path, anim_path, read_external=None):
     lines.append("")
     lines.append("// Bones in order: " + ", ".join(order))
     array("ATTACHED_TO", "i32", attached, "Each bone comes after the bone it attaches to; -1 marks the root.")
-    array("REST", "f32", bones, "Rest position of each bone in metres, for a character 1.65 m tall.", 9)
+    array("REST", "f32", bones, f"Rest position of each bone in metres, for a character {height:.2f} m tall.", 9)
 
     upper = []
     feet = []
@@ -1074,13 +1130,16 @@ def convert(base_path, outfit_path, anim_path, read_external=None):
     array("INDICES", "u32", surface.indices, per_line=24)
 
     left = clips["WALK"]["left_foot"]
-    for key, _ in CLIPS:
+    for key, _ in selected:
         clip = clips[key]
         lines.append(f"pub const {key}_FRAMES: u64 = {clip['frames']}")
         lines.append(f"pub const {key}_SECONDS: f32 = {fmt(clip['seconds'])}")
         array(key, "f32", clip["data"], "Each frame holds one local rotation (x, y, z, w) per bone, then the pelvis offset (x, y, z).", 16)
     lines.append("// Phase of Walk_Loop where the left foot starts its forward swing.")
     lines.append(f"pub const WALK_LEFT_SWING: f32 = {fmt(walk_alignment(clips['WALK'])) if left else '0.0'}")
+    if player:
+        lines.append("// Phase of Jog_Fwd_Loop where the left foot starts its forward swing.")
+        lines.append(f"pub const RUN_LEFT_SWING: f32 = {fmt(walk_alignment(clips['RUN']))}")
     lines.append("")
     return "\n".join(lines)
 
@@ -1102,12 +1161,22 @@ def verify(path):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Convert pinned Quaternius models into rules/brenna_model_data.blood.")
+    parser = argparse.ArgumentParser(description="Convert pinned Quaternius models into Brenna and player Blood data.")
     parser.add_argument("input", type=Path, help="Folder with the unpacked Standard zips.")
-    parser.add_argument("--check", action="store_true", help="Fail if the generated file differs from a new conversion.")
-    parser.add_argument("--output", type=Path, default=OUT, help="Generated Blood file.")
+    parser.add_argument("--check", action="store_true", help="Fail if a generated file differs from a new conversion.")
+    parser.add_argument("--character", choices=("brenna", "player"), help="Convert one character; the default converts both.")
+    parser.add_argument("--output", type=Path, help="Generated Blood file for the selected character.")
     args = parser.parse_args(argv)
+    if args.output is not None and args.character is None:
+        args.character = "brenna"
     source = args.input.resolve()
+    selected = [args.character] if args.character else ["brenna", "player"]
+    pins = {}
+    if "brenna" in selected:
+        pins.update(PINS)
+    if "player" in selected:
+        pins.update(PLAYER_PINS)
+    pins[ANIM] = PINS[ANIM]
 
     def read_checked(path):
         path = Path(path).resolve()
@@ -1115,30 +1184,44 @@ def main(argv=None):
             rel = path.relative_to(source).as_posix()
         except ValueError:
             fail(path, "input file is outside the input folder.")
-        if rel not in PINS:
+        if rel not in pins:
             fail(path, "input file has no pinned sha256.")
         data = verify(path)
         actual = hashlib.sha256(data).hexdigest()
-        if actual != PINS[rel]:
-            fail(path, f"sha256 mismatch: expected {PINS[rel]}, got {actual}.")
+        expected = pins[rel]
+        if actual != expected:
+            fail(path, f"sha256 mismatch: expected {expected}, got {actual}.")
         return data
 
     try:
-        for rel in PINS:
+        for rel in pins:
             read_checked(source / rel)
-        content = convert(source / BASE, source / OUTFIT, source / ANIM, read_checked)
-        if args.check:
-            if not args.output.is_file():
-                print(f"Missing generated file: {args.output}", file=sys.stderr)
-                return 1
-            if args.output.read_bytes() != content.encode("utf-8"):
-                print(f"{args.output} is out of date. Run 'python3 tools/convert_model.py <input>' to regenerate it.", file=sys.stderr)
-                return 1
-            print(f"ok: {args.output} is up to date")
-            return 0
-        args.output.write_bytes(content.encode("utf-8"))
-        print(f"Wrote {args.output}")
-        return 0
+        outputs = []
+        for character in selected:
+            player = character == "player"
+            content = convert(
+                source / (PLAYER_BASE if player else BASE),
+                source / (PLAYER_OUTFIT if player else OUTFIT),
+                source / ANIM,
+                read_checked,
+                player=player,
+            )
+            outputs.append((args.output or (PLAYER_OUT if player else OUT), content))
+        status = 0
+        for output, content in outputs:
+            if args.check:
+                if not output.is_file():
+                    print(f"Missing generated file: {output}", file=sys.stderr)
+                    status = 1
+                elif output.read_bytes() != content.encode("utf-8"):
+                    print(f"{output} is out of date. Run 'python3 tools/convert_model.py <input>' to regenerate it.", file=sys.stderr)
+                    status = 1
+                else:
+                    print(f"ok: {output} is up to date")
+            else:
+                output.write_bytes(content.encode("utf-8"))
+                print(f"Wrote {output}")
+        return status
     except ConvertError as e:
         print(str(e), file=sys.stderr)
         return 1

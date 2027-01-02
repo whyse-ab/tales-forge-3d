@@ -46,7 +46,8 @@ let gaitFrame = {
 };
 assets.set("gait", (exports, game, seed, light) => {
   const brennaLook = params.get('look') === 'original' ? 2 : params.get('look') === 'rigid' ? 3 : 1;
-  exports.gait(game, gaitFrame.phase, gaitFrame.brenna ? brennaLook : 0, gaitFrame.change ?? 0);
+  const playerLook = params.get('look') === 'original' ? 4 : 0;
+  exports.gait(game, gaitFrame.phase, gaitFrame.brenna ? brennaLook : playerLook, gaitFrame.change ?? 0);
   exports.review(game, seed, light === "neutral" ? 1 : 0, gaitFrame.view);
 });
 
@@ -406,7 +407,7 @@ function drawReview() {
 }
 
 const keys = new Set();
-const bit = { KeyW: 1, ArrowUp: 1, KeyS: 2, ArrowDown: 2, KeyA: 4, ArrowLeft: 4, KeyD: 8, ArrowRight: 8 };
+const bit = { KeyW: 1, ArrowUp: 1, KeyS: 2, ArrowDown: 2, KeyA: 4, ArrowLeft: 4, KeyD: 8, ArrowRight: 8, ShiftLeft: 16, ShiftRight: 16 };
 listen(window, "keydown", (ev) => {
   if (ev.target instanceof HTMLInputElement) return;
   if (bit[ev.code]) { keys.add(bit[ev.code]); ev.preventDefault(); }
@@ -510,6 +511,13 @@ const turnBox = document.getElementById("turn");
 turnBox.hidden = !!review;
 document.getElementById("turn-left").addEventListener("click", () => e.turn(game, -1));
 document.getElementById("turn-right").addEventListener("click", () => e.turn(game, 1));
+let runToggle = false;
+const runButton = document.getElementById("run-toggle");
+runButton.addEventListener("click", () => {
+  runToggle = !runToggle;
+  runButton.setAttribute("aria-pressed", String(runToggle));
+  runButton.textContent = runToggle ? "Walk" : "Run";
+});
 
 let last = performance.now();
 let frames = 0;
@@ -839,6 +847,7 @@ function frame(now) {
   last = now;
   let mask = 0;
   for (const b of keys) mask |= b;
+  if (runToggle) mask |= 16;
   e.keys(game, mask);
   drawCalls = 0;
   triangles = 0;

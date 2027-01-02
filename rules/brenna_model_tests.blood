@@ -23,3 +23,56 @@ test "skinned Brenna keeps her feet on the floor when she stops mid-stride and t
         }
     }
 }
+
+@timeout(ms: 120000)
+test "skinned player keeps his feet on the foot targets when walking, running, turning and stopping" {
+    for gait in 0u64..2u64 {
+        let speed = if gait == 0 { rules.footsteps.WALK_SPEED } else { rules.gait_curves_data.RUN_SPEED }
+        let steps = rules.characters.new_footsteps(0.0, 0.0, 0.0, rules.characters.player_look())
+        let dt = 1.0f32 / 30.0
+        let feet = [rules.player_model_data.LEFT_FOOT, rules.player_model_data.RIGHT_FOOT]
+        let x = 0.0f32
+        let z = 0.0f32
+        for k in 0..150 {
+            let t = k.to_f32() * dt
+            // Walk or run forward, turn while moving, stop, then turn on the spot.
+            let yaw = if t < 0.5 { 0.0f32 } else if t < 2.0 { 0.7853982f32 } else { 0.7853982f32 + std.f32.min(t - 2.0, 1.0) * 1.5707964 }
+            if t < 1.0 {
+                x += std.f32.sin(yaw) * speed * dt
+                z += std.f32.cos(yaw) * speed * dt
+            }
+            rules.footsteps.update(mut steps, x, z, yaw, dt)
+            let p = rules.brenna_model.player_pose(steps, x, z, yaw, t, false)
+            for side in 0u64..2u64 {
+                let f = steps.feet[side]
+                let bone = feet[side]
+                let ankle = p[bone].pos
+                let dx = ankle.x - f.pos.x
+                let dz = ankle.z - f.pos.z
+                let dy = ankle.y - rules.brenna_model.rest_of(bone, true).y - std.f32.max(0.0, f.pos.y)
+                // A planted foot stays on its target. A swinging foot stays above the floor.
+                if !f.swinging {
+                    assert std.f32.sqrt(dx * dx + dy * dy + dz * dz) < 0.02
+                }
+                assert ankle.y >= rules.brenna_model.rest_of(bone, true).y - 0.005
+            }
+        }
+        for side in 0u64..2u64 {
+            assert std.f32.abs(steps.feet[side].pos.y) < 0.005
+        }
+    }
+}
+
+test "skinned player and Brenna share the skeleton hierarchy and the player is 1.75 m tall" {
+    assert rules.player_model_data.BONES == rules.brenna_model_data.BONES
+    for i in 0u64..rules.player_model_data.BONES {
+        assert rules.player_model_data.ATTACHED_TO[i] == rules.brenna_model_data.ATTACHED_TO[i]
+    }
+    let top = 0.0f32
+    let v = 1u64
+    while v < rules.player_model_data.VERTICES.len() {
+        top = std.f32.max(top, rules.player_model_data.VERTICES[v])
+        v += rules.player_model_data.STRIDE
+    }
+    assert std.f32.abs(top - rules.characters.MAN_STATURE) < 0.001
+}

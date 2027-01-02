@@ -198,6 +198,34 @@ class TestConvertModel(unittest.TestCase):
             self.assertEqual((offset[0], offset[2]), (0.0, 0.0))
             self.assertEqual(offset, frames[size - 3:size])
 
+    def test_player_converts_male_ranger_and_run(self):
+        self.make()
+        for kind, rel in (("base", cm.PLAYER_BASE), ("outfit", cm.PLAYER_OUTFIT)):
+            fixture = Fixture(cm.REQUIRED)
+            names = (["M_Human_Body", "M_Eyes", "M_Eyebrows", "M_Eyelashes", "M_Hair_SimpleParted"]
+                     if kind == "base" else cm.RANGER)
+            for name in names:
+                fixture.mesh(name)
+            fixture.save(self.root / rel)
+        anim = Fixture(cm.REQUIRED)
+        anim.animations()
+        run = json.loads(json.dumps(anim.doc["animations"][1]))
+        run["name"] = "Jog_Fwd_Loop"
+        anim.doc["animations"].append(run)
+        anim.save(self.root / cm.ANIM)
+        self.pins[cm.ANIM] = hashlib.sha256((self.root / cm.ANIM).read_bytes()).hexdigest()
+        player_pins = {
+            rel: hashlib.sha256((self.root / rel).read_bytes()).hexdigest()
+            for rel in (cm.PLAYER_BASE, cm.PLAYER_OUTFIT, str(Path(cm.PLAYER_OUTFIT).with_suffix(".bin")))
+        }
+        with mock.patch.object(cm, "PLAYER_PINS", player_pins):
+            self.assertEqual(self.run_converter("--character", "player"), (0, ""))
+            self.assertEqual(self.run_converter("--character", "player", "--check"), (0, ""))
+        text = self.output.read_text()
+        self.assertIn("namespace rules.player_model_data", text)
+        self.assertAlmostEqual(max(self.array(text, "VERTICES")[1::18]), cm.PLAYER_HEIGHT)
+        self.assertTrue(self.array(text, "RUN"))
+
     def test_check_fails_on_edited_output(self):
         self.make()
         self.assertEqual(self.run_converter()[0], 0)

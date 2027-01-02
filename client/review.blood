@@ -31,13 +31,14 @@ pub fn drawn_camera(g: client.Game) -> rules.camera.Cam {
 // change: 0 = steady walk, 1 = start, 2 = stop, 3 = turn in place, 4 = slow walk, 5 = run, 6 = woman walk,
 // 7 = sit 143_18, 10 = serve 80_27, 11 = talk 18_08,
 // 13 = sit 143_18 at 1.65 m, 14 = standing.
-// brenna: 0 = player, 1 = skinned Brenna, 2 = original Brenna for comparison, 3 = Brenna with skinning off.
+// brenna: 0 = player, 1 = skinned Brenna, 2 = original Brenna for comparison, 3 = Brenna with skinning off, 4 = original player.
 @export("gait")
 pub fn gait(h: u64, phase: f32, brenna: u32, change: u32) {
     let g = std.hot.box_take<client.Game>(h)
     g.gait_phase = std.f32.clamp(phase, 0.0, 1.0)
-    g.gait_brenna = brenna != 0
-    g.brenna_review = if brenna >= 2 { brenna } else { 0u32 }
+    g.gait_brenna = brenna != 0 && brenna != 4
+    g.player_original = brenna == 4
+    g.brenna_review = if brenna >= 2 && brenna != 4 { brenna } else { 0u32 }
     g.gait_change = change
     std.hot.box_put<client.Game>(h, move g)
 }
