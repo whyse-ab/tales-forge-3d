@@ -119,15 +119,12 @@ pub fn seeded_look(seed: u32, index: u64) -> Look {
     }
 }
 
-// The stress scene alternates five men and five women, each in a seeded look.
-pub fn stress_look(seed: u32, index: u64) -> Look {
-    let look = seeded_look(seed, index)
-    if index % 2 == 1 {
-        look.stature = WOMAN_STATURE
-        look.skirt = true
-    } else {
-        look.stature = MAN_STATURE
-        look.skirt = false
-    }
+// The stress scene chooses each character's body, outfit and colours from that character's seed.
+pub fn stress_look(seed: u32) -> Look {
+    let colour = (rules.surface_noise.hash(11, 1, seed) * 10.0).to_u64() % 10
+    let look = seeded_look(seed, colour)
+    let outfit = (rules.surface_noise.hash(12, 1, seed) * 3.0).to_u64() % 3
+    look.sleeves = if outfit == 1 { rules.mesh.PARCHMENT } else { look.dress }
+    look.apron = outfit == 2
     look
 }

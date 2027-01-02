@@ -50,7 +50,8 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
             let trees = g.place.clearing.trees.len().to_u32()
             let leaves = g.place.clearing.leaves
             let shadows = g.place.clearing.shadows
-            client.set_clearing(mut g, seed, trees, leaves, shadows)
+            let characters = g.place.clearing.walkers.len()
+            client.set_clearing(mut g, seed, trees, leaves, shadows, characters)
         }
         g.player.spot = rules.stress.spot(g.place.clearing.walkers[0], 1.0)
         g.player.yaw = rules.stress.yaw(g.place.clearing.walkers[0], 1.0)

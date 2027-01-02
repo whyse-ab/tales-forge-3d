@@ -1,10 +1,10 @@
 // Placement tests for the stress scene.
 namespace rules.stress_tests
 
-test "the stress scene places exactly 10 characters and the requested number of trees" {
+test "the stress scene places 50 characters by default and the requested number of trees" {
     for count in [1u32, 30u32, 60u32, 120u32] {
         let scene = rules.stress.generate(1, count, 1.0, true)
-        assert scene.walkers.len() == 10
+        assert scene.walkers.len() == 50
         assert scene.trees.len() == count.to_u64()
         for w in scene.walkers {
             let reach = w.radius + rules.stress.BODY
@@ -57,7 +57,7 @@ test "trees=0 gives a clearing with characters only" {
     let place = rules.stress.place(1, 0, 4.0, true)
     assert place.width == 20.0 && place.depth == 20.0
     assert place.clearing.trees.is_empty()
-    assert place.clearing.walkers.len() == 10
+    assert place.clearing.walkers.len() == 50
     assert place.walls.is_empty() && place.fixtures.is_empty() && place.openings.is_empty()
 }
 
@@ -65,4 +65,85 @@ test "leaf density multiplies the number of cards" {
     assert rules.stress.cards(0.0) == 0
     assert rules.stress.cards(2.0) == rules.stress.cards(1.0) * 2
     assert rules.stress.cards(4.0) == rules.stress.cards(1.0) * 4
+}
+
+test "success: 50 characters start clear of trees and each other with varied looks and gaits" {
+    let count = rules.stress.character_count(std.bytes.of_str("50"))
+    assert count.count == 50 && count.status == .Given
+    let scene = rules.stress.generate(1, 30, 1.0, true, count.count)
+    assert scene.walkers.len() == 50
+    let men = 0u64
+    let women = 0u64
+    let runners = 0u64
+    let colours: Vec<u32> = []
+    let outfits: Vec<u32> = []
+    for i in 0..scene.walkers.len() {
+        let w = scene.walkers[i]
+        let p = rules.stress.spot(w, 0.0)
+        for t in scene.trees {
+            assert std.f32.hypot(p.x - t.x, p.z - t.z) >= t.radius + rules.stress.BODY
+        }
+        for j in (i + 1)..scene.walkers.len() {
+            let q = rules.stress.spot(scene.walkers[j], 0.0)
+            assert std.f32.hypot(p.x - q.x, p.z - q.z) >= 0.64
+        }
+        let later = rules.stress.spot(w, 0.5)
+        assert std.f32.hypot(later.x - p.x, later.z - p.z) > 0.5
+        let look = rules.characters.stress_look(w.seed)
+        match rules.motion.body_of(look) {
+            .Man => { men += 1 }
+            .Woman => { women += 1 }
+        }
+        if !colours.contains(look.dress) { colours.push(look.dress) }
+        let outfit = if look.apron { 2u32 } else if look.sleeves == look.dress { 0u32 } else { 1u32 }
+        if !outfits.contains(outfit) { outfits.push(outfit) }
+        let pace = w.speed * w.radius
+        if w.clip == .Run {
+            runners += 1
+            assert std.f32.abs(pace - rules.motion.RUN_SPEED) < 0.001
+        } else {
+            assert w.clip == .Walk
+            assert pace >= rules.motion.WALK_SPEED * 0.949 && pace <= rules.motion.WALK_SPEED * 1.051
+        }
+    }
+    assert men > 0 && women > 0
+    assert colours.len() > 1 && outfits.len() == 3
+    assert runners >= 12 && runners <= 13
+}
+
+test "failure: invalid character settings give 50 and values above 200 give 200" {
+    for raw in ["0", "000", "-1", "-50", "text", "", "1.5", "12a"] {
+        let count = rules.stress.character_count(std.bytes.of_str(raw))
+        assert count.count == 50
+        assert count.status == .Defaulted
+    }
+    for raw in ["201", "1000", "999999999999999999999999"] {
+        let count = rules.stress.character_count(std.bytes.of_str(raw))
+        assert count.count == 200
+        assert count.status == .Capped
+    }
+    for pair in [[1u64, 1u64], [50u64, 50u64], [200u64, 200u64]] {
+        let count = rules.stress.character_count(std.bytes.of_str(std.text.show(pair[0])))
+        assert count.count == pair[1]
+        assert count.status == .Given
+    }
+}
+
+@timeout(ms: 120000)
+test "edge: 200 characters with the densest trees start clear of trees and each other" {
+    for seed in [0u32, 1u32, 2u32, 5u32, 162u32, 4294967295u32] {
+        let scene = rules.stress.generate(seed, rules.stress.MAX_TREES, 8.0, true, 200)
+        assert scene.walkers.len() == 200
+        assert scene.trees.len() == rules.stress.MAX_TREES.to_u64()
+        for i in 0..scene.walkers.len() {
+            let p = rules.stress.spot(scene.walkers[i], 0.0)
+            for t in scene.trees {
+                assert std.f32.hypot(p.x - t.x, p.z - t.z) >= t.radius + rules.stress.BODY
+            }
+            for j in (i + 1)..scene.walkers.len() {
+                let q = rules.stress.spot(scene.walkers[j], 0.0)
+                assert std.f32.hypot(p.x - q.x, p.z - q.z) >= 0.64
+            }
+        }
+    }
 }

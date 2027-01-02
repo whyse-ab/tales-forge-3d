@@ -1,8 +1,11 @@
-// A clearing for measuring 10 characters among trees. The same seed gives the same clearing.
+// A clearing for measuring a crowd of characters among trees. The same seed gives the same clearing.
 namespace rules.stress
 
 pub const SIZE: f32 = 20.0
-pub const CHARACTERS: u64 = 10
+pub const DEFAULT_CHARACTERS: u64 = 50
+pub const MAX_CHARACTERS: u64 = 200
+priv const PATHS: u64 = 10
+priv const INNER_OFFSET: f32 = 0.9
 pub const DEFAULT_TREES: u32 = 30
 pub const MAX_TREES: u32 = 120
 pub const CARDS: u32 = 48
@@ -16,6 +19,7 @@ pub struct Walker {
     pub phase: f32
     pub speed: f32
     pub seed: u32
+    pub clip: rules.motion.Clip
 }
 
 @derive(Copy, Eq)
@@ -60,10 +64,33 @@ pub fn overlaps(tree: Tree, walker: Walker) -> bool {
 }
 
 priv fn clear_of_walkers(tree: Tree, walkers: [Walker]) -> bool {
-    for w in walkers {
-        if overlaps(tree, w) { return false }
+    // Each of the first ten characters represents one path. Inner circles lie inside these paths.
+    for i in 0..std.num.min(PATHS, walkers.len()) {
+        if overlaps(tree, walkers[i]) { return false }
     }
     true
+}
+
+@derive(Copy, Eq)
+pub enum CountStatus { Given, Defaulted, Capped }
+
+@derive(Copy, Eq)
+pub struct CharacterCount {
+    pub count: u64
+    pub status: CountStatus
+}
+
+// Reads a whole number of characters. Other values give the default count.
+pub fn character_count(raw: [u8]) -> CharacterCount {
+    let fallback = CharacterCount { count: DEFAULT_CHARACTERS, status: .Defaulted }
+    let value: u64 = 0
+    for b in raw {
+        if b < 48u8 || b > 57u8 { return fallback }
+        value = std.num.min(MAX_CHARACTERS + 1, value * 10 + (b - 48u8).to_u64())
+    }
+    if value == 0 { return fallback }
+    if value > MAX_CHARACTERS { return CharacterCount { count: MAX_CHARACTERS, status: .Capped } }
+    CharacterCount { count: value, status: .Given }
 }
 
 priv fn spaced(tree: Tree, trees: [Tree], gap: f32) -> bool {
@@ -84,23 +111,35 @@ pub fn sun() -> rules.shapes.Point {
     rules.shapes.point(x / l, y / l, z / l)
 }
 
-pub fn generate(seed: u32, tree_count: u32, leaves: f32, shadows: bool) -> Clearing {
+pub fn generate(seed: u32, tree_count: u32, leaves: f32, shadows: bool, characters: u64 = DEFAULT_CHARACTERS) -> Clearing {
     let walkers: Vec<Walker> = []
     let xs = [10.0f32, 3.0, 10.0, 17.0, 3.0, 17.0, 3.0, 7.7, 12.3, 17.0]
     let zs = [10.0f32, 3.0, 3.0, 3.0, 10.0, 10.0, 17.0, 17.0, 17.0, 17.0]
-    for i in 0..CHARACTERS {
-        let radius = 2.0 + random(i, 3, seed) * 0.1
-        // Linear speed matches WALK_SPEED with a random spread of at most +/-5%.
-        let pace = rules.motion.WALK_SPEED * (0.95 + random(i, 5, seed) * 0.10)
+    let total = if characters == 0 { DEFAULT_CHARACTERS } else { std.num.min(characters, MAX_CHARACTERS) }
+    // Crowds above 100 also use an inner circle around each centre.
+    let paths = if total > 100 { PATHS * 2 } else { PATHS }
+    for i in 0..total {
+        let path = i % paths
+        let c = path % PATHS
+        let outer = 2.0 + random(c, 3, seed) * 0.1
+        let radius = if path >= PATHS { outer - INNER_OFFSET } else { outer }
+        // One character in each group of four runs. The seed chooses which one.
+        let runner = ((random(i / 4, 6, seed) * 4.0).to_u64()) % 4
+        let running = i % 4 == runner
+        // Walking speed matches WALK_SPEED with a random spread of at most +/-5%.
+        let pace = if running { rules.motion.RUN_SPEED } else { rules.motion.WALK_SPEED * (0.95 + random(i, 5, seed) * 0.10) }
+        let clip: rules.motion.Clip = if running { .Run } else { .Walk }
         walkers.push(Walker {
-            x: xs[i] + (random(i, 1, seed) - 0.5) * 0.4,
-            z: zs[i] + (random(i, 2, seed) - 0.5) * 0.4,
+            x: xs[c] + (random(c, 1, seed) - 0.5) * 0.4,
+            z: zs[c] + (random(c, 2, seed) - 0.5) * 0.4,
             radius: radius,
-            phase: random(i, 4, seed) * std.f32.TAU,
+            phase: random(path, 4, seed) * std.f32.TAU,
             speed: pace / radius,
             seed: own_seed(seed, i.to_u32() + 1, 0),
+            clip: clip,
         })
     }
+    spread(mut walkers, paths)
     let trees: Vec<Tree> = []
     let count = if tree_count > MAX_TREES { MAX_TREES } else { tree_count }
     for n in 0..count.to_u64() {
@@ -142,6 +181,49 @@ pub fn generate(seed: u32, tree_count: u32, leaves: f32, shadows: bool) -> Clear
     Clearing { active: true, shadows: shadows, leaves: std.f32.clamp(leaves, 0.0, 8.0), walkers: move walkers, trees: move trees }
 }
 
+// Spreads the characters evenly along each path and turns each path to keep the characters apart.
+priv fn spread(mut walkers: Vec<Walker>, paths: u64) {
+    let total = walkers.len()
+    for path in 0..std.num.min(paths, total) {
+        let m = (total + paths - 1 - path) / paths
+        let w = walkers[path]
+        let start = w.phase
+        let attempts = if path == 0 { 1u64 } else { 12u64 }
+        let best_start = start
+        let best = -1.0f32
+        for attempt in 0..attempts {
+            let candidate = start + std.f32.TAU * attempt.to_f32() / (attempts.to_f32() * m.to_f32())
+            let nearest = 100.0f32
+            for previous in 0..path {
+                let other = walkers[previous]
+                let cx = w.x - other.x
+                let cz = w.z - other.z
+                let reach = w.radius + other.radius + 1.0
+                if cx * cx + cz * cz < reach * reach {
+                    let j = previous
+                    while j < total {
+                        let q = spot(walkers[j], 0.0)
+                        for k in 0..m {
+                            let a = candidate + std.f32.TAU * k.to_f32() / m.to_f32()
+                            let dx = w.x + w.radius * std.f32.cos(a) - q.x
+                            let dz = w.z + w.radius * std.f32.sin(a) - q.z
+                            nearest = std.f32.min(nearest, dx * dx + dz * dz)
+                        }
+                        j += paths
+                    }
+                }
+            }
+            if nearest > best {
+                best = nearest
+                best_start = candidate
+            }
+        }
+        for k in 0..m {
+            walkers[path + k * paths].phase = best_start + std.f32.TAU * k.to_f32() / m.to_f32()
+        }
+    }
+}
+
 pub fn angle(w: Walker, time: f32) -> f32 { w.phase + time * w.speed }
 
 pub fn spot(w: Walker, time: f32) -> rules.place.Spot {
@@ -160,7 +242,7 @@ pub fn cards(leaves: f32) -> u64 {
 }
 
 // Builds the clearing with the same place generator as the inn.
-pub fn place(seed: u32, tree_count: u32, leaves: f32, shadows: bool) -> rules.place_gen.GeneratedPlace {
+pub fn place(seed: u32, tree_count: u32, leaves: f32, shadows: bool, characters: u64 = DEFAULT_CHARACTERS) -> rules.place_gen.GeneratedPlace {
     let grid: Vec<str> = []
     for _ in 0..20 {
         grid.push("....................")
@@ -175,6 +257,6 @@ pub fn place(seed: u32, tree_count: u32, leaves: f32, shadows: bool) -> rules.pl
         legend: [],
     }
     let out = rules.place_gen.generate(desc, seed, false)
-    out.clearing = generate(seed, tree_count, leaves, shadows)
+    out.clearing = generate(seed, tree_count, leaves, shadows, characters)
     move out
 }

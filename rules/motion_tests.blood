@@ -219,7 +219,7 @@ test "edge: walk-to-run with Shift keeps feet in step with no jump" {
     }
 }
 
-test "one implementation: player and stranger built through build_character get identical pose for same input" {
+test "one implementation: player, stranger and stress walker built through build_character get identical pose for same input" {
     let inn = rules.place.default_inn()
     assert inn.serving_stranger is .Some(_)
     let look = rules.characters.player_look()
@@ -229,6 +229,16 @@ test "one implementation: player and stranger built through build_character get 
     let stranger_chars: Vec<rules.characters.Character> = []
     build_character(mut player_chars, m, look)
     build_character(mut stranger_chars, m, look)
+    let walker_chars: Vec<rules.characters.Character> = []
+    let scene = rules.stress.generate(1, 30, 1.0, true, 50)
+    let p = rules.stress.spot(scene.walkers[0], 0.0)
+    let wm = at(p.x, p.z, rules.stress.yaw(scene.walkers[0], 0.0), .Walk, 0.0)
+    wm.x = m.x
+    wm.z = m.z
+    wm.yaw = m.yaw
+    wm.stride_phase = m.stride_phase
+    build_character(mut walker_chars, wm, look)
+    assert walker_chars.len() == 1
     assert player_chars.len() == 1 && stranger_chars.len() == 1
     let pa = player_chars[0].skin_pose
     let pb = stranger_chars[0].skin_pose
@@ -238,6 +248,10 @@ test "one implementation: player and stranger built through build_character get 
         assert pa[i].pos.x == pb[i].pos.x
         assert pa[i].pos.y == pb[i].pos.y
         assert pa[i].pos.z == pb[i].pos.z
+        let wa = walker_chars[0].skin_pose[i].pos
+        assert pa[i].pos.x == wa.x
+        assert pa[i].pos.y == wa.y
+        assert pa[i].pos.z == wa.z
     }
 }
 
@@ -278,5 +292,39 @@ test "success: walk and run keep a steady cadence" {
         let run = steps_per_second(look, RUN_SPEED, .Run)
         let authored = 2.0 / rules.character_clips_data.RUN_SECONDS
         assert run >= authored * 0.85 && run <= authored * 1.15
+    }
+}
+
+test "success: stress walker and runner pass the slide check along their circular paths" {
+    for count in [50u64, 200u64] {
+        let scene = rules.stress.generate(1, 30, 1.0, true, count)
+        let checked = 0u64
+        for clip in [Clip.Walk, Clip.Run] {
+            for inner in [false, true] {
+                let found = false
+                for w in scene.walkers {
+                    if !found && w.clip == clip && ((count > 100 && w.radius < 2.0) == inner) {
+                        found = true
+                        let look = rules.characters.stress_look(w.seed)
+                        let p = rules.stress.spot(w, 0.0)
+                        let m = at(p.x, p.z, rules.stress.yaw(w, 0.0), w.clip, 0.0)
+                        m.speed = w.speed * w.radius
+                        let samples: Vec<Sample> = [sample_pose(m, look)]
+                        for k in 1..=60 {
+                            let t = k.to_f32() * DT
+                            let q = rules.stress.spot(w, t)
+                            follow(mut m, q.x, q.z, rules.stress.yaw(w, t), DT, look, w.clip)
+                            samples.push(sample_pose(m, look))
+                        }
+                        assert m.clip == clip
+                        let met = evaluate(samples, look)
+                        assert met.max_slide <= MAX_SLIDE_RATIO
+                        assert met.max_vertical <= MAX_VERTICAL_RATIO
+                        checked += 1
+                    }
+                }
+            }
+        }
+        assert checked == (if count > 100 { 4 } else { 2 })
     }
 }

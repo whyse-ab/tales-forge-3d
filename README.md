@@ -42,8 +42,9 @@ Open http://localhost:8123/.
 
 ## Measuring the stress scene
 
-Open `?scene=stress` to see 10 characters walking and swinging their arms among 30 trees in a 20 × 20 m clearing.
+Open `?scene=stress` to see 50 characters walking and running among 30 trees in a 20 × 20 m clearing. About a quarter of the characters run. The seed chooses each character's body, outfit and colours.
 
+- `characters` sets the number of characters, from 1 to 200. The default is 50. A value above 200 gives 200. Zero, a negative number or text gives 50, and the counter says so.
 - `trees` sets the number of trees, from 0 to 120. The default is 30.
 - `leaves` multiplies the leaf density, from 0 to 8. The default is 1, and 2 gives double density.
 - `seed` sets the seed of the clearing. The default is 1.
@@ -51,7 +52,7 @@ Open `?scene=stress` to see 10 characters walking and swinging their arms among 
 - `asset=stress&seed=1` shows the fixed normal camera. `asset=stress-under&seed=1&light=neutral` shows a view from under the trees in neutral light.
 - Run `node tools/contact_sheet.mjs stress` to make a contact sheet with only these two views.
 
-The counter shows fps, CPU time, GPU time for the scene, shadow and glow passes, triangles and draw calls. The triangle and draw call counts include every pass in the frame. The counter shows **GPU n/a** when the browser has no timer queries.
+The counter shows fps, CPU time, GPU time for the scene, shadow and glow passes, triangles and draw calls. In the stress scene, the counter also shows the number of characters. The triangle and draw call counts include every pass in the frame. The counter shows **GPU n/a** when the browser has no timer queries.
 
 ## Reviewing assets
 

@@ -257,7 +257,7 @@ pub fn build_characters(g: Game) -> Vec<rules.characters.Character> {
     if g.place.clearing.active {
         for i in 0..g.place.clearing.walkers.len() {
             let w = g.place.clearing.walkers[i]
-            rules.motion.build_character(mut characters, g.stress_motion[i], rules.characters.stress_look(w.seed, i))
+            rules.motion.build_character(mut characters, g.stress_motion[i], rules.characters.stress_look(w.seed))
         }
         return move characters
     }
@@ -433,8 +433,8 @@ pub fn new(keep_moving: u32) -> u64 {
     std.hot.box_new(move g)
 }
 
-pub fn set_clearing(mut g: Game, seed: u32, trees: u32, leaves: f32, shadows: bool) {
-    g.place = rules.stress.place(seed, trees, leaves, shadows)
+pub fn set_clearing(mut g: Game, seed: u32, trees: u32, leaves: f32, shadows: bool, characters: u64 = rules.stress.DEFAULT_CHARACTERS) {
+    g.place = rules.stress.place(seed, trees, leaves, shadows, characters)
     g.seed = seed
     g.player = rules.walk.new(rules.stress.spot(g.place.clearing.walkers[0], g.time), rules.stress.yaw(g.place.clearing.walkers[0], g.time))
     stress_steps_at(mut g, g.time, 0)
@@ -449,23 +449,32 @@ pub fn stress_steps_at(mut g: Game, time: f32, warmup: u32) {
         let w = g.place.clearing.walkers[i]
         let t0 = time - dt * warmup.to_f32()
         let p = rules.stress.spot(w, t0)
-        let look = rules.characters.stress_look(w.seed, i)
-        let m = rules.motion.at(p.x, p.z, rules.stress.yaw(w, t0), .Walk, 0.0)
+        let look = rules.characters.stress_look(w.seed)
+        let m = rules.motion.at(p.x, p.z, rules.stress.yaw(w, t0), w.clip, 0.0)
         for k in 0..warmup {
             let t = if k + 1 == warmup { time } else { t0 + dt * (k + 1).to_f32() }
             let q = rules.stress.spot(w, t)
-            rules.motion.follow(mut m, q.x, q.z, rules.stress.yaw(w, t), dt, look, .Walk)
+            rules.motion.follow(mut m, q.x, q.z, rules.stress.yaw(w, t), dt, look, w.clip)
         }
         g.stress_motion.push(m)
     }
 }
 
 // Starts the stress scene before the first frame.
+// Returns the character count plus 256 times the setting status: 0 = given, 1 = defaulted, 2 = capped.
 @export("stress")
-pub fn stress(h: u64, seed: u32, trees: u32, leaves: f32, shadows: u32) {
+pub fn stress(h: u64, seed: u32, trees: u32, leaves: f32, shadows: u32, characters: [u8]) -> u32 {
     let g = std.hot.box_take<Game>(h)
-    set_clearing(mut g, seed, trees, leaves, shadows != 0)
+    let count = rules.stress.character_count(characters)
+    set_clearing(mut g, seed, trees, leaves, shadows != 0, count.count)
+    let shown = g.place.clearing.walkers.len().to_u32()
     std.hot.box_put<Game>(h, move g)
+    let status = match count.status {
+        .Given => 0u32
+        .Defaulted => 1u32
+        .Capped => 2u32
+    }
+    shown + status * 256
 }
 
 @export("resize")
@@ -570,8 +579,8 @@ priv fn step(mut g: Game, dt_in: f32) {
         for i in 0..g.place.clearing.walkers.len() {
             let ww = g.place.clearing.walkers[i]
             let p = rules.stress.spot(ww, g.time)
-            let look = rules.characters.stress_look(ww.seed, i)
-            rules.motion.follow(mut g.stress_motion[i], p.x, p.z, rules.stress.yaw(ww, g.time), dt, look, .Walk, idle_moves)
+            let look = rules.characters.stress_look(ww.seed)
+            rules.motion.follow(mut g.stress_motion[i], p.x, p.z, rules.stress.yaw(ww, g.time), dt, look, ww.clip, idle_moves)
         }
     } else {
         let wanted = step_move(mut g, dt)
