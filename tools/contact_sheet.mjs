@@ -11,8 +11,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = join(root, "web");
 const output = join(root, "contact-sheet.png");
-const assets = process.argv[2] === "stress" || process.argv[2] === "gait" ? [] : process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
-const validAssets = ["inn", "fire", "stone", "wood", "brenna", "brenna-talk", "south-wall", "bar", "camera-0", "camera-90", "camera-180", "camera-270", "stress", "stress-under", "gait"];
+const assets = process.argv[2] === "stress" || process.argv[2] === "gait" || process.argv[2] === "phone" ? [] : process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
+const validAssets = ["inn", "fire", "stone", "wood", "brenna", "brenna-talk", "south-wall", "bar", "camera-0", "camera-90", "camera-180", "camera-270", "stress", "stress-under", "gait", "phone"];
 if (process.argv[2] && !validAssets.includes(process.argv[2])) {
   console.error(`Usage: node tools/contact_sheet.mjs [asset]. Valid names: ${validAssets.join(", ")}`);
   process.exit(1);
@@ -34,8 +34,8 @@ const seedsFor = (asset) => {
   return asset === "brenna" ? [1, 2, 17, extreme] : [...seeds.slice(0, 3), extreme];
 };
 const lights = ["dusk", "neutral"];
-const width = 640;
-const height = 480;
+const width = process.argv[2] === "phone" ? 390 : 640;
+const height = process.argv[2] === "phone" ? 844 : 480;
 const types = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -222,6 +222,9 @@ try {
     }
   }
   if (!process.argv[2]) shots.push({ asset: "brenna-talk", light: "dusk", seed: 1 });
+  if (process.argv[2] === "phone") {
+    shots.push({ asset: "inn", light: "dusk", seed: 1 });
+  }
   if (!process.argv[2] || process.argv[2] === "stress") {
     shots.push({ asset: "stress", light: "dusk", seed: 1 });
     shots.push({ asset: "stress-under", light: "neutral", seed: 1 });
@@ -256,37 +259,44 @@ try {
     tiles.push({ image: "data:image/png;base64," + shot.data, label: name + " / seed " + seed + extreme + " / " + light });
   }
 
-  // Strips of eight frames: full strides, then the player starting and stopping.
+  // Strips of eight frames: man and woman; front, side and play camera; stand, walk, run, sit; plus disabled-rule strip.
   const gait = [];
   if (!process.argv[2] || process.argv[2] === "gait") {
     const onlyBrenna = process.argv[2] === "gait" && process.argv[3] === "brenna";
-    const strips = [
-      { view: "side", title: "Side view, close", brenna: onlyBrenna },
-      { view: "front", title: "Front view, close", brenna: onlyBrenna },
-      { view: "play", title: "Play camera, middle zoom", brenna: onlyBrenna },
-    ];
-    if (!onlyBrenna) {
-      strips.push(
-        { view: "side", title: "Side view, close", brenna: true },
-        { view: "front", title: "Front view, close", brenna: true },
-        { view: "side", title: "Starting, side view", brenna: false, change: 1 },
-        { view: "side", title: "Stopping, side view", brenna: false, change: 2 },
-        { view: "side", title: "Slow walk 91_10, side view", brenna: false, change: 4 },
-        { view: "side", title: "Run 139_10, side view", brenna: false, change: 5 },
-        { view: "play", title: "Run 139_10, play camera, middle zoom", brenna: false, change: 5 },
-        { view: "side", title: "Woman walk 144_33, side view", brenna: true, change: 6 },
-        { view: "front", title: "Turning in place 90 degrees, front view", brenna: false, change: 3 },
-        { view: "side", title: "Sit 143_18 on inn chair, side view", brenna: false, change: 7, seconds: 2.50 },
-        { view: "side", title: "Sit 143_18 on inn chair, side view", brenna: false, change: 13, seconds: 2.50 },
-        { view: "play", title: "Sit 143_18 on inn chair, play camera", brenna: false, change: 7, seconds: 2.50 },
-        { view: "play", title: "Sit 143_18 on inn chair, play camera", brenna: false, change: 13, seconds: 2.50 },
-        { view: "side", title: "Serve 80_27, side view", brenna: false, change: 10, seconds: 2.60 },
-        { view: "play", title: "Serve 80_27, play camera", brenna: false, change: 10, seconds: 2.60 },
-        { view: "side", title: "Talk 18_08 (explain), side view", brenna: true, change: 11, seconds: 1.47 },
-        { view: "play", title: "Talk 18_08 (explain), play camera", brenna: true, change: 11, seconds: 1.47 },
-      );
-    }
-    for (const { view, title, brenna, change = 0, seconds = 0 } of strips) {
+    const strips = onlyBrenna
+      ? [
+          { view: "front", title: "Woman walk, front", brenna: true, change: 0 },
+          { view: "side", title: "Woman walk, side", brenna: true, change: 0 },
+          { view: "play", title: "Woman walk, play camera", brenna: true, change: 0 },
+        ]
+      : [
+          { view: "front", title: "Man stand (Idle_Loop), front", brenna: false, change: 1 },
+          { view: "side", title: "Man stand (Idle_Loop), side", brenna: false, change: 1 },
+          { view: "play", title: "Man stand (Idle_Loop), play camera", brenna: false, change: 1 },
+          { view: "front", title: "Man walk (Walk_Loop), front", brenna: false, change: 0 },
+          { view: "side", title: "Man walk (Walk_Loop), side", brenna: false, change: 0 },
+          { view: "play", title: "Man walk (Walk_Loop), play camera", brenna: false, change: 0 },
+          { view: "front", title: "Man run (Jog_Fwd_Loop), front", brenna: false, change: 2 },
+          { view: "side", title: "Man run (Jog_Fwd_Loop), side", brenna: false, change: 2 },
+          { view: "play", title: "Man run (Jog_Fwd_Loop), play camera", brenna: false, change: 2 },
+          { view: "front", title: "Man sit (Sitting_Idle_Loop), front", brenna: false, change: 3 },
+          { view: "side", title: "Man sit (Sitting_Idle_Loop), side", brenna: false, change: 3 },
+          { view: "play", title: "Man sit (Sitting_Idle_Loop), play camera", brenna: false, change: 3 },
+          { view: "front", title: "Woman stand (Idle_Loop), front", brenna: true, change: 1 },
+          { view: "side", title: "Woman stand (Idle_Loop), side", brenna: true, change: 1 },
+          { view: "play", title: "Woman stand (Idle_Loop), play camera", brenna: true, change: 1 },
+          { view: "front", title: "Woman walk (Walk_Loop), front", brenna: true, change: 0 },
+          { view: "side", title: "Woman walk (Walk_Loop), side", brenna: true, change: 0 },
+          { view: "play", title: "Woman walk (Walk_Loop), play camera", brenna: true, change: 0 },
+          { view: "front", title: "Woman run (Jog_Fwd_Loop), front", brenna: true, change: 2 },
+          { view: "side", title: "Woman run (Jog_Fwd_Loop), side", brenna: true, change: 2 },
+          { view: "play", title: "Woman run (Jog_Fwd_Loop), play camera", brenna: true, change: 2 },
+          { view: "front", title: "Woman sit (Sitting_Idle_Loop), front", brenna: true, change: 3 },
+          { view: "side", title: "Woman sit (Sitting_Idle_Loop), side", brenna: true, change: 3 },
+          { view: "play", title: "Woman sit (Sitting_Idle_Loop), play camera", brenna: true, change: 3 },
+          { view: "side", title: "Disabled-rule check: time-driven walk at 0.35 m/s (feet slide), side", brenna: false, change: 5 },
+        ];
+    for (const { view, title, brenna, change = 0 } of strips) {
       const query = { asset: "gait", seed: "1", light: "neutral", view, change: String(change) };
       if (brenna) query.character = "brenna";
       const url = base + "/?" + new URLSearchParams(query);
@@ -304,12 +314,8 @@ try {
       }, url);
       const frames = [];
       for (let i = 0; i < 8; i++) {
-        const transition = change >= 1 && change <= 3;
-        const actionClip = change >= 7;
-        const phase = transition || actionClip ? i / 7 : i / 8;
+        const phase = i / 8;
         const frame = await evaluate("window.clientDebug.gait(" + JSON.stringify(view) + ", " + phase + ", " + change + ")");
-        if (transition) frame.label = (phase * (change === 2 ? 0.50 : change === 3 ? 0.30 : 0.35)).toFixed(2) + " s";
-        else if (actionClip && seconds > 0) frame.label = (phase * seconds).toFixed(2) + " s";
         frames.push(frame);
       }
       gait.push({ title, frames });

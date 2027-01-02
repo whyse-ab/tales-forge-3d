@@ -71,24 +71,20 @@ test "the player walks from the main door to the bar, the hearth and every table
     }
 }
 
-test "each seated patron has between 1000 and 3000 triangles" {
+test "each seated patron sits on their chair with all bones within reach" {
     for seed in [1u32, 2, 3, 162] {
         let inn = rules.place.create(seed)
         let patrons = rules.patrons.choose(inn)
         for i in 0..patrons.len() {
             for time in [0.0f32, 1.7, 4.2] {
-                let out: Vec<f32> = []
                 let characters: Vec<rules.characters.Character> = []
-                rules.patrons.draw(mut out, inn, patrons[i], i, time, true, mut characters)
-                assert characters.len() == 1 && characters[0].seated
-                let triangles = out.len() / rules.mesh.STRIDE / 3
-                assert triangles >= 1000 && triangles <= 3000
+                rules.patrons.draw(inn, patrons[i], i, time, true, mut characters)
+                assert characters.len() == 1 && characters[0].seated && characters[0].clip == .Sit
                 let ch = inn.chairs[patrons[i].chair]
-                for v in 0..(out.len() / rules.mesh.STRIDE) {
-                    let k = v * rules.mesh.STRIDE
-                    let dx = out[k] - ch.cx
-                    let dz = out[k + 2] - ch.cz
-                    assert out[k + 1] >= -0.0001
+                for b in characters[0].skin_pose {
+                    let dx = b.pos.x - ch.cx
+                    let dz = b.pos.z - ch.cz
+                    assert b.pos.y >= -0.02
                     assert dx * dx + dz * dz < 0.75 * 0.75
                 }
             }
@@ -101,25 +97,30 @@ test "patrons move with time and stay still when frozen" {
     let patrons = rules.patrons.choose(inn)
     assert !patrons.is_empty()
     for i in 0..patrons.len() {
-        let a: Vec<f32> = []
-        let b: Vec<f32> = []
-        let frozen_a: Vec<f32> = []
-        let frozen_b: Vec<f32> = []
-        let chars: Vec<rules.characters.Character> = []
-        rules.patrons.draw(mut a, inn, patrons[i], i, 0.0, true, mut chars)
-        rules.patrons.draw(mut b, inn, patrons[i], i, 2.0, true, mut chars)
-        rules.patrons.draw(mut frozen_a, inn, patrons[i], i, 0.0, false, mut chars)
-        rules.patrons.draw(mut frozen_b, inn, patrons[i], i, 2.0, false, mut chars)
+        let chars_a: Vec<rules.characters.Character> = []
+        let chars_b: Vec<rules.characters.Character> = []
+        let frozen_a: Vec<rules.characters.Character> = []
+        let frozen_b: Vec<rules.characters.Character> = []
+        rules.patrons.draw(inn, patrons[i], i, 0.0, true, mut chars_a)
+        rules.patrons.draw(inn, patrons[i], i, 0.5, true, mut chars_b)
+        rules.patrons.draw(inn, patrons[i], i, 0.0, false, mut frozen_a)
+        rules.patrons.draw(inn, patrons[i], i, 0.5, false, mut frozen_b)
+        let pa = chars_a[0].skin_pose
+        let pb = chars_b[0].skin_pose
         let moves = false
-        for k in 0..a.len() {
-            if std.f32.abs(a[k] - b[k]) > 0.0001 { moves = true }
+        for k in 0..pa.len() {
+            if std.f32.abs(pa[k].pos.x - pb[k].pos.x) > 0.0001 || std.f32.abs(pa[k].pos.y - pb[k].pos.y) > 0.0001 || std.f32.abs(pa[k].pos.z - pb[k].pos.z) > 0.0001 {
+                moves = true
+            }
         }
         assert moves
+        let fa = frozen_a[0].skin_pose
+        let fb = frozen_b[0].skin_pose
         let still = true
-        for k in 0..frozen_a.len() {
-            if frozen_a[k] != frozen_b[k] { still = false }
+        for k in 0..fa.len() {
+            if fa[k].pos.x != fb[k].pos.x || fa[k].pos.y != fb[k].pos.y || fa[k].pos.z != fb[k].pos.z { still = false }
         }
-        assert still && frozen_a.len() == frozen_b.len()
+        assert still && fa.len() == fb.len()
     }
 }
 

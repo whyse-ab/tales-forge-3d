@@ -142,9 +142,10 @@ pub fn idle(p: Patron, time: f32, moving: bool) -> Idle {
     }
 }
 
-pub fn draw(mut out: Vec<f32>, place: rules.place_gen.GeneratedPlace, p: Patron, index: u64, time: f32, moving: bool,
+pub fn draw(place: rules.place_gen.GeneratedPlace, p: Patron, index: u64, time: f32, moving: bool,
     mut characters: Vec<rules.characters.Character>) {
     let ch = place.chairs[p.chair]
-    let m = idle(p, time, moving)
-    rules.characters.seated(mut out, ch.cx, ch.cz, ch.yaw, m.sway, look(place, p, index), mut characters, m.lean, m.turn, m.side)
+    let t = if moving { time + rules.surface_noise.hash(3, 55, p.seed) * 1.7 } else { 1.0 }
+    let m = rules.motion.at(ch.cx, ch.cz, ch.yaw, .Sit, t)
+    rules.motion.build_character(mut characters, m, look(place, p, index))
 }

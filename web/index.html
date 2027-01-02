@@ -24,6 +24,7 @@
   #error { position: fixed; inset: 0; display: none; place-items: center; color: #efe4c9; padding: 24px; text-align: center; }
   #turn { position: fixed; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); display: flex; gap: 6px; }
   #turn button { width: 40px; height: 40px; padding: 0; font-size: 23px; line-height: 1; opacity: .88; touch-action: manipulation; }
+  #turn #run-toggle { width: auto; padding: 0 10px; font-size: 16px; }
   [hidden] { display: none !important; }
   body.chatting #scroll { bottom: calc(6vh + 60px); }
   #scroll span { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -75,11 +76,12 @@
     <p id="reviewer-note"></p>
   </div>
 </details>
-<div id="hint">WASD walk · Q/E turn · scroll zoom · R centre</div>
+<div id="hint">WASD walk · Shift run · Q/E turn · scroll zoom · R centre</div>
 <div id="fps"></div>
 <div id="turn">
   <button id="turn-left" type="button" aria-label="Turn left" title="Turn left (Q)">↺</button>
   <button id="turn-right" type="button" aria-label="Turn right" title="Turn right (E)">↻</button>
+  <button id="run-toggle" type="button" aria-pressed="false" title="Change between walking and running">Run</button>
 </div>
 <div id="error"></div>
 <script type="module" src="host.js"></script>

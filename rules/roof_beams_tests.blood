@@ -445,9 +445,8 @@ test "play view clears far-side roof timbers over the player and Brenna behind t
         let brenna = rules.place.serving_spot(inn).get()?
         let player = rules.place.Spot { x: bar.x0 + rules.place.RADIUS, z: brenna.z }
         for c in [player, brenna] {
-            let mesh: Vec<f32> = []
             let cs: Vec<rules.characters.Character> = []
-            rules.characters.standing(mut mesh, c.x, c.z, 3.1416, 0.0, 0.0, 0.0, rules.characters.player_look(), mut cs)
+            rules.motion.build_character(mut cs, rules.motion.at(c.x, c.z, 3.1416, .Idle, 0.0), rules.characters.player_look())
             for q in 0..4 {
                 for zoom in [rules.camera_control.WHOLE, rules.camera_control.MIDDLE, rules.camera_control.CLOSE] {
                     let pose = rules.camera_control.fixed(q.to_u32(), zoom)
@@ -458,12 +457,11 @@ test "play view clears far-side roof timbers over the player and Brenna behind t
                     let kept: u64 = 0
                     for p in pieces {
                         // Follow each body point towards the camera through the timber's middle height.
-                        for i in 0..(mesh.len() / rules.mesh.STRIDE) {
-                            if i % 7 == 0 {
-                                let k = i * rules.mesh.STRIDE
-                                let bx = mesh[k]
-                                let by = mesh[k + 1]
-                                let bz = mesh[k + 2]
+                        for bone in cs[0].skin_pose {
+                            if true {
+                                let bx = bone.pos.x
+                                let by = bone.pos.y
+                                let bz = bone.pos.z
                                 let slope = (p.bottom1 - p.bottom0) / (p.a1 - p.a0)
                                 let along = if p.along_x { bx } else { bz }
                                 let slope_x = if p.along_x { slope } else { 0.0f32 }

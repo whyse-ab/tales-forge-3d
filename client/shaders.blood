@@ -62,6 +62,7 @@ uniform vec4 u_stranger_camera;
 uniform vec4 u_space;
 uniform vec4 u_candles[${rules.candle_lights.LIMIT}];
 uniform vec4 u_outer_doors[4];
+// x: 1 for the player. y: 1 for the serving stranger.
 uniform vec4 u_player;
 // x: 1 in the play view, where the walls facing the camera decide which roof timbers show.
 uniform vec4 u_play_roof;
@@ -212,6 +213,17 @@ void main() {
         float wrapped = 0.5 + 0.5 * max(dot(n, centre_direction), dot(mirrored, centre_direction));
         diffuse = max(diffuse, wrapped * wrapped);
     }
+#ifdef CHARACTER_DETAIL
+    bool skinned_skin = u_skinned.x > 0.5 && (v_material == 6 || (v_material == 0 && length(v_w - u_head.xyz) < 0.16));
+#else
+    bool skinned_skin = false;
+#endif
+    if (skinned_skin) {
+        // Soft hearth light wraps around the skinned face, hands and forearms.
+        vec3 centre_direction = normalize(u_hearth.xyz - u_head.xyz);
+        float wrapped = 0.5 + 0.5 * max(dot(n, centre_direction), dot(mirrored, centre_direction));
+        diffuse = max(diffuse, 0.55 + 0.45 * wrapped);
+    }
     float sky = 0.5 + 0.5 * n.y;
     vec3 light;
     if (u_neutral.x > 0.5) {
@@ -266,6 +278,23 @@ void main() {
 
         vec3 ambient = NIGHT_BLUE * (0.65 + 0.35 * sky) * (1.0 - 0.30 * corner);
         light = ambient + HEARTH * warm + DUSK_BLUE * dusk;
+#ifdef CHARACTER_DETAIL
+        if (u_player.y > 0.5 && u_hearth_front.z > 0.5) {
+            // Reflected hearth light spills across Brenna from the inn towards the wall behind her.
+            vec2 to_fire = normalize(u_hearth.xz - u_body.xz);
+            vec2 to_centre = normalize(u_space.xy * 0.5 - u_body.xz);
+            vec2 spill_xz = normalize(to_fire + to_centre);
+            vec3 spill_dir = normalize(vec3(spill_xz.x, 0.45, spill_xz.y));
+            float side = smoothstep(-0.25, 0.75, dot(n, spill_dir));
+            light = ambient + DUSK_BLUE * dusk * (1.0 - 0.65 * side);
+            light += HEARTH * (warm + 0.95 * side * u_flicker.x);
+        } else
+#endif
+        if (skinned_skin && u_hearth_front.z > 0.5) {
+            // Reflected firelight keeps the inn warm on characters even across the room.
+            float hearth_fill = u_hearth_front.z * u_flicker.x / (1.0 + 0.025 * d * d);
+            light += HEARTH * (0.30 + 0.22 * diffuse) * hearth_fill;
+        }
         light *= 1.0 - 0.65 * cover;
         light += HEARTH * (candle_light * (1.0 - cover));
         light = max(light, NIGHT_BLUE * 0.35);

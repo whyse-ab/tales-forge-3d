@@ -1,35 +1,17 @@
-// Characters, generated in code: a body, a head, hair, arms, legs and pre-industrial clothes.
+// Character looks and rendered character records. Differences between characters are data only.
 namespace rules.characters
 
 pub const MAN_STATURE: f32 = 1.75
 pub const WOMAN_STATURE: f32 = 1.65
 pub const MIN_STATURE: f32 = 0.50
-// Height of the unscaled seven-heads reference body from floor to hair crown.
-pub const REFERENCE_HEIGHT: f32 = 1.573
+pub const REFERENCE_HEIGHT: f32 = 1.75
+pub const HEAD_HEIGHT: f32 = 0.22
+pub const REFERENCE_HEAD_HEIGHT: f32 = 0.22
 
-// Returns the uniform mesh scale for a stature. Clamps values below MIN_STATURE and NaN.
+// Returns the uniform scale relative to the reference height. Clamps values below MIN_STATURE and NaN.
 pub fn scale_of(stature: f32) -> f32 {
     let clamped = if stature >= MIN_STATURE { stature } else { MIN_STATURE }
     clamped / REFERENCE_HEIGHT
-}
-
-// One character's vertices in the mesh, and the place and direction of their head.
-pub struct Character {
-    pub start: u32
-    pub end: u32
-    pub head: rules.mesh.V3
-    pub facing: rules.mesh.V3
-    pub look: Look
-    pub body: rules.character_surface.Frame
-    pub seated: bool
-    // Swing of the right arm and of the left arm.
-    pub arm_right: f32
-    pub arm_left: f32
-    // Centre of the sole of each standing boot, in world space.
-    pub left_foot: rules.mesh.V3
-    pub right_foot: rules.mesh.V3
-    // Action clip used to build this character, if any.
-    pub clip: Option<rules.motion_clips.Action> = .None
 }
 
 @derive(Copy, Eq)
@@ -53,16 +35,28 @@ pub struct Look {
     skirt: bool
     // Standing height in metres, from floor to top of head.
     stature: f32 = MAN_STATURE
-    // Multipliers for the body, and for the width of the arms and the size of the hands.
     build_width: f32 = 1.0
     limb_size: f32 = 1.0
     head_width: f32 = 0.20
     head_depth: f32 = 0.21
-    // Distance from the top of the body to the centre of the head, in reference units.
     head_centre_height: f32 = 0.115
     hair_style: HairStyle = .Down
     face: FaceStyle = .Smooth
     eyes: EyeSize = .Large
+}
+
+// One rendered character: pose, body kind, look, and head/foot locations for lighting and review.
+pub struct Character {
+    pub head: rules.mesh.V3
+    pub facing: rules.mesh.V3
+    pub look: Look
+    pub body: rules.character_surface.Frame
+    pub seated: bool
+    pub left_foot: rules.mesh.V3
+    pub right_foot: rules.mesh.V3
+    pub clip: rules.motion.Clip
+    pub skin_pose: Vec<rules.motion.Posed>
+    pub kind: rules.motion.Body
 }
 
 // A colour between a and b. t runs from 0 (a) to 1 (b).
@@ -81,12 +75,12 @@ pub fn brenna_look(seed: u32) -> Look {
     let apron_tone = rules.surface_noise.hash(11, 2, seed)
     Look {
         dress: 0x8e4a32, sleeves: 0x8e4a32, cloak: 0x6d4a2c,
-        hair: mix_colour(rules.mesh.OAK, rules.mesh.TIMBER, 0.38 + 0.32 * hair_tone), skin: 0xe6aa80,
-        apron: true, apron_colour: mix_colour(rules.mesh.PARCHMENT, rules.mesh.OAK, 0.24 * apron_tone), skirt: true,
+        hair: mix_colour(rules.mesh.OAK, rules.mesh.TIMBER, 0.38 + 0.32 * hair_tone), skin: 0xf0a366,
+        apron: false, apron_colour: mix_colour(rules.mesh.PARCHMENT, rules.mesh.OAK, 0.24 * apron_tone), skirt: true,
         stature: WOMAN_STATURE,
         build_width: 0.90, limb_size: 0.90,
         head_width: 0.21, head_depth: 0.20,
-        hair_style: .PinnedUp, face: .Lined, eyes: .Small,
+        hair_style: .Down, face: .Lined, eyes: .Small,
     }
 }
 
@@ -95,7 +89,7 @@ pub fn guest_look() -> Look {
 }
 
 pub fn player_look() -> Look {
-    Look { dress: 0x3b4a63, sleeves: 0x3b4a63, cloak: rules.mesh.CLOAK, hair: 0x3a2a1c, skin: 0xdcb08e, apron: false, apron_colour: rules.mesh.PARCHMENT, skirt: false, stature: MAN_STATURE }
+    Look { dress: rules.mesh.DUSK, sleeves: rules.mesh.DUSK, cloak: rules.mesh.TIMBER, hair: 0x3a2a1c, skin: 0xdcb08e, apron: false, apron_colour: rules.mesh.PARCHMENT, skirt: false, stature: MAN_STATURE }
 }
 
 // A look chosen by one character's own seed. The index keeps neighbouring characters different.
@@ -107,17 +101,19 @@ pub fn seeded_look(seed: u32, index: u64) -> Look {
     let dress = dresses[index % dresses.len()]
     let hair = hairs[((rules.surface_noise.hash(3, 1, seed) * 4.999)).to_u64()]
     let skin = skins[((rules.surface_noise.hash(4, 1, seed) * 4.999)).to_u64()]
+    let woman = rules.surface_noise.hash(6, 1, seed) > 0.5
     Look {
         dress: dress,
         sleeves: if h > 0.5 { dress } else { rules.mesh.PARCHMENT },
         cloak: dresses[(index + 3) % dresses.len()],
         hair: hair,
         skin: skin,
-        apron: rules.surface_noise.hash(5, 1, seed) > 0.7,
+        apron: false,
         apron_colour: rules.mesh.PARCHMENT,
-        skirt: rules.surface_noise.hash(6, 1, seed) > 0.75,
+        skirt: woman,
+        stature: if woman { WOMAN_STATURE } else { MAN_STATURE },
         build_width: 0.88 + rules.surface_noise.hash(7, 1, seed) * 0.24,
-        hair_style: if rules.surface_noise.hash(8, 1, seed) > 0.5 { HairStyle.PinnedUp } else { HairStyle.Down },
+        hair_style: .Down,
         face: if rules.surface_noise.hash(9, 1, seed) > 0.5 { FaceStyle.Lined } else { FaceStyle.Smooth },
         eyes: if rules.surface_noise.hash(10, 1, seed) > 0.5 { EyeSize.Small } else { EyeSize.Large },
     }
@@ -134,519 +130,4 @@ pub fn stress_look(seed: u32, index: u64) -> Look {
         look.skirt = false
     }
     look
-}
-
-// Builds the 16-bone humanoid body plan for a look.
-pub fn body_plan(look: Look) -> rules.skeleton.BodyPlan {
-    rules.skeleton.humanoid_plan(scale_of(look.stature), look.build_width, look.limb_size)
-}
-
-// Closed outlines of the rounded character parts.
-// Each outline is centred on its part, with height from -0.5 to 0.5.
-@derive(Copy, Eq)
-pub enum Profile { Head, Limb, Sleeve, Hand, Boot, Torso, Tunic, Belt, Skirt }
-
-pub fn profile_sides(profile: Profile) -> u64 {
-    match profile {
-        .Head => 20u64
-        .Skirt => 20u64
-        .Torso => 16u64
-        .Belt => 16u64
-        .Tunic => 12u64
-        .Limb => 8u64
-        .Sleeve => 10u64
-        .Hand => 8u64
-        .Boot => 10u64
-    }
-}
-
-pub fn profile_outline(profile: Profile) -> Vec<f32> {
-    match profile {
-        .Head => {
-            // An ovoid with a full crown and a narrower chin.
-            let out: Vec<f32> = [0.0f32, -0.5]
-            let rings: u64 = 10
-            for j in 1..rings {
-                let a = -std.f32.HALF_PI + 2.0 * std.f32.HALF_PI * j.to_f32() / rings.to_f32()
-                let y = std.f32.sin(a)
-                let chin = 1.0 + 0.18 * std.f32.min(y, 0.0)
-                out.push(0.5 * std.f32.cos(a) * chin)
-                out.push(0.5 * y)
-            }
-            out.push(0.0)
-            out.push(0.5)
-            out
-        }
-        .Limb => [0.0f32, -0.5, 0.34, -0.45, 0.40, -0.28, 0.46, 0.05, 0.50, 0.32, 0.42, 0.46, 0.0, 0.5]
-        // A sleeve that ends in a rolled cuff above the elbow.
-        .Sleeve => [0.0f32, -0.5, 0.50, -0.5, 0.50, -0.36, 0.45, -0.33, 0.50, 0.05, 0.47, 0.25, 0.30, 0.42, 0.0, 0.5]
-        .Hand => [0.0f32, -0.5, 0.30, -0.39, 0.47, -0.10, 0.50, 0.15, 0.34, 0.42, 0.0, 0.5]
-        .Boot => [0.0f32, -0.5, 0.38, -0.5, 0.50, -0.25, 0.47, 0.10, 0.30, 0.38, 0.0, 0.5]
-        .Torso => [0.0f32, -0.5, 0.42, -0.46, 0.43, -0.28, 0.47, -0.02, 0.50, 0.25, 0.48, 0.38, 0.32, 0.48, 0.0, 0.5]
-        .Tunic => [0.0f32, -0.5, 0.47, -0.47, 0.50, -0.35, 0.49, 0.0, 0.44, 0.38, 0.35, 0.47, 0.0, 0.5]
-        .Belt => [0.0f32, -0.5, 0.46, -0.5, 0.50, -0.25, 0.50, 0.25, 0.46, 0.5, 0.0, 0.5]
-        .Skirt => [0.0f32, -0.5, 0.45, -0.5, 0.50, -0.44, 0.49, -0.32, 0.43, -0.10, 0.35, 0.16, 0.29, 0.43, 0.27, 0.5, 0.0, 0.5]
-    }
-}
-
-// A rounded part attached to one bone.
-priv fn attached_part(
-    mut out: Vec<f32>,
-    tf: rules.skeleton.BoneTransform,
-    scale: f32,
-    profile: Profile,
-    local: rules.mesh.V3,
-    size: rules.mesh.V3,
-    colour: u32,
-    material: f32 = 0.0,
-) {
-    let start = out.len()
-    rules.mesh.smooth_turned(mut out, profile_outline(profile), profile_sides(profile), local, size, 0.0, 0.0, rules.mesh.rgb(colour))
-    rules.mesh.set_material(mut out, start, material)
-    rules.skeleton.transform_mesh(mut out, start, tf, scale)
-}
-
-// A smooth rounded mass of hair that leans back and moves with the head bone.
-priv fn attached_hair_mass(
-    mut out: Vec<f32>,
-    tf: rules.skeleton.BoneTransform,
-    scale: f32,
-    local: rules.mesh.V3,
-    size: rules.mesh.V3,
-    outline: [f32],
-    colour: u32,
-    material: f32,
-) {
-    let start = out.len()
-    rules.mesh.smooth_turned(mut out, outline, 12, local, size, 0.0, -1.05, rules.mesh.rgb(colour))
-    rules.mesh.set_material(mut out, start, material)
-    rules.skeleton.transform_mesh(mut out, start, tf, scale)
-}
-
-// An arm segment shaped in reference space around the shoulder, then attached to its bone.
-priv fn attached_arm_part(
-    mut out: Vec<f32>,
-    tf: rules.skeleton.BoneTransform,
-    scale: f32,
-    profile: Profile,
-    centre: rules.mesh.V3,
-    size: rules.mesh.V3,
-    shoulder: rules.mesh.V3,
-    bone_origin: rules.mesh.V3,
-    side: f32,
-    colour: u32,
-    material: f32,
-    cloaked: bool = false,
-) {
-    let start = out.len()
-    rules.mesh.smooth_turned(mut out, profile_outline(profile), profile_sides(profile), centre, size, 0.0, 0.0, rules.mesh.rgb(colour))
-    rules.mesh.set_material(mut out, start, material)
-    let low = shoulder.y - (if cloaked { 0.20 } else { 0.13 })
-    let high = shoulder.y + 0.04
-    let inward = (if cloaked { 0.42 } else { 0.28 }) * std.f32.abs(shoulder.x)
-    for i in (start / rules.mesh.STRIDE)..(out.len() / rules.mesh.STRIDE) {
-        let k = i * rules.mesh.STRIDE
-        let y = out[k + 1]
-        let t = std.f32.max(0.0, std.f32.min(1.0, (y - low) / (high - low)))
-        let shift = t * t * (3.0 - 2.0 * t)
-        let slope = 6.0 * t * (1.0 - t) / (high - low)
-        // Under a cloak the upper arm rests close to the body.
-        let tuck = if cloaked { 0.22 * std.f32.abs(shoulder.x) * (1.0 - shift) } else { 0.0 }
-        let px = out[k] - side * (inward * shift + tuck) - bone_origin.x
-        let py = y - bone_origin.y
-        let pz = out[k + 2] - bone_origin.z
-        let tuck_slope = if cloaked { -0.22 * std.f32.abs(shoulder.x) * slope } else { 0.0 }
-        let nx = out[k + 3]
-        let ny = out[k + 4] + side * (inward * slope + tuck_slope) * nx
-        let nz = out[k + 5]
-        let len = std.f32.sqrt(nx * nx + ny * ny + nz * nz)
-        out[k] = px
-        out[k + 1] = py
-        out[k + 2] = pz
-        out[k + 3] = nx / len
-        out[k + 4] = ny / len
-        out[k + 5] = nz / len
-    }
-    rules.skeleton.transform_mesh(mut out, start, tf, scale)
-}
-
-// Emits the head, hair shell and pinned-up bun attached to the head bone.
-priv fn attached_head(
-    mut out: Vec<f32>,
-    mut characters: Vec<Character>,
-    begin: u64,
-    head_tf: rules.skeleton.BoneTransform,
-    body_frame: rules.character_surface.Frame,
-    scale: f32,
-    look: Look,
-    pose: [rules.skeleton.Joint],
-    left_foot: rules.mesh.V3,
-    right_foot: rules.mesh.V3,
-    seated: bool,
-) {
-    let w = look.head_width
-    let d = look.head_depth
-    let hc = rules.mesh.v3(0.0, look.head_centre_height, 0.0)
-    attached_part(mut out, head_tf, scale, .Head, hc, rules.mesh.v3(w, HEAD_HEIGHT, d), look.skin, rules.mesh.FACE)
-    let hair_start = out.len()
-    rules.character_shells.hair_shell(mut out, hc, 0.0, look)
-    rules.skeleton.transform_mesh(mut out, hair_start, head_tf, scale)
-    match look.hair_style {
-        .PinnedUp => {
-            // Pinned-up hair gathers at the back of the head with a wool tie and a low, wide bun.
-            let tie = [0.0f32, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]
-            attached_hair_mass(mut out, head_tf, scale,
-                rules.mesh.v3(0.0, hc.y + 0.068 * HEAD_HEIGHT / REFERENCE_HEAD_HEIGHT, -0.150 * d / 0.32),
-                rules.mesh.v3(0.056, 0.018, 0.044), tie, look.dress, rules.mesh.DRESS)
-            let bun = [0.0f32, 0.0, 0.65, 0.08, 1.0, 0.40, 0.90, 0.73, 0.55, 0.94, 0.0, 1.0]
-            attached_hair_mass(mut out, head_tf, scale,
-                rules.mesh.v3(0.0, hc.y + 0.074 * HEAD_HEIGHT / REFERENCE_HEAD_HEIGHT, -0.162 * d / 0.32),
-                rules.mesh.v3(0.105, 0.046, 0.076), bun, look.hair, rules.mesh.HAIR)
-        }
-        .Down => {}
-    }
-    characters.push(Character {
-        start: (begin / rules.mesh.STRIDE).to_u32(),
-        end: (out.len() / rules.mesh.STRIDE).to_u32(),
-        head: rules.skeleton.transform_point(head_tf, hc, scale),
-        facing: head_tf.forward,
-        look: look,
-        body: body_frame,
-        seated: seated,
-        arm_right: if seated { 0.0 } else { pose[rules.skeleton.RIGHT_UPPER_ARM].pitch },
-        arm_left: if seated { 0.0 } else { pose[rules.skeleton.LEFT_UPPER_ARM].pitch },
-        left_foot: left_foot,
-        right_foot: right_foot,
-    })
-}
-
-// The height of the reference head, before stature scaling.
-pub const HEAD_HEIGHT: f32 = rules.character_surface.HEAD_HEIGHT
-
-// The head height of the original face and hair shapes.
-pub const REFERENCE_HEAD_HEIGHT: f32 = 0.32
-
-// Bodies grow mainly across the shoulders. Their depth keeps seated cloaks clear of chair backs.
-pub fn body_depth(build: f32) -> f32 {
-    std.f32.max(0.5, build - 0.15)
-}
-
-// Builds a standing bone pose from the existing arm swing, arm gesture and head turn inputs.
-pub fn standing_pose(x: f32, z: f32, yaw: f32, arm_swing: f32, arm_r: f32, turn: f32, look: Look, arm_l: f32 = 0.0) -> Vec<rules.skeleton.Joint> {
-    let plan = body_plan(look)
-    let pose = rules.skeleton.rest_pose(plan)
-    rules.skeleton.stand(mut pose, x, z, yaw, -arm_swing - arm_r, arm_swing + arm_l, turn)
-    move pose
-}
-
-pub fn new_footsteps(x: f32, z: f32, yaw: f32, look: Look) -> rules.footsteps.Footsteps {
-    rules.footsteps.new(x, z, yaw, scale_of(look.stature), look.build_width, look.stature)
-}
-
-// Builds a standing or walking pose from the fitted curves, with feet on the stored world targets.
-// sway and the arm gestures add to the arms; turn adds to the head.
-pub fn walking_pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, sway: f32, arm_r: f32, turn: f32, look: Look, arm_l: f32 = 0.0, idle_offset: f32 = 0.0, frozen: bool = false, talk_weight: f32 = 0.0, talk_phase: f32 = 0.0) -> Vec<rules.skeleton.Joint> {
-    let idle = if frozen { idle_offset } else { steps.idle_phase + idle_offset }
-    let pose = rules.gait_curves.blended(steps.phase, steps.speed, steps.blend, look, idle, x, z, yaw)
-    if sway != 0.0 || arm_r != 0.0 {
-        let j = pose[rules.skeleton.RIGHT_UPPER_ARM]
-        rules.skeleton.set_joint(mut pose, rules.skeleton.RIGHT_UPPER_ARM, std.f32.clamp(j.pitch - sway - arm_r, -3.0, 3.0), j.yaw, j.roll)
-    }
-    if sway != 0.0 || arm_l != 0.0 {
-        let j = pose[rules.skeleton.LEFT_UPPER_ARM]
-        rules.skeleton.set_joint(mut pose, rules.skeleton.LEFT_UPPER_ARM, std.f32.clamp(j.pitch + sway + arm_l, -3.0, 3.0), j.yaw, j.roll)
-    }
-    if turn != 0.0 {
-        let h = pose[rules.skeleton.HEAD]
-        let head_yaw = std.f32.rem_euclid(h.yaw + turn + std.f32.PI, std.f32.TAU) - std.f32.PI
-        rules.skeleton.set_joint(mut pose, rules.skeleton.HEAD, h.pitch, head_yaw, h.roll)
-    }
-    let l = steps.feet[0]
-    let r = steps.feet[1]
-    rules.skeleton.reach_feet(mut pose, body_plan(look), scale_of(look.stature), l.pos, r.pos, l.yaw, r.yaw, steps.amount)
-    if talk_weight > 0.0 {
-        rules.motion_clips.apply_upper_body(mut pose, .TalkExplain, talk_phase, talk_weight)
-    }
-    move pose
-}
-
-// Shifts the lower part of a skirt or apron with the boot on the same side.
-// The cloth stays fixed at the waist.
-priv fn skirt_hem(mut out: Vec<f32>, start: u64, world: [rules.skeleton.BoneTransform], scale: f32, look: Look, walk_amount: f32 = 0.0) {
-    let hips = world[rules.skeleton.HIPS]
-    if walk_amount <= 0.0 {
-        return
-    }
-    let root = world[rules.skeleton.ROOT]
-    let half = rules.character_surface.HIP_X * look.build_width * scale
-    let l = world[rules.skeleton.LEFT_FOOT].origin
-    let r = world[rules.skeleton.RIGHT_FOOT].origin
-    let ldx = l.x - (root.origin.x - root.right.x * half)
-    let ldz = l.z - (root.origin.z - root.right.z * half)
-    let rdx = r.x - (root.origin.x + root.right.x * half)
-    let rdz = r.z - (root.origin.z + root.right.z * half)
-    for i in (start / rules.mesh.STRIDE)..(out.len() / rules.mesh.STRIDE) {
-        let k = i * rules.mesh.STRIDE
-        let dx = out[k] - hips.origin.x
-        let dz = out[k + 2] - hips.origin.z
-        let height = (out[k + 1] - hips.origin.y) / scale + rules.character_surface.HIP_Y
-        let t = std.f32.clamp((0.72 - height) / 0.68, 0.0, 1.0)
-        let w = t * t * (3.0 - 2.0 * t)
-        let lateral = (dx * root.right.x + dz * root.right.z) / std.f32.max(half * 2.0, 0.0001)
-        let right = std.f32.clamp(0.5 + lateral * 0.5, 0.0, 1.0)
-        let lf = ldx * root.forward.x + ldz * root.forward.z
-        let rf = rdx * root.forward.x + rdz * root.forward.z
-        let along = dx * root.forward.x + dz * root.forward.z
-        let half_depth = 0.18 * body_depth(look.build_width) * scale
-        let front = std.f32.clamp(0.5 + along / (2.0 * half_depth), 0.0, 1.0)
-        // The hem follows half of each step; its depth covers the ankles.
-        let shift = w * walk_amount * 0.5 * std.f32.lerp(std.f32.min(lf, rf), std.f32.max(lf, rf), front)
-        let side = std.f32.lerp(ldx * root.right.x + ldz * root.right.z, rdx * root.right.x + rdz * root.right.z, right)
-        out[k] += w * walk_amount * 0.6 * side * root.right.x + shift * root.forward.x
-        out[k + 2] += w * walk_amount * 0.6 * side * root.right.z + shift * root.forward.z
-    }
-}
-
-// Body frame at height y. The solved root bone gives the position on the floor and the facing.
-priv fn root_frame(root: rules.skeleton.BoneTransform, y: f32) -> rules.character_surface.Frame {
-    rules.character_surface.Frame {
-        root: rules.shapes.point(root.origin.x, y, root.origin.z),
-        facing_x: root.forward.x,
-        facing_z: root.forward.z,
-    }
-}
-
-// Builds a standing character mesh by posing its 16-bone humanoid skeleton.
-pub fn build_standing(
-    mut out: Vec<f32>,
-    pose: [rules.skeleton.Joint],
-    look: Look,
-    mut characters: Vec<Character>,
-    walk_amount: f32 = 0.0,
-    run: f32 = 0.0,
-) {
-    let begin = out.len()
-    let scale = scale_of(look.stature)
-    let plan = body_plan(look)
-    let world = rules.skeleton.solve(plan, pose)
-    let boots = rules.mesh.TIMBER
-    let width = look.build_width
-    let depth = body_depth(width)
-    let limb = look.limb_size
-
-    let root = world[rules.skeleton.ROOT]
-    let left_foot = root.origin
-    let right_foot = root.origin
-    if look.skirt {
-        let skirt_start = out.len()
-        attached_part(mut out, world[rules.skeleton.HIPS], scale, .Skirt,
-            rules.mesh.v3(0.0, 0.38 - rules.character_surface.HIP_Y, 0.0),
-            rules.mesh.v3(0.46 * width, 0.68, 0.40 * depth), look.dress, rules.mesh.DRESS)
-        skirt_hem(mut out, skirt_start, world, scale, look, walk_amount)
-        let left_boot_local = rules.mesh.v3(0.0, -0.045, 0.15 * depth)
-        let right_boot_local = rules.mesh.v3(0.0, -0.045, 0.15 * depth)
-        attached_part(mut out, world[rules.skeleton.LEFT_FOOT], scale, .Boot, left_boot_local, rules.mesh.v3(0.11 * limb, 0.09, 0.22), boots)
-        attached_part(mut out, world[rules.skeleton.RIGHT_FOOT], scale, .Boot, right_boot_local, rules.mesh.v3(0.11 * limb, 0.09, 0.22), boots)
-        left_foot = rules.skeleton.transform_point(world[rules.skeleton.LEFT_FOOT], rules.mesh.v3(0.0, -0.09, 0.15 * depth), scale)
-        right_foot = rules.skeleton.transform_point(world[rules.skeleton.RIGHT_FOOT], rules.mesh.v3(0.0, -0.09, 0.15 * depth), scale)
-    } else {
-        for side in [-1.0f32, 1.0] {
-            let thigh_bone = if side < 0.0 { rules.skeleton.LEFT_THIGH } else { rules.skeleton.RIGHT_THIGH }
-            let shin_bone = if side < 0.0 { rules.skeleton.LEFT_SHIN } else { rules.skeleton.RIGHT_SHIN }
-            let foot_bone = if side < 0.0 { rules.skeleton.LEFT_FOOT } else { rules.skeleton.RIGHT_FOOT }
-            attached_part(mut out, world[thigh_bone], scale, .Limb, rules.mesh.v3(0.0, -rules.character_surface.THIGH_LENGTH * 0.5, 0.0), rules.mesh.v3(0.115 * limb, rules.character_surface.THIGH_LENGTH + 0.06, 0.12 * limb), 0x3a3028)
-            attached_part(mut out, world[shin_bone], scale, .Limb, rules.mesh.v3(0.0, -rules.character_surface.SHIN_LENGTH * 0.5 - 0.01, 0.0), rules.mesh.v3(0.108 * limb, rules.character_surface.SHIN_LENGTH + 0.06, 0.112 * limb), 0x3a3028)
-            attached_part(mut out, world[foot_bone], scale, .Boot, rules.mesh.v3(0.0, -0.04, 0.035), rules.mesh.v3(0.11 * limb, 0.10, 0.22), boots)
-            let sole = rules.skeleton.transform_point(world[foot_bone], rules.mesh.v3(0.0, -0.09, 0.035), scale)
-            if side < 0.0 {
-                left_foot = sole
-            } else {
-                right_foot = sole
-            }
-        }
-        attached_part(mut out, world[rules.skeleton.HIPS], scale, .Tunic,
-            rules.mesh.v3(0.0, 0.505 - rules.character_surface.HIP_Y, 0.0),
-            rules.mesh.v3(0.30 * width, 0.43, 0.23 * depth), look.dress, rules.mesh.DRESS)
-    }
-
-    // Torso, belt and outer clothes shell attached to chest.
-    let chest_tf = world[rules.skeleton.CHEST]
-    let belt_y = rules.character_surface.BELT_Y
-    attached_part(mut out, chest_tf, scale, .Torso,
-        rules.mesh.v3(0.0, 0.98 - belt_y, 0.0),
-        rules.mesh.v3(0.34 * width, 0.70, 0.24 * depth), look.dress, rules.mesh.DRESS)
-    let belt_depth = if look.skirt { 0.26 * depth } else { 0.23 * depth }
-    attached_part(mut out, chest_tf, scale, .Belt,
-        rules.mesh.v3(0.0, 0.0, 0.0),
-        rules.mesh.v3(0.31 * width, 0.07, belt_depth), rules.mesh.TIMBER)
-    let shell_start = out.len()
-    if look.apron {
-        rules.character_shells.apron_shell(mut out, rules.mesh.v3(0.0, -belt_y, 0.0), 0.0, look)
-    } else {
-        rules.character_shells.cloak_shell(mut out, rules.mesh.v3(0.0, -belt_y, 0.0), 0.0, look, false, 0.0, run)
-    }
-    rules.skeleton.transform_mesh(mut out, shell_start, chest_tf, scale)
-    if look.skirt && look.apron {
-        skirt_hem(mut out, shell_start, world, scale, look, walk_amount)
-    }
-
-    // Arms split at the elbow into upper arm, forearm and hand.
-    for side in [-1.0f32, 1.0] {
-        let upper_bone = if side < 0.0 { rules.skeleton.LEFT_UPPER_ARM } else { rules.skeleton.RIGHT_UPPER_ARM }
-        let forearm_bone = if side < 0.0 { rules.skeleton.LEFT_FOREARM } else { rules.skeleton.RIGHT_FOREARM }
-        let hand_bone = if side < 0.0 { rules.skeleton.LEFT_HAND } else { rules.skeleton.RIGHT_HAND }
-        let shoulder = rules.mesh.v3(rules.character_surface.SHOULDER_X * width * side, rules.character_surface.SHOULDER_Y, 0.0)
-        let elbow = rules.mesh.v3(shoulder.x, shoulder.y - rules.character_surface.UPPER_ARM_LENGTH, 0.0)
-        let ax = shoulder.x - 0.020 * width * side
-        if look.apron {
-            attached_arm_part(mut out, world[upper_bone], scale, .Sleeve,
-                rules.mesh.v3(ax, shoulder.y - 0.13, 0.0), rules.mesh.v3(0.095 * limb, 0.34, 0.095 * limb),
-                shoulder, shoulder, side, look.sleeves, rules.mesh.SLEEVES)
-            attached_arm_part(mut out, world[forearm_bone], scale, .Limb,
-                rules.mesh.v3(ax, shoulder.y - 0.41, 0.0), rules.mesh.v3(0.075 * limb, 0.26, 0.075 * limb),
-                shoulder, elbow, side, look.skin, rules.mesh.SKIN)
-        } else {
-            attached_arm_part(mut out, world[upper_bone], scale, .Limb,
-                rules.mesh.v3(ax, shoulder.y - 0.135, 0.0), rules.mesh.v3(0.095 * limb, 0.35, 0.095 * limb),
-                shoulder, shoulder, side, look.sleeves, rules.mesh.SLEEVES, true)
-            attached_arm_part(mut out, world[forearm_bone], scale, .Limb,
-                rules.mesh.v3(ax, shoulder.y - 0.405, 0.0), rules.mesh.v3(0.095 * limb, 0.27, 0.095 * limb),
-                shoulder, elbow, side, look.sleeves, rules.mesh.SLEEVES, true)
-        }
-        let hx = if look.apron { -0.020 * width * side } else { -0.020 * width * side - 0.22 * shoulder.x }
-        attached_part(mut out, world[hand_bone], scale, .Hand,
-            rules.mesh.v3(hx, 0.0, 0.0), rules.mesh.v3(0.075 * limb, 0.09 * limb, 0.08 * limb),
-            look.skin, rules.mesh.SKIN)
-    }
-
-    attached_head(mut out, mut characters, begin, world[rules.skeleton.HEAD], root_frame(root, root.origin.y), scale, look, pose, left_foot, right_foot, false)
-}
-
-// A standing character. arm_swing swings the arms, arm_r lifts the right arm (a gesture),
-// turn turns the head (a glance).
-pub fn standing(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, arm_swing: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0) {
-    let pose = standing_pose(x, z, yaw, arm_swing, arm_r, turn, look, arm_l)
-    build_standing(mut out, pose, look, mut characters)
-}
-
-// A standing or walking character whose feet reach the world targets in steps.
-pub fn walking(mut out: Vec<f32>, steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, sway: f32, arm_r: f32, turn: f32, look: Look, mut characters: Vec<Character>, arm_l: f32 = 0.0, idle_offset: f32 = 0.0, frozen: bool = false, talk_weight: f32 = 0.0, talk_phase: f32 = 0.0) {
-    let pose = walking_pose(steps, x, z, yaw, sway, arm_r, turn, look, arm_l, idle_offset, frozen, talk_weight, talk_phase)
-    let run = rules.gait_curves.run_amount(steps.speed) * steps.blend
-    build_standing(mut out, pose, look, mut characters, steps.blend, run)
-    if talk_weight > 0.0 {
-        let last = characters.len() - 1
-        characters[last].clip = .Some(.TalkExplain)
-    }
-}
-
-// Builds a seated bone pose on a chair at SEAT_HEIGHT, facing yaw.
-pub fn seated_pose(x: f32, z: f32, yaw: f32, sway: f32, look: Look, body_lean: f32 = 0.0, turn: f32 = 0.0, body_side: f32 = 0.0) -> Vec<rules.skeleton.Joint> {
-    let scale = scale_of(look.stature)
-    let plan = body_plan(look)
-    let pose = rules.skeleton.rest_pose(plan)
-    let seat_y = rules.character_surface.SEAT_HEIGHT
-    let thigh_r = 0.0575 * look.limb_size * scale
-    let thigh_y = seat_y + thigh_r
-    let arm_lean = -std.f32.atan2(0.25, 0.40)
-    let shoulder_dy = (rules.character_surface.SEATED_SHOULDER_Y + sway - seat_y - (rules.character_surface.SHOULDER_Y - rules.character_surface.BELT_Y)) * scale
-    let arm_len = std.f32.sqrt(0.40 * 0.40 + 0.25 * 0.25)
-    let forearm_dy = (rules.character_surface.UPPER_ARM_LENGTH - arm_len * 0.5) * scale
-    let hand_dy = (rules.character_surface.FOREARM_LENGTH - arm_len * 0.5) * scale
-    let seat = rules.skeleton.Seat {
-        hips: seat_y - rules.character_surface.HIP_Y * scale,
-        chest: -(rules.character_surface.BELT_Y - rules.character_surface.HIP_Y) * scale,
-        head: (rules.character_surface.SEATED_TOP + sway - seat_y - (rules.character_surface.BODY_TOP - rules.character_surface.BELT_Y)) * scale,
-        thigh_up: thigh_r,
-        shin: -(0.33 - rules.character_surface.THIGH_LENGTH) * scale,
-        foot: -(thigh_y - 0.05 * scale) + rules.character_surface.SHIN_LENGTH * scale,
-        arm_pitch: arm_lean,
-        shoulder: shoulder_dy,
-        forearm: forearm_dy,
-        hand: hand_dy,
-    }
-    rules.skeleton.sit(mut pose, x, z, yaw, turn, body_lean, body_side, seat)
-    move pose
-}
-
-// Builds a seated character mesh by posing its 16-bone humanoid skeleton.
-pub fn build_seated(
-    mut out: Vec<f32>,
-    pose: [rules.skeleton.Joint],
-    look: Look,
-    mut characters: Vec<Character>,
-) {
-    let begin = out.len()
-    let scale = scale_of(look.stature)
-    let plan = body_plan(look)
-    let world = rules.skeleton.solve(plan, pose)
-    let seat_y = rules.character_surface.SEAT_HEIGHT
-    // Read the seated sway from the head joint, which moves up and down with the shoulders.
-    let sway = pose[rules.skeleton.HEAD].offset.y / scale - (rules.character_surface.SEATED_TOP - seat_y - (rules.character_surface.BODY_TOP - rules.character_surface.BELT_Y))
-    let width = look.build_width
-    let depth = body_depth(width)
-    let limb = look.limb_size
-
-    let thigh_y = seat_y + 0.0575 * limb * scale
-    let shin_bottom = 0.04 * scale
-    let shin_h = std.f32.max(0.05, thigh_y - shin_bottom)
-    for side in [-1.0f32, 1.0] {
-        let thigh_bone = if side < 0.0 { rules.skeleton.LEFT_THIGH } else { rules.skeleton.RIGHT_THIGH }
-        let shin_bone = if side < 0.0 { rules.skeleton.LEFT_SHIN } else { rules.skeleton.RIGHT_SHIN }
-        let foot_bone = if side < 0.0 { rules.skeleton.LEFT_FOOT } else { rules.skeleton.RIGHT_FOOT }
-        attached_part(mut out, world[thigh_bone], scale, .Limb, rules.mesh.v3(0.0, -0.17, 0.0), rules.mesh.v3(0.115 * limb, 0.34, 0.115 * limb), 0x3a3028)
-        attached_part(mut out, world[shin_bone], scale, .Limb, rules.mesh.v3(0.0, -(thigh_y - (shin_bottom + shin_h * 0.5)) / scale, 0.0), rules.mesh.v3(0.105 * limb, shin_h / scale, 0.105 * limb), 0x3a3028)
-        attached_part(mut out, world[foot_bone], scale, .Boot, rules.mesh.v3(0.0, 0.0, 0.05), rules.mesh.v3(0.11 * limb, 0.10, 0.22), rules.mesh.TIMBER)
-    }
-
-    let chest_tf = world[rules.skeleton.CHEST]
-    let torso_h = rules.character_surface.SEATED_TOP - seat_y + sway
-    attached_part(mut out, chest_tf, scale, .Torso,
-        rules.mesh.v3(0.0, torso_h * 0.5, 0.0),
-        rules.mesh.v3(0.34 * width, torso_h, 0.24 * depth), look.dress, rules.mesh.DRESS)
-    attached_part(mut out, chest_tf, scale, .Belt,
-        rules.mesh.v3(0.0, rules.character_surface.SEATED_BELT_Y - seat_y, 0.0),
-        rules.mesh.v3(0.32 * width, 0.07, 0.23 * depth), rules.mesh.TIMBER)
-    if !look.apron {
-        let cloak_start = out.len()
-        rules.character_shells.cloak_shell(mut out, rules.mesh.v3(0.0, -seat_y, 0.0), 0.0, look, true, sway)
-        rules.skeleton.transform_mesh(mut out, cloak_start, chest_tf, scale)
-    }
-
-    let dy = -0.40f32
-    let dz = 0.25f32
-    let arm_len = std.f32.sqrt(dy * dy + dz * dz)
-    let half_arm = arm_len * 0.5
-    for side in [-1.0f32, 1.0] {
-        let upper_bone = if side < 0.0 { rules.skeleton.LEFT_UPPER_ARM } else { rules.skeleton.RIGHT_UPPER_ARM }
-        let forearm_bone = if side < 0.0 { rules.skeleton.LEFT_FOREARM } else { rules.skeleton.RIGHT_FOREARM }
-        let hand_bone = if side < 0.0 { rules.skeleton.LEFT_HAND } else { rules.skeleton.RIGHT_HAND }
-        let shoulder = rules.mesh.v3(rules.character_surface.SHOULDER_X * width * side, rules.character_surface.SEATED_SHOULDER_Y + sway, 0.0)
-        let elbow = rules.mesh.v3(shoulder.x, shoulder.y - half_arm, 0.0)
-        let ax = shoulder.x - 0.01 * side
-        attached_arm_part(mut out, world[upper_bone], scale, .Limb,
-            rules.mesh.v3(ax, shoulder.y - (half_arm - 0.005) * 0.5, 0.0),
-            rules.mesh.v3(0.095 * limb, half_arm + 0.055, 0.095 * limb),
-            shoulder, shoulder, side, look.sleeves, rules.mesh.SLEEVES)
-        attached_arm_part(mut out, world[forearm_bone], scale, .Limb,
-            rules.mesh.v3(ax, shoulder.y - half_arm * 1.5 - 0.0025, 0.0),
-            rules.mesh.v3(0.095 * limb, half_arm + 0.055, 0.095 * limb),
-            shoulder, elbow, side, look.sleeves, rules.mesh.SLEEVES)
-        let hand_local = rules.mesh.place(rules.mesh.v3(-0.01 * side, -0.020, 0.020), rules.mesh.v3(0.0, 0.0, 0.0), 0.0, -pose[upper_bone].pitch)
-        attached_part(mut out, world[hand_bone], scale, .Hand,
-            hand_local, rules.mesh.v3(0.075 * limb, 0.09 * limb, 0.08 * limb), look.skin, rules.mesh.SKIN)
-    }
-
-    let root = world[rules.skeleton.ROOT]
-    let body_frame = root_frame(root, root.origin.y + (seat_y + sway * scale))
-    attached_head(mut out, mut characters, begin, world[rules.skeleton.HEAD], body_frame, scale, look, pose, root.origin, root.origin, true)
-}
-
-// A seated character on a chair, facing yaw. sway moves the shoulders a little.
-// body_lean and body_side are angles. They tilt the upper body. The angle turn turns the head.
-// The upper body scales uniformly from SEAT_HEIGHT; lower leg length bridges seat to floor.
-pub fn seated(mut out: Vec<f32>, x: f32, z: f32, yaw: f32, sway: f32, look: Look, mut characters: Vec<Character>,
-    body_lean: f32 = 0.0, turn: f32 = 0.0, body_side: f32 = 0.0) {
-    let pose = seated_pose(x, z, yaw, sway, look, body_lean, turn, body_side)
-    build_seated(mut out, pose, look, mut characters)
 }

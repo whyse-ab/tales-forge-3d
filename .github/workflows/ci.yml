@@ -21,41 +21,8 @@ jobs:
           curl -fsSL https://blood-lang.org/install.sh -o /tmp/blood-install.sh
           sh /tmp/blood-install.sh --version 0.0.28
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Cache CMU motion capture files
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/tales-forge-3d/cmu-mocap
-          key: cmu-mocap-09a07f54f3bbb58797325f009282d0b2048a2871-${{ hashFiles('tools/convert_mocap.py') }}
-      - name: Check motion capture curves
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m unittest tools/test_convert_mocap.py
-          python3 tools/convert_mocap.py --check
-          mkdir -p /tmp/gait-curves
-          python3 tools/convert_mocap.py
-          cp rules/gait_curves_data.blood /tmp/gait-curves/first.blood
-          cp rules/gait_source_tests.blood /tmp/gait-curves/first-source.blood
-          python3 tools/convert_mocap.py
-          cmp /tmp/gait-curves/first.blood rules/gait_curves_data.blood
-          cmp /tmp/gait-curves/first-source.blood rules/gait_source_tests.blood
-          for file in rules/gait_curves_data.blood rules/gait_source_tests.blood; do
-            cp "$file" /tmp/gait-curves/original.blood
-            printf '\n// Edited data\n' >> "$file"
-            if python3 tools/convert_mocap.py --check; then
-              cp /tmp/gait-curves/original.blood "$file"
-              echo "$file: --check accepted edited data"
-              exit 1
-            else
-              status=$?
-              cp /tmp/gait-curves/original.blood "$file"
-              if [ "$status" -ne 1 ]; then
-                exit "$status"
-              fi
-            fi
-          done
-          python3 tools/convert_mocap.py --check
-          git diff --exit-code -- rules/gait_curves_data.blood rules/gait_source_tests.blood
+      - name: Check model converter tests
+        run: python3 -m unittest tools/test_convert_model.py
       - name: Build and test
         run: ./build.sh
       - name: Label the build
