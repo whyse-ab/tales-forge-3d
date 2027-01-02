@@ -56,6 +56,8 @@ uniform vec4 u_flicker;
 uniform vec4 u_neutral;
 uniform vec4 u_character;
 uniform vec4 u_camera;
+// x: 1 when the play camera cuts away the canopy over the clearing.
+uniform vec4 u_canopy;
 uniform vec4 u_stranger;
 uniform vec4 u_stranger_camera;
 // xy: width and depth of the place. z: candle count. w: 1 for exterior dusk light.
@@ -150,6 +152,27 @@ bool sight_cut(vec3 p) {
 ${client.characters.SHADER}
 ${client.smoke.SHADER}
 
+// Clears the leaves between the play camera and any point of a character in the clearing.
+bool canopy_cut(vec3 p) {
+    if (u_canopy.x < 0.5 || v_material != 13) return false;
+    vec3 dir = normalize(u_camera.xyz - u_character.xyz);
+    if (dir.y < 0.05) return false;
+    for (int k = 0; k < 3; k++) {
+        float height = float(k) * 0.9;
+        vec2 q = p.xz - dir.xz * ((p.y - height) / dir.y);
+        if (q.x >= -0.5 && q.y >= -0.5 && q.x <= u_space.x + 0.5 && q.y <= u_space.y + 0.5) return true;
+    }
+    return false;
+}
+
+const vec3 DUSK_NIGHT = vec3(0.106, 0.125, 0.188);
+const vec3 DUSK_BLUE = vec3(0.302, 0.404, 0.549);
+
+// The cold dusk light of the inn. The clearing receives the same light across the whole ground.
+vec3 dusk_ambient(float sky, float corner) {
+    return DUSK_NIGHT * (0.65 + 0.35 * sky) * (1.0 - 0.30 * corner);
+}
+
 // Reads the shared texture from the three main directions and blends by the normal.
 vec4 triplanar(vec3 p, vec3 n) {
     vec3 w = abs(n);
@@ -193,7 +216,7 @@ void main() {
     vec3 n = normalize(v_n);
     float pixel = max(length(dFdx(v_w)), length(dFdy(v_w)));
     if (v_material == 13 && outside_leaves(v_uv)) discard;
-    if (sight_cut(v_w)) discard;
+    if (canopy_cut(v_w) || sight_cut(v_w)) discard;
     vec3 to_h = u_hearth.xyz - v_w;
     float d = length(to_h);
     // Soft light wraps around every head and reaches its top.
@@ -235,8 +258,6 @@ void main() {
         light = vec3(0.62 + 0.18 * sky + 0.20 * key);
     } else {
         const vec3 HEARTH = vec3(0.949, 0.647, 0.255);
-        const vec3 NIGHT_BLUE = vec3(0.106, 0.125, 0.188);
-        const vec3 DUSK_BLUE = vec3(0.302, 0.404, 0.549);
         float spread = 1.0 + 0.06 * d * d;
         float warm = diffuse * u_hearth.w * u_flicker.x / (spread * spread);
 
@@ -276,7 +297,7 @@ void main() {
         }
         float dusk = max(outer * 0.42, doorway * 0.65) * (1.0 - 0.55 * corner) * u_space.w;
 
-        vec3 ambient = NIGHT_BLUE * (0.65 + 0.35 * sky) * (1.0 - 0.30 * corner);
+        vec3 ambient = dusk_ambient(sky, corner);
         light = ambient + HEARTH * warm + DUSK_BLUE * dusk;
 #ifdef CHARACTER_DETAIL
         if (u_player.y > 0.5 && u_hearth_front.z > 0.5) {
@@ -297,7 +318,7 @@ void main() {
         }
         light *= 1.0 - 0.65 * cover;
         light += HEARTH * (candle_light * (1.0 - cover));
-        light = max(light, NIGHT_BLUE * 0.35);
+        light = max(light, DUSK_NIGHT * 0.35);
         // Keep the shapes of the surfaces while the candle adds its warm colour.
         float lit_level = dot(light, vec3(0.2126, 0.7152, 0.0722));
         light = mix(light, HEARTH * (lit_level * 1.75 + 0.12), 0.60 * min(candle_warmth, 1.0));
@@ -307,17 +328,16 @@ void main() {
         }
     }
     if (u_sun_shadow.x > 0.5) {
-        // Sunlight for the clearing. Leaves receive light on both sides.
+        // Light for the clearing. Leaves receive light on both sides.
         float facing = dot(n, u_sun.xyz);
         if (v_material == 13) facing = abs(facing);
         float direct = max(facing, 0.0) * sunlight(v_w, n);
-        vec3 ambient = vec3(0.25, 0.29, 0.34) * (0.85 + 0.15 * sky);
-        vec3 sun = vec3(0.88, 0.82, 0.68) * direct;
         if (u_neutral.x > 0.5) {
-            ambient = vec3(0.38);
-            sun = vec3(0.62 * direct);
+            light = vec3(0.38 + 0.62 * direct);
+        } else {
+            // The open clearing gets the cold dusk light of the inn.
+            light = dusk_ambient(sky, 0.0) + DUSK_BLUE * (0.70 + 0.30 * direct);
         }
-        light = ambient + sun;
     }
     if (v_floor == 1 && u_hearth_front.z > 0.5 && u_neutral.x < 0.5) {
         // A faint red reflection from the flame and the brightest embers on the floor in front.

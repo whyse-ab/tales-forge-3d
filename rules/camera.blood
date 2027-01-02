@@ -450,7 +450,7 @@ pub fn sun(width: f32, depth: f32) -> Cam {
 // A camera below the crowns of the trees, looking slightly down at the target character.
 pub fn under_tree(clearing: rules.stress.Clearing) -> Cam {
     let w = clearing.walkers[0]
-    let p = rules.stress.spot(w, 1.0)
+    let p = rules.stress.spot(w, 0.0)
     let target = rules.shapes.point(p.x, 2.4, p.z)
     let eye = rules.shapes.point(p.x + 3.6, 2.7, p.z - 4.8)
     looking(target, eye, 3.6, 3.6)

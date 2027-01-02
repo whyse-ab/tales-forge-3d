@@ -117,3 +117,80 @@ test "no signal, no action over a simulated minute in the inn" {
     assert idle_frames > 0 && waiting_frames > 0 && offline_showing > 0 && live_showing > 0
     assert played_talk
 }
+
+@timeout(ms: 120000)
+test "success: the stress scene builds 50 characters and every character moves" {
+    let h = client.new(1)
+    let result = client.stress(h, 1, 30, 1.0, 1, std.bytes.of_str("50"))
+    assert result == 50
+    let g = std.hot.box_into_inner<Game>(h)
+    let before = build_characters(g)
+    assert before.len() == 50
+    for i in 0..before.len() {
+        let p = before[i].body.root
+        for t in g.place.clearing.trees {
+            assert std.f32.hypot(p.x - t.x, p.z - t.z) >= t.radius + rules.stress.BODY
+        }
+    }
+    for _ in 0..10 {
+        step(mut g, 0.05)
+    }
+    let after = build_characters(g)
+    assert after.len() == 50
+    for i in 0..after.len() {
+        let a = before[i].body.root
+        let b = after[i].body.root
+        assert std.f32.hypot(a.x - b.x, a.z - b.z) > 0.5
+        assert after[i].clip == g.place.clearing.walkers[i].clip
+    }
+}
+
+test "failure: the stress scene reports defaulted and capped character settings to the HUD" {
+    let h = client.new(1)
+    for raw in ["0", "-1", "text", ""] {
+        assert client.stress(h, 1, 0, 1.0, 1, std.bytes.of_str(raw)) == 50 + 256
+    }
+    assert client.stress(h, 1, 0, 1.0, 1, std.bytes.of_str("201")) == 200 + 512
+    assert client.stress(h, 1, 0, 1.0, 1, std.bytes.of_str("200")) == 200
+    let g = std.hot.box_into_inner<Game>(h)
+    assert g.place.clearing.walkers.len() == 200
+}
+
+test "one implementation: the client builds stress walkers like the player and stranger" {
+    let inn = std.hot.box_into_inner<Game>(client.new(1))
+    let walker_motion = rules.motion.at(3.0, 4.0, 0.7, .Walk, 0.0)
+    inn.player_motion = walker_motion
+    assert inn.stranger is .Some(_)
+    match inn.stranger.take() {
+        .Some(st) => {
+            st.motion = walker_motion
+            inn.stranger = .Some(move st)
+        }
+        .None => {}
+    }
+    let inside = build_characters(inn)
+
+    let stress_game = std.hot.box_into_inner<Game>(client.new(1))
+    set_clearing(mut stress_game, 1, 30, 1.0, true, 50)
+    for i in 0..stress_game.stress_motion.len() {
+        stress_game.stress_motion[i] = walker_motion
+    }
+    let outside = build_characters(stress_game)
+    assert outside.len() == 50
+
+    let player: Vec<rules.characters.Character> = []
+    let stranger: Vec<rules.characters.Character> = []
+    rules.motion.build_character(mut player, walker_motion, rules.characters.player_look())
+    rules.motion.build_character(mut stranger, walker_motion, rules.characters.brenna_look(inn.seed))
+    assert same_pose(inside[0], player[0])
+    assert same_pose(inside[1], stranger[0])
+    for i in 0..outside.len() {
+        let w = stress_game.place.clearing.walkers[i]
+        let look = rules.characters.stress_look(w.seed)
+        let shared: Vec<rules.characters.Character> = []
+        rules.motion.build_character(mut shared, walker_motion, look)
+        assert same_pose(outside[i], shared[0])
+        assert outside[i].kind == rules.motion.body_of(look)
+        assert outside[i].look.dress == look.dress
+    }
+}

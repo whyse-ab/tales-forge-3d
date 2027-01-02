@@ -30,6 +30,7 @@ function numberParam(name, fallback, pattern, min, max) {
 const treeCount = numberParam("trees", 30, /^\d+$/, 0, 120);
 const leafDensity = numberParam("leaves", 1, /^(\d+(\.\d*)?|\.\d+)$/, 0, 8);
 const shadowsOn = params.get("shadows") !== "0";
+const charactersParam = params.get("characters") ?? "50";
 const assetName = params.get("asset");
 const seedText = params.get("seed") ?? "";
 const seed = Number(seedText);
@@ -76,6 +77,8 @@ window.addEventListener("error", () => fail("The game stopped. Reload the page."
 if (!gl) fail("This browser has no WebGL2.");
 
 let e = null;
+let characterCount = 50;
+let characterStatus = 0;
 const text = (p, n) => new TextDecoder().decode(new Uint8Array(e.memory.buffer, p, n));
 const programs = [];
 const buffers = [];
@@ -375,7 +378,19 @@ if (e.__wasm_call_ctors) e.__wasm_call_ctors();
 const game = e.new(keepMoving);
 gpu = gpuTimer(gl);
 if (stress) {
-  e.stress(game, validStressSeed(), treeCount, leafDensity, shadowsOn ? 1 : 0);
+  const bytes = new TextEncoder().encode(charactersParam);
+  const size = Math.max(1, bytes.length);
+  const ptr = e.blood_alloc(size, 16) >>> 0;
+  if (!ptr) throw new Error("The character setting needs more memory.");
+  let result;
+  try {
+    new Uint8Array(e.memory.buffer, ptr, size).set(bytes);
+    result = e.stress(game, validStressSeed(), treeCount, leafDensity, shadowsOn ? 1 : 0, ptr, bytes.length);
+  } finally {
+    e.blood_free(ptr, size);
+  }
+  characterCount = result % 256;
+  characterStatus = Math.floor(result / 256);
   document.title = "Tales Forge — Stress scene";
   document.body.classList.add("stress");
   document.getElementById("scroll").hidden = true;
@@ -817,7 +832,7 @@ function renderChat() {
 startConnection();
 
 // Keeps the last reading of each shadow mode, so the page with shadows off can show the difference.
-const shadowKey = (on) => "stress-shadows-" + [validStressSeed(), treeCount, leafDensity, on ? 1 : 0].join("-");
+const shadowKey = (on) => "stress-shadows-" + [validStressSeed(), treeCount, leafDensity, characterCount, on ? 1 : 0].join("-");
 
 function shadowComparison(gpuPasses, cpu) {
   try {
@@ -883,6 +898,11 @@ function frame(now) {
       name + " " + (name === "shadow" && shadows ? "0.0" : gpuPasses[name].toFixed(1))).join(" · ") + " ms";
     let counter = window.clientStats.fps + " fps · CPU " + avgMs.toFixed(1) + " ms · " + gpuText +
       " · " + triangles + " triangles · " + drawCalls + " draw calls";
+    if (stress) {
+      counter += " · " + characterCount + (characterCount === 1 ? " character" : " characters");
+      if (characterStatus === 1) counter += " (use a whole number from 1 to 200; showing the default 50)";
+      if (characterStatus === 2) counter += " (maximum 200 characters)";
+    }
     if (stress) counter += shadowComparison(gpuPasses, avgMs);
     if (fpsBox.dataset.build) counter += " · " + fpsBox.dataset.build;
     fpsBox.textContent = counter;
