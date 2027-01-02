@@ -244,10 +244,13 @@ test "disabled-rule check: time-driven phase slides when walking slowly" {
     let look = rules.characters.player_look()
     let m = at(0.0, 0.0, 0.0, .Walk, 0.0)
     m.speed = 0.35
-    m.time_phase = true
     let samples: Vec<Sample> = [sample_pose(m, look)]
+    let phase = 0.0f32
     for _ in 0..45 {
         step_character(mut m, 0.0, 1.0, 0.35, .Walk, look)
+        // Drive the phase from time, not distance, to show the disabled rule.
+        phase = wrap_phase(phase + DT / rules.character_clips_data.WALK_SECONDS)
+        m.stride_phase = phase
         samples.push(sample_pose(m, look))
     }
     let met = evaluate(samples, look)

@@ -46,8 +46,6 @@ pub struct Motion {
     pub w_talk: f32
     priv left_print: Print
     priv right_print: Print
-    // Disabled-rule toggle: when true, walk and run phase follows time instead of distance.
-    pub time_phase: bool = false
 }
 
 priv const ONE: Q = Q { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
@@ -211,7 +209,6 @@ pub fn at(x: f32, z: f32, yaw: f32, clip: Clip = .Idle, idle_time: f32 = 0.0) ->
         w_talk: if clip == .Talk { 1.0 } else { 0.0 },
         left_print: empty,
         right_print: empty,
-        time_phase: false,
     }
 }
 
@@ -283,12 +280,7 @@ pub fn follow(mut m: Motion, new_x: f32, new_z: f32, target_yaw: f32, dt: f32, l
             m.idle_time += dt
         }
         fade_to(mut m, wanted, dt)
-        if m.time_phase {
-            if wanted == .Walk || wanted == .Run || m.w_walk + m.w_run > 0.01 {
-                let sec = if m.w_run > m.w_walk { rules.character_clips_data.RUN_SECONDS } else { rules.character_clips_data.WALK_SECONDS }
-                m.stride_phase = wrap_phase(m.stride_phase + dt / sec)
-            }
-        } else if dist > 0.00001 {
+        if dist > 0.00001 {
             let stride = effective_stride(m, look)
             if stride > 0.0001 {
                 m.stride_phase = wrap_phase(m.stride_phase + dist / stride)
@@ -458,7 +450,7 @@ priv fn update_prints(mut m: Motion, look: rules.characters.Look) {
 // Rotates one leg about its hip while its foot is planted during a turn,
 // releasing smoothly as the foot lifts (after ORC BLOOD figure/feet.blood).
 priv fn keep_print(mut out: Vec<Posed>, pr: Print, thigh: u64, ball: u64, m: Motion, look: rules.characters.Look, leg: f32) {
-    if !pr.active || m.time_phase { return }
+    if !pr.active { return }
     let yaw_diff = std.f32.abs(wrap_angle(m.yaw - pr.land_yaw))
     if yaw_diff <= 0.001 { return }
     let foot = out[ball].pos

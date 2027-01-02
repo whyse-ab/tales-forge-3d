@@ -96,7 +96,6 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
             let az = spot.z + std.f32.cos(walk_yaw) * dist
             let mm = rules.motion.at(ax, az, walk_yaw, .Walk, 0.0)
             mm.stride_phase = g.gait_phase
-            mm.time_phase = true
             mm
         } else {
             let is_run = g.gait_change == 2
