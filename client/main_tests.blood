@@ -19,18 +19,17 @@ priv fn same_mesh(a: [f32], ca: rules.characters.Character, b: [f32], cb: rules.
     true
 }
 
-// Largest change of the upper body in the character's own frame, which leaves out turning.
-priv fn upper_mesh_diff(a: [f32], ca: rules.characters.Character, b: [f32], cb: rules.characters.Character) -> f32 {
-    let count = (ca.end - ca.start).to_u64()
-    if count != (cb.end - cb.start).to_u64() { return 0.0 }
+// Largest change of the bones of the upper body in the character's own frame.
+priv fn upper_skin_diff(ca: rules.characters.Character, cb: rules.characters.Character) -> f32 {
+    assert ca.skin_pose.len() == rules.brenna_model_data.BONES
+    assert cb.skin_pose.len() == rules.brenna_model_data.BONES
     let best = 0.0f32
-    let waist = rules.character_surface.BELT_Y * rules.characters.scale_of(ca.look.stature)
-    for v in 0..count {
-        let ai = (ca.start.to_u64() + v) * rules.mesh.STRIDE
-        let bi = (cb.start.to_u64() + v) * rules.mesh.STRIDE
-        if a[ai + 1] >= waist && b[bi + 1] >= waist {
-            let p = rules.character_surface.local(ca.body, rules.shapes.point(a[ai], a[ai + 1], a[ai + 2]))
-            let q = rules.character_surface.local(cb.body, rules.shapes.point(b[bi], b[bi + 1], b[bi + 2]))
+    for i in 0u64..rules.brenna_model_data.BONES {
+        if rules.brenna_model_data.UPPER_BODY[i] == 1 {
+            let u = ca.skin_pose[i].pos
+            let v = cb.skin_pose[i].pos
+            let p = rules.character_surface.local(ca.body, rules.shapes.point(u.x, u.y, u.z))
+            let q = rules.character_surface.local(cb.body, rules.shapes.point(v.x, v.y, v.z))
             let dx = p.x - q.x
             let dy = p.y - q.y
             let dz = p.z - q.z
@@ -62,7 +61,7 @@ test "while showing, Brenna gestures and other characters do not" {
         let (other, others) = build_characters(control)
         assert chars.len() == 3 + g.place.patrons.len()
         assert chars.len() == others.len()
-        best = std.f32.max(best, upper_mesh_diff(mesh, chars[1], other, others[1]))
+        best = std.f32.max(best, upper_skin_diff(chars[1], others[1]))
         for i in 0..chars.len() {
             if i != 1 {
                 assert same_mesh(mesh, chars[i], other, others[i])

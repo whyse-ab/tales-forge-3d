@@ -24,7 +24,7 @@ The script runs `blood test`, `blood check` and `blood lint`, then writes `web/c
 
 While trying a look, use `./build.sh --quick` and render the one view you are changing. Run the full `./build.sh` once before pushing. CI makes the full contact sheet.
 
-To render one asset, run `node tools/contact_sheet.mjs <asset>`. Valid names: `inn`, `fire`, `stone`, `wood`, `brenna`, `south-wall`, `bar`, `camera-0`, `camera-90`, `camera-180`, `camera-270`, `stress`, `stress-under`, `gait`.
+To render one asset, run `node tools/contact_sheet.mjs <asset>`. Valid names: `inn`, `fire`, `stone`, `wood`, `brenna`, `south-wall`, `bar`, `camera-0`, `camera-90`, `camera-180`, `camera-270`, `stress`, `stress-under`, `gait`, `brenna-quaternius`, `brenna-phone`.
 
 ## Run
 
@@ -82,6 +82,8 @@ The script writes `contact-sheet.png` in the repository root. It shows the inn, 
 
 The full contact sheet ends with gait strips of the player: a close side view, a close front view and the play camera at middle zoom. Brenna has a close side view and a close front view. Each walking strip has eight frames across one full stride. Two more strips show the player starting and stopping. Coloured marks show the feet on the ground, within 5 mm of the floor. Run `node tools/contact_sheet.mjs gait` to render only these strips, or `node tools/contact_sheet.mjs gait brenna` to render Brenna.
 
+Run `node tools/contact_sheet.mjs brenna-quaternius` to render the Quaternius Brenna from the front, the side and the play camera, beside the original Brenna. Add the path to a `client.wasm` built from main as the last argument to show Brenna from that build. Run `node tools/contact_sheet.mjs brenna-phone` to render the inn with Brenna at 390 x 844. The converter for the Quaternius models is described in [credits/quaternius](credits/quaternius/README.md).
+
 Pull requests that change assets, the mood board, its palette or their tools run the **Contact sheet** workflow. For pull requests from this repository, the workflow stores the image on the `contact-sheets` branch and shows it in one pull request comment. Each new push updates that comment. Pull requests from forks provide their sheet as a downloadable `contact-sheet` artifact, which is also available for every run.
 
 ## Layout
@@ -105,3 +107,5 @@ Pull requests that change assets, the mood board, its palette or their tools run
 ## Credits
 
 The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
+Quaternius: Universal Base Characters, Modular Character Outfits - Fantasy and Universal Animation Library (Standard), https://quaternius.com. See [credits/quaternius](credits/quaternius/README.md).

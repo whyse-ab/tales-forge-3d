@@ -30,12 +30,14 @@ pub fn drawn_camera(g: client.Game) -> rules.camera.Cam {
 // Chooses the point in the stride, from 0 to 1, and the character of the gait review.
 // change: 0 = steady walk, 1 = start, 2 = stop, 3 = turn in place, 4 = slow walk, 5 = run, 6 = woman walk,
 // 7 = sit 143_18, 10 = serve 80_27, 11 = talk 18_08,
-// 13 = sit 143_18 at 1.65 m.
+// 13 = sit 143_18 at 1.65 m, 14 = standing.
+// brenna: 0 = player, 1 = skinned Brenna, 2 = original Brenna for comparison, 3 = Brenna with skinning off.
 @export("gait")
 pub fn gait(h: u64, phase: f32, brenna: u32, change: u32) {
     let g = std.hot.box_take<client.Game>(h)
     g.gait_phase = std.f32.clamp(phase, 0.0, 1.0)
     g.gait_brenna = brenna != 0
+    g.brenna_review = if brenna >= 2 { brenna } else { 0u32 }
     g.gait_change = change
     std.hot.box_put<client.Game>(h, move g)
 }
@@ -107,6 +109,9 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
         } else {
             rules.footsteps.review(at.x, at.z, walk_yaw, scale, look.build_width, g.gait_phase, speed, look.stature)
         }
+        if g.gait_change == 14 || (g.gait_change == 11 && g.gait_brenna) {
+            review_steps = rules.characters.new_footsteps(spot.x, spot.z, walk_yaw, look)
+        }
         g.player.spot = rules.place.Spot { x: review_steps.x, z: review_steps.z }
         g.player.yaw = review_steps.yaw
         if g.gait_brenna {
@@ -115,7 +120,7 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
                 .Some(st) => {
                     st.walk.spot = rules.place.Spot { x: review_steps.x, z: review_steps.z }
                     st.walk.yaw = review_steps.yaw
-                    st.walk.phase = .Walking
+                    st.walk.phase = if g.gait_change == 14 || (g.gait_change == 11 && g.gait_brenna) { .Standing } else { .Walking }
                     st.steps = move review_steps
                     g.stranger = .Some(move st)
                 }

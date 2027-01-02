@@ -31,6 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest tools/test_convert_mocap.py
+          python3 -m unittest tools/test_convert_model.py
           python3 tools/convert_mocap.py --check
           mkdir -p /tmp/gait-curves
           python3 tools/convert_mocap.py

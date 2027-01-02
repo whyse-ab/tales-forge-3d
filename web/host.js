@@ -42,10 +42,11 @@ let gaitFrame = {
   view: gaitViews.get(params.get("view") ?? "side") ?? 13,
   phase: numberParam("phase", 0, /^(\d+(\.\d*)?|\.\d+)$/, 0, 1),
   brenna: params.get("character") === "brenna",
-  change: numberParam("change", 0, /^\d+$/, 0, 13),
+  change: numberParam("change", 0, /^\d+$/, 0, 14),
 };
 assets.set("gait", (exports, game, seed, light) => {
-  exports.gait(game, gaitFrame.phase, gaitFrame.brenna ? 1 : 0, gaitFrame.change ?? 0);
+  const brennaLook = params.get('look') === 'original' ? 2 : params.get('look') === 'rigid' ? 3 : 1;
+  exports.gait(game, gaitFrame.phase, gaitFrame.brenna ? brennaLook : 0, gaitFrame.change ?? 0);
   exports.review(game, seed, light === "neutral" ? 1 : 0, gaitFrame.view);
 });
 
@@ -238,6 +239,15 @@ const env = {
     if (count === 0) return;
     countDraw(count);
     gl.drawArrays(gl.TRIANGLES, first, count);
+  },
+  gl_upload_indices(b, p, n) {
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[b - 1]);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(e.memory.buffer, p, n), gl.STATIC_DRAW);
+  },
+  gl_draw_indexed(count) {
+    if (count === 0) return;
+    countDraw(count);
+    gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
   },
   gl_pass: (id) => gpu.pass(id),
   gl_shadow_begin(size) {

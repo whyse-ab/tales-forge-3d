@@ -11,8 +11,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = join(root, "web");
 const output = join(root, "contact-sheet.png");
-const assets = process.argv[2] === "stress" || process.argv[2] === "gait" ? [] : process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
-const validAssets = ["inn", "fire", "stone", "wood", "brenna", "brenna-talk", "south-wall", "bar", "camera-0", "camera-90", "camera-180", "camera-270", "stress", "stress-under", "gait"];
+const assets = ["stress", "gait", "brenna-quaternius", "brenna-phone"].includes(process.argv[2]) ? [] : process.argv[2] ? [process.argv[2]] : ["inn", "fire", "stone", "wood", "brenna"];
+const validAssets = ["inn", "fire", "stone", "wood", "brenna", "brenna-talk", "south-wall", "bar", "camera-0", "camera-90", "camera-180", "camera-270", "stress", "stress-under", "gait", "brenna-quaternius", "brenna-phone"];
 if (process.argv[2] && !validAssets.includes(process.argv[2])) {
   console.error(`Usage: node tools/contact_sheet.mjs [asset]. Valid names: ${validAssets.join(", ")}`);
   process.exit(1);
@@ -34,6 +34,7 @@ const seedsFor = (asset) => {
   return asset === "brenna" ? [1, 2, 17, extreme] : [...seeds.slice(0, 3), extreme];
 };
 const lights = ["dusk", "neutral"];
+let mainWasm = false;
 const width = 640;
 const height = 480;
 const types = {
@@ -89,7 +90,7 @@ const server = createServer(async (req, res) => {
       res.writeHead(403).end();
       return;
     }
-    const data = await readFile(file);
+    const data = await readFile(mainWasm && pathname === "/client.wasm" ? resolve(process.argv[3]) : file);
     res.writeHead(200, { "Content-Type": types[extname(file)] || "application/octet-stream" });
     res.end(data);
   } catch {
@@ -205,6 +206,155 @@ try {
     width, height, deviceScaleFactor: 1, mobile: false,
   });
 
+  lookTest: {
+  if (process.argv[2] === "brenna-quaternius" || process.argv[2] === "brenna-phone") {
+    let captureNumber = 0;
+    async function open(query) {
+      query.capture = String(++captureNumber);
+      const url = base + "/?" + new URLSearchParams(query);
+      await send("Page.navigate", { url });
+      await until(async () => {
+        if (errors.length) throw new Error(errors.join("\n"));
+        const state = await evaluate(`({
+          url: location.href,
+          ready: document.body?.dataset.assetReady === "true",
+          error: document.getElementById("error")?.textContent || ""
+        })`);
+        if (state.url !== url) return false;
+        if (state.error) throw new Error(state.error);
+        return state.ready;
+      }, url);
+    }
+
+    if (process.argv[2] === "brenna-phone") {
+      await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      await open({ asset: "brenna-talk", seed: "1", light: "dusk" });
+      const shot = await send("Page.captureScreenshot", { format: "png", fromSurface: true });
+      await writeFile(output, Buffer.from(shot.data, "base64"));
+      console.log("Wrote " + output + " (390 x 844)");
+      break lookTest;
+    }
+
+    const rows = [];
+    const views = [
+      { view: "front", title: "Front view" },
+      { view: "side", title: "Side view" },
+      { view: "play", title: "Play camera" },
+    ];
+    const poses = [
+      { change: 14, phase: 0, label: "Standing" },
+      { change: 0, phase: 0.0, label: "Mid-walk 1" },
+      { change: 0, phase: 0.25, label: "Mid-walk 2" },
+      { change: 0, phase: 0.5, label: "Mid-walk 3" },
+    ];
+    async function capture(view, look, selected) {
+      mainWasm = look === "original" && Boolean(process.argv[3]);
+      const query = { asset: "gait", seed: "1", light: "neutral", view, character: "brenna", change: String(selected[0].change) };
+      if (look === "rigid" || (look === "original" && !mainWasm)) query.look = look;
+      await open(query);
+      const frames = [];
+      for (const pose of selected) {
+        const frame = await evaluate("window.clientDebug.gait(" + JSON.stringify(view) + ", " + pose.phase + ", " + pose.change + ")");
+        frames.push({ ...frame, label: pose.label });
+      }
+      mainWasm = false;
+      return frames;
+    }
+    const originalName = process.argv[3] ? "Brenna from main" : "Original Brenna";
+    const captured = {};
+    // Main shows a standing Brenna at the start of the first walking change.
+    const comparison = [
+      process.argv[3] ? { change: 1, phase: 0, label: "Standing" } : poses[0],
+      poses[2],
+    ];
+    for (const { view, title } of views) {
+      captured[view] = {
+        current: await capture(view, "current", poses),
+        original: await capture(view, "original", comparison),
+      };
+      rows.push({ title: "Brenna-Quaternius / " + title, frames: captured[view].current });
+    }
+    for (const { view, title } of views) {
+      const { current, original } = captured[view];
+      const named = (frame, name) => ({ ...frame, label: name + " / " + frame.label });
+      rows.push({
+        title: "Side by side / " + title,
+        frames: [
+          named(original[0], originalName), named(current[0], "Quaternius"),
+          named(original[1], originalName), named(current[2], "Quaternius"),
+        ],
+      });
+    }
+    rows.push({ title: "Talk / front view", frames: await capture("front", "current", [{ change: 11, phase: 0.4, label: "Idle_Talking_Loop" }]) });
+    const rigid = await capture("front", "rigid", [{ change: 0, phase: 0.25, label: "Skinning off" }]);
+    const close = await capture("side", "rigid", [{ change: 0, phase: 0.25, label: "Skinning off / side" }]);
+    rows.push({
+      title: "Disabled-rule check / each triangle follows one bone",
+      frames: [
+        { ...captured.front.current[2], label: "Skinning on" },
+        rigid[0],
+        { ...captured.side.current[2], label: "Skinning on / side" },
+        close[0],
+      ],
+    });
+
+    await send("Page.navigate", { url: base + "/__contact_sheet" });
+    await until(() => evaluate(`location.pathname === "/__contact_sheet" && document.readyState === "complete"`), "the contact sheet page");
+    const renderer = async (rows) => {
+      const fw = 400;
+      const fh = 420;
+      const top = 40;
+      const bottom = 36;
+      const canvas = document.createElement("canvas");
+      canvas.width = fw * 4;
+      canvas.height = rows.length * (top + fh + bottom);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#111318";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const result = [];
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r];
+        const y = r * (top + fh + bottom);
+        ctx.fillStyle = "#223044";
+        ctx.fillRect(0, y, canvas.width, top);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 23px sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.fillText(row.title, 12, y + top / 2);
+        for (let i = 0; i < row.frames.length; i++) {
+          const frame = row.frames[i];
+          const image = new Image();
+          image.src = frame.image;
+          await image.decode();
+          const x = i * fw;
+          // The play camera is farther away: enlarge the same area around each character.
+          const sw = row.title.includes("Play camera") ? 290 : row.title.startsWith("Disabled-rule") ? 210 : 384;
+          const sh = sw * fh / fw;
+          const centreX = (frame.data[2] + frame.data[5]) * 0.5 * frame.width;
+          const feetY = (frame.data[1]) * frame.height;
+          const sx = centreX - sw / 2;
+          const sy = feetY - sh * (row.title.startsWith('Disabled-rule') ? 1.55 : 0.90);
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x, y + top, fw - 1, fh);
+          ctx.clip();
+          ctx.fillStyle = "#8c8c8c";
+          ctx.fillRect(x, y + top, fw - 1, fh);
+          ctx.drawImage(image, sx, sy, sw, sh, x, y + top, fw, fh);
+          ctx.restore();
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "19px sans-serif";
+          ctx.fillText(frame.label, x + 10, y + top + fh + bottom / 2);
+        }
+      }
+      result.push(canvas.toDataURL("image/png"));
+      return result[0];
+    };
+    const data = await evaluate("(" + renderer.toString() + ")(" + JSON.stringify(rows) + ")");
+    await writeFile(output, Buffer.from(data.split(",")[1], "base64"));
+    console.log("Wrote " + output + " (" + rows.length + " Brenna-Quaternius strips)");
+    break lookTest;
+  }
   const tiles = [];
   const shots = [];
   for (const asset of assets) {
@@ -598,6 +748,7 @@ try {
   const data = await evaluate("window.sheet");
   await writeFile(output, Buffer.from(data.split(",")[1], "base64"));
   console.log("Wrote " + output + " (" + tiles.length + " tiles" + (gait.length ? ", " + gait.length + " gait strips" : "") + ")");
+  }
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

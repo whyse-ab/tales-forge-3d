@@ -30,6 +30,8 @@ pub struct Character {
     pub right_foot: rules.mesh.V3
     // Action clip used to build this character, if any.
     pub clip: Option<rules.motion_clips.Action> = .None
+    // Posed bones of the skinned look test. Empty for characters built on the CPU.
+    pub skin_pose: Vec<rules.brenna_model.Posed> = []
 }
 
 @derive(Copy, Eq)

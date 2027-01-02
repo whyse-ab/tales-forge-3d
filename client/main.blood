@@ -48,6 +48,9 @@ pub struct Game {
     view: u32
     review: bool
     gait_brenna: bool = false
+    // Review only: 0 = skinned Brenna, 2 = original Brenna, 3 = rigid triangles with skinning off.
+    brenna_review: u32 = 0
+    skinned_mesh: client.characters.SkinnedMesh = client.characters.SkinnedMesh { layout: 0, count: 0 }
     fire: client.fire.Fire
     glow: client.glow.Glow
 }
@@ -131,6 +134,9 @@ fn prepare(mut g: Game) needs { client.host.Gl } {
     let empty: Vec<f32> = []
     client.host.Gl.upload(g.dyn_buf, empty)
     g.dyn_vao = setup_layout(g.dyn_buf)
+    if !g.place.clearing.active && g.view != 3 {
+        g.skinned_mesh = client.characters.upload_skinned(g.review && g.brenna_review == 3)
+    }
     let noise = rules.surface_noise.generate(g.seed)
     client.host.Gl.use_program(g.program)
     client.host.Gl.surface_texture(g.program, std.bytes.of_str("u_surface"), noise)
@@ -233,6 +239,36 @@ fn stranger_face(g: Game, stranger: rules.walk.FixtureWalk) -> f32 {
     }
 }
 
+priv fn add_brenna(g: Game, mut out: Vec<f32>, mut characters: Vec<rules.characters.Character>, x: f32, z: f32, yaw: f32, sway: f32, arm: f32, turn: f32) {
+    if g.stranger is .Some(st) {
+        let look = rules.characters.brenna_look(g.seed)
+        let frozen = rules.talk.frozen(g.talk)
+        let review_talk = client.review.is_gait(g) && g.gait_change == 11
+        let talk_w = if review_talk { 1.0f32 } else if client.review.is_gait(g) || g.view == 4 { 0.0f32 } else { g.talk_gesture.weight }
+        if g.review && g.brenna_review == 2 {
+            if client.review.is_gait(g) && g.gait_change == 14 {
+                rules.characters.walking(mut out, st.steps, x, z, yaw, 0.0, 0.0, 0.0, look, mut characters, 0.0, 0.5, true)
+            } else if g.view == 4 {
+                rules.characters.standing(mut out, x, z, 3.1416, 0.0, 0.0, 0.0, look, mut characters)
+            } else {
+                rules.characters.walking(mut out, st.steps, x, z, yaw, sway, arm, turn, look, mut characters, 0.0, 0.5, frozen, talk_w, rules.motion_clips.talk_phase(g.talk_gesture))
+            }
+            return
+        }
+        let talk_time = if review_talk { g.gait_phase * rules.brenna_model_data.TALK_SECONDS } else { g.talk_gesture.time }
+        let at = (out.len() / rules.mesh.STRIDE).to_u32()
+        if g.view == 4 {
+            let steps = rules.characters.new_footsteps(x, z, 3.1416, look)
+            let posed = rules.brenna_model.pose(steps, x, z, 3.1416, 0.0, true, 0.0, 0.0)
+            rules.brenna_model.append(mut characters, at, x, z, 3.1416, look, move posed, false)
+        } else {
+            let hold = frozen || (client.review.is_gait(g) && !review_talk)
+            let posed = rules.brenna_model.pose(st.steps, x, z, yaw, g.time, hold, talk_w, talk_time)
+            rules.brenna_model.append(mut characters, at, x, z, yaw, look, move posed, talk_w > 0.0)
+        }
+    }
+}
+
 pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) {
     let out: Vec<f32> = []
     let characters: Vec<rules.characters.Character> = []
@@ -258,9 +294,13 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
         if g.gait_change == 13 { look.stature = rules.characters.WOMAN_STATURE }
         let back = if action == rules.motion_clips.Action.Sit { rules.motion_clips.SIT_BACK } else { 0.0f32 }
         let pose = rules.motion_clips.pose(action, g.gait_phase, look, g.player.spot.x, g.player.spot.z - back, g.player.yaw)
-        rules.characters.build_standing(mut out, pose, look, mut characters)
-        let last = characters.len() - 1
-        characters[last].clip = .Some(action)
+        if g.gait_brenna && g.brenna_review != 2 && action == rules.motion_clips.Action.TalkExplain {
+            add_brenna(g, mut out, mut characters, g.player.spot.x, g.player.spot.z, g.player.yaw, 0.0, 0.0, 0.0)
+        } else {
+            rules.characters.build_standing(mut out, pose, look, mut characters)
+            let last = characters.len() - 1
+            characters[last].clip = .Some(action)
+        }
         return (move out, move characters)
     }
     if g.view != 4 && !(client.review.is_gait(g) && g.gait_brenna) {
@@ -279,7 +319,6 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
                 let talking = g.talk.phase is .Waiting || g.talk.phase is .Showing
                 let away = g.view != 4 && st.walk.phase != .Standing
                 let talk_w = if client.review.is_gait(g) { 0.0f32 } else { g.talk_gesture.weight }
-                let talk_p = rules.motion_clips.talk_phase(g.talk_gesture)
                 let idle_keep = 1.0 - talk_w
                 let sway = if frozen { 0.0 } else { std.f32.sin(t * 1.8) * 0.12 * idle_keep }
                 let turn = if frozen { 0.0 } else { std.f32.sin(t * 0.7) * 0.35 * idle_keep }
@@ -297,10 +336,8 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
                 } else {
                     stranger_face(g, st.walk) + sway * 0.5
                 }
-                if g.view == 4 {
-                    rules.characters.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, rules.characters.brenna_look(g.seed), mut characters)
-                } else if g.place.serving_stranger is .Some(_) || client.review.is_gait(g) {
-                    rules.characters.walking(mut out, st.steps, b.x, b.z, face, arm_sway, arm_gesture, turn, rules.characters.brenna_look(g.seed), mut characters, 0.0, 0.5, frozen, talk_w, talk_p)
+                if g.view == 4 || g.place.serving_stranger is .Some(_) || client.review.is_gait(g) {
+                    add_brenna(g, mut out, mut characters, b.x, b.z, face, arm_sway, arm_gesture, turn)
                 }
             }
         }
@@ -394,7 +431,12 @@ pub fn draw(mut g: Game) needs { client.host.Gl } {
             if id == 0 {
                 client.host.Gl.set(cp, std.bytes.of_str("u_player"), 1.0, 0.0, 0.0, 0.0)
             }
-            client.characters.draw(cp, character, opened)
+            if character.skin_pose.len() > 0 {
+                client.characters.draw_skinned(cp, character, opened, g.skinned_mesh)
+                client.host.Gl.bind_layout(g.dyn_vao)
+            } else {
+                client.characters.draw(cp, character, opened)
+            }
             if id == 0 {
                 client.host.Gl.set(cp, std.bytes.of_str("u_player"), 0.0, 0.0, 0.0, 0.0)
             }

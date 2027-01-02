@@ -1,0 +1,267 @@
+// Poses Brenna's 65-bone model. Each rotation is a change from the rest pose.
+namespace rules.brenna_model
+
+@derive(Copy)
+priv struct Q { x: f32, y: f32, z: f32, w: f32 }
+
+@derive(Copy)
+pub struct Posed {
+    pub pos: rules.mesh.V3
+    priv rot: Q
+}
+
+priv const ONE: Q = Q { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+priv const FRAME: u64 = rules.brenna_model_data.BONES * 4 + 3
+
+priv fn add(a: rules.mesh.V3, b: rules.mesh.V3) -> rules.mesh.V3 { rules.mesh.v3(a.x + b.x, a.y + b.y, a.z + b.z) }
+priv fn sub(a: rules.mesh.V3, b: rules.mesh.V3) -> rules.mesh.V3 { rules.mesh.v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+priv fn mul(a: rules.mesh.V3, s: f32) -> rules.mesh.V3 { rules.mesh.v3(a.x * s, a.y * s, a.z * s) }
+priv fn dot(a: rules.mesh.V3, b: rules.mesh.V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+priv fn len(a: rules.mesh.V3) -> f32 { std.f32.sqrt(dot(a, a)) }
+priv fn unit(a: rules.mesh.V3) -> rules.mesh.V3 {
+    let n = len(a)
+    if n > 0.000001 { mul(a, 1.0 / n) } else { rules.mesh.v3(0.0, -1.0, 0.0) }
+}
+
+priv fn qmul(a: Q, b: Q) -> Q {
+    Q {
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    }
+}
+
+priv fn qnorm(a: Q) -> Q {
+    let n = std.f32.sqrt(a.x * a.x + a.y * a.y + a.z * a.z + a.w * a.w)
+    if n > 0.000001 { Q { x: a.x / n, y: a.y / n, z: a.z / n, w: a.w / n } } else { ONE }
+}
+
+priv fn blend(a: Q, b: Q, t: f32) -> Q {
+    if t <= 0.0 { return a }
+    if t >= 1.0 { return b }
+    let d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+    let s = if d < 0.0 { -t } else { t }
+    qnorm(Q {
+        x: a.x * (1.0 - t) + b.x * s,
+        y: a.y * (1.0 - t) + b.y * s,
+        z: a.z * (1.0 - t) + b.z * s,
+        w: a.w * (1.0 - t) + b.w * s,
+    })
+}
+
+priv fn rotate(q: Q, v: rules.mesh.V3) -> rules.mesh.V3 {
+    let tx = 2.0 * (q.y * v.z - q.z * v.y)
+    let ty = 2.0 * (q.z * v.x - q.x * v.z)
+    let tz = 2.0 * (q.x * v.y - q.y * v.x)
+    rules.mesh.v3(
+        v.x + q.w * tx + q.y * tz - q.z * ty,
+        v.y + q.w * ty + q.z * tx - q.x * tz,
+        v.z + q.w * tz + q.x * ty - q.y * tx,
+    )
+}
+
+priv fn between(a: rules.mesh.V3, b: rules.mesh.V3) -> Q {
+    let u = unit(a)
+    let v = unit(b)
+    let d = dot(u, v)
+    if d < -0.9999 { return Q { x: 1.0, y: 0.0, z: 0.0, w: 0.0 } }
+    qnorm(Q {
+        x: u.y * v.z - u.z * v.y,
+        y: u.z * v.x - u.x * v.z,
+        z: u.x * v.y - u.y * v.x,
+        w: 1.0 + d,
+    })
+}
+
+priv fn yaw_q(yaw: f32) -> Q {
+    Q { x: 0.0, y: std.f32.sin(yaw * 0.5), z: 0.0, w: std.f32.cos(yaw * 0.5) }
+}
+
+pub fn rest(i: u64) -> rules.mesh.V3 {
+    rules.mesh.v3(rules.brenna_model_data.REST[i * 3], rules.brenna_model_data.REST[i * 3 + 1], rules.brenna_model_data.REST[i * 3 + 2])
+}
+
+pub fn direction(p: Posed, v: rules.mesh.V3) -> rules.mesh.V3 { rotate(p.rot, v) }
+
+pub fn point(p: Posed, bone: u64, v: rules.mesh.V3) -> rules.mesh.V3 {
+    add(p.pos, rotate(p.rot, sub(v, rest(bone))))
+}
+
+@derive(Copy)
+priv struct Sample { a: u64, b: u64, t: f32 }
+
+priv fn sample(frames: u64, phase: f32) -> Sample {
+    let p = rules.gait_curves.cycle(phase) * frames.to_f32()
+    let a = p.to_u64() % frames
+    Sample { a: a * FRAME, b: ((a + 1) % frames) * FRAME, t: p - std.f32.floor(p) }
+}
+
+priv fn get(data: [f32], s: Sample, i: u64) -> Q {
+    let a = s.a + i * 4
+    let b = s.b + i * 4
+    blend(
+        Q { x: data[a], y: data[a + 1], z: data[a + 2], w: data[a + 3] },
+        Q { x: data[b], y: data[b + 1], z: data[b + 2], w: data[b + 3] },
+        s.t,
+    )
+}
+
+priv fn pelvis(data: [f32], s: Sample) -> rules.mesh.V3 {
+    let a = s.a + rules.brenna_model_data.BONES * 4
+    let b = s.b + rules.brenna_model_data.BONES * 4
+    rules.mesh.v3(
+        std.f32.lerp(data[a], data[b], s.t),
+        std.f32.lerp(data[a + 1], data[b + 1], s.t),
+        std.f32.lerp(data[a + 2], data[b + 2], s.t),
+    )
+}
+
+priv fn mix(a: rules.mesh.V3, b: rules.mesh.V3, t: f32) -> rules.mesh.V3 {
+    add(a, mul(sub(b, a), t))
+}
+
+// Vertical drop that lets a leg reach its ankle.
+priv fn drop(hip: rules.mesh.V3, ankle: rules.mesh.V3, reach: f32) -> f32 {
+    let h = std.f32.hypot(ankle.x - hip.x, ankle.z - hip.z)
+    let height = ankle.y + std.f32.sqrt(std.f32.max(0.0, reach * reach - h * h))
+    std.f32.max(0.0, hip.y - height)
+}
+
+// Samples idle, walk and talk, then places both legs on the foot targets of rules.footsteps.
+pub fn pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, time: f32, frozen: bool, talk_weight: f32, talk_time: f32) -> Vec<Posed> {
+    let idle_phase = if frozen { 0.0f32 } else { time / rules.brenna_model_data.IDLE_SECONDS }
+    let walk_phase = steps.phase + rules.brenna_model_data.WALK_LEFT_SWING - rules.gait_curves_data.LEFT_SWING_START
+    let idle = sample(rules.brenna_model_data.IDLE_FRAMES, idle_phase)
+    let walk = sample(rules.brenna_model_data.WALK_FRAMES, walk_phase)
+    let talk = sample(rules.brenna_model_data.TALK_FRAMES, talk_time / rules.brenna_model_data.TALK_SECONDS)
+    let w = std.f32.clamp(steps.blend, 0.0, 1.0)
+    let tw = std.f32.clamp(talk_weight, 0.0, 1.0)
+    let talk_w = if frozen { 0.0f32 } else { tw * tw * (3.0 - 2.0 * tw) }
+    let offset = mix(pelvis(rules.brenna_model_data.IDLE, idle), pelvis(rules.brenna_model_data.WALK, walk), w)
+
+    let out: Vec<Posed> = Vec.with_capacity<Posed>(rules.brenna_model_data.BONES)
+    for i in 0u64..rules.brenna_model_data.BONES {
+        let local = get(rules.brenna_model_data.IDLE, idle, i)
+        if w > 0.0 { local = blend(local, get(rules.brenna_model_data.WALK, walk, i), w) }
+        if talk_w > 0.0 && rules.brenna_model_data.UPPER_BODY[i] == 1 {
+            local = blend(local, get(rules.brenna_model_data.TALK, talk, i), talk_w)
+        }
+        let attached = rules.brenna_model_data.ATTACHED_TO[i]
+        if attached < 0 {
+            out.push(Posed { pos: rest(i), rot: ONE })
+        } else {
+            let b = attached.to_u64()
+            let base = out[b]
+            let p = add(base.pos, rotate(base.rot, sub(rest(i), rest(b))))
+            let shift = if i == rules.brenna_model_data.PELVIS { offset } else { rules.mesh.v3(0.0, 0.0, 0.0) }
+            out.push(Posed { pos: add(p, shift), rot: qnorm(qmul(base.rot, local)) })
+        }
+    }
+
+    let s = std.f32.sin(yaw)
+    let c = std.f32.cos(yaw)
+    let targets: Vec<rules.mesh.V3> = []
+    let thighs = [rules.brenna_model_data.LEFT_THIGH, rules.brenna_model_data.RIGHT_THIGH]
+    let lower = 0.0f32
+    for side in 0u64..2u64 {
+        let thigh = thighs[side]
+        let calf = thigh + 1
+        let foot = thigh + 2
+        let f = steps.feet[side]
+        let dx = f.pos.x - x
+        let dz = f.pos.z - z
+        let target = rules.mesh.v3(c * dx - s * dz, rest(foot).y + std.f32.max(0.0, f.pos.y), s * dx + c * dz)
+        targets.push(target)
+        let reach = len(sub(rest(calf), rest(thigh))) + len(sub(rest(foot), rest(calf))) - 0.002
+        lower = std.f32.max(lower, drop(out[thigh].pos, target, reach))
+    }
+    if lower > 0.0 {
+        for i in 1u64..rules.brenna_model_data.BONES {
+            out[i].pos.y -= lower
+        }
+    }
+
+    for side in 0u64..2u64 {
+        let thigh = thighs[side]
+        let calf = thigh + 1
+        let foot = thigh + 2
+        let hip = out[thigh].pos
+        let upper = sub(rest(calf), rest(thigh))
+        let bottom = sub(rest(foot), rest(calf))
+        let leg = rules.skeleton.two_joint(hip, targets[side], rules.mesh.v3(0.0, 0.0, 1.0), len(upper), len(bottom))
+        out[thigh] = Posed { pos: hip, rot: between(upper, sub(leg.knee, hip)) }
+        out[calf] = Posed { pos: leg.knee, rot: between(bottom, sub(leg.foot, leg.knee)) }
+        let flat = yaw_q(steps.feet[side].yaw - yaw)
+        // The foot and its toes keep their rest shape and turn with the stored foot direction.
+        for i in foot..(foot + 3) {
+            out[i] = Posed { pos: add(leg.foot, rotate(flat, sub(rest(i), rest(foot)))), rot: flat }
+        }
+    }
+
+    let turn = yaw_q(yaw)
+    for i in 0u64..out.len() {
+        let p = out[i]
+        out[i] = Posed {
+            pos: add(rules.mesh.v3(x, 0.0, z), rotate(turn, p.pos)),
+            rot: qnorm(qmul(turn, p.rot)),
+        }
+    }
+    move out
+}
+
+// Three rows of each affine bone matrix: rotation and translation from the rest mesh to the world.
+pub fn matrices(pose: [Posed]) -> Vec<f32> {
+    let out: Vec<f32> = Vec.with_capacity<f32>(pose.len() * 12)
+    for i in 0u64..pose.len() {
+        let p = pose[i]
+        let a = rotate(p.rot, rules.mesh.v3(1.0, 0.0, 0.0))
+        let b = rotate(p.rot, rules.mesh.v3(0.0, 1.0, 0.0))
+        let c = rotate(p.rot, rules.mesh.v3(0.0, 0.0, 1.0))
+        let t = sub(p.pos, rotate(p.rot, rest(i)))
+        out.push(a.x)
+        out.push(b.x)
+        out.push(c.x)
+        out.push(t.x)
+        out.push(a.y)
+        out.push(b.y)
+        out.push(c.y)
+        out.push(t.y)
+        out.push(a.z)
+        out.push(b.z)
+        out.push(c.z)
+        out.push(t.z)
+    }
+    move out
+}
+
+// Adds Brenna to the drawn characters using bone data only.
+pub fn append(mut characters: Vec<rules.characters.Character>, at: u32, x: f32, z: f32, yaw: f32, look: rules.characters.Look, move posed: Vec<rules.brenna_model.Posed>, talking: bool) {
+    let head_bone = rules.brenna_model_data.HEAD
+    let h = posed[head_bone]
+    let hr = rest(head_bone)
+    let head = point(h, head_bone, rules.mesh.v3(hr.x, hr.y + 0.075, hr.z + 0.055))
+    let facing = direction(h, rules.mesh.v3(0.0, 0.0, 1.0))
+    let l = posed[rules.brenna_model_data.LEFT_FOOT].pos
+    let r = posed[rules.brenna_model_data.RIGHT_FOOT].pos
+    let painted = look
+    painted.apron = false
+    painted.hair_style = .Down
+    let lf = rules.mesh.v3(l.x, std.f32.max(0.0, l.y - rest(rules.brenna_model_data.LEFT_FOOT).y), l.z)
+    let rf = rules.mesh.v3(r.x, std.f32.max(0.0, r.y - rest(rules.brenna_model_data.RIGHT_FOOT).y), r.z)
+    characters.push(rules.characters.Character {
+        start: at,
+        end: at,
+        head: head,
+        facing: facing,
+        look: painted,
+        body: rules.character_surface.frame(x, 0.0, z, yaw),
+        seated: false,
+        arm_right: 0.0,
+        arm_left: 0.0,
+        left_foot: lf,
+        right_foot: rf,
+        clip: if talking { .Some(.TalkExplain) } else { .None },
+        skin_pose: move posed,
+    })
+}
