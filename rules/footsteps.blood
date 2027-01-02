@@ -57,8 +57,8 @@ pub struct Footsteps {
     priv stop_left: f32 = 0.0
     // Direction of the last turn while standing.
     priv turn_direction: f32 = 1.0
-    // The facing that the character turns toward, when the shared movement sets it.
-    priv goal: Option<f32> = .None
+    // The facing angle that the character turns toward, when the shared movement sets it.
+    priv wanted_facing: Option<f32> = .None
     // The speed for step length while the shared movement changes the walking speed.
     priv cruise: f32 = 0.0
     // True while a running foot recovers from beyond the reach of its leg.
@@ -145,7 +145,7 @@ priv fn arc_foot(mut f: Footsteps, i: u64, progress: f32) {
     let p = f.feet[i]
     let t = std.f32.clamp(progress, 0.0, 1.0)
     if t >= 1.0 {
-        let angle = if f.turning && f.goal is .Some(_) && f.mode == .Walk { near_body(f, p.to_yaw) } else { p.to_yaw }
+        let angle = if f.turning && f.wanted_facing is .Some(_) && f.mode == .Walk { near_body(f, p.to_yaw) } else { p.to_yaw }
         f.feet[i] = planted(p.to, angle)
         return
     }
@@ -188,7 +188,7 @@ priv fn arc_foot(mut f: Footsteps, i: u64, progress: f32) {
         )
     }
     f.feet[i].yaw = p.from_yaw + turn * e
-    if f.turning && f.goal is .Some(_) && f.mode == .Walk {
+    if f.turning && f.wanted_facing is .Some(_) && f.mode == .Walk {
         // A swinging foot turns ahead of the body into the new direction.
         let want = p.from_yaw + turn * std.f32.min(1.0, e * 3.0)
         f.feet[i].yaw = near_body(f, want)
@@ -211,25 +211,25 @@ priv fn signed_to(f: Footsteps, from: f32, to: f32) -> f32 {
 
 // Landing spot and direction during a sharp turn along a curve.
 priv fn turn_target(f: Footsteps, i: u64, x: f32, z: f32, remaining: f32) -> (rules.mesh.V3, f32) {
-    let goal = match f.goal {
+    let wanted = match f.wanted_facing {
         .Some(g) => g
         .None => f.yaw
     }
     let dist = remaining / cadence(f) + f.step * 0.5
-    let d = signed_to(f, f.yaw, goal)
+    let d = signed_to(f, f.yaw, wanted)
     let speed = if f.cruise > 0.0 { f.cruise } else { WALK_SPEED }
     let k = TURN_RATE / speed
     let curved = std.f32.min(dist, std.f32.abs(d) / k)
     let curvature = if d < 0.0 { -k } else { k }
     let (mx, mz, myaw) = predict(x, z, f.yaw, curvature, curved)
     let rest = dist - curved
-    let end = if rest > 0.0 { goal } else { myaw }
-    (at(f, i, mx + std.f32.sin(end) * rest, mz + std.f32.cos(end) * rest, end, 0.0), goal)
+    let end = if rest > 0.0 { wanted } else { myaw }
+    (at(f, i, mx + std.f32.sin(end) * rest, mz + std.f32.cos(end) * rest, end, 0.0), wanted)
 }
 
 // A swing ends sooner when the planted foot limits the turn of the body.
 priv fn cadence(f: Footsteps) -> f32 {
-    if !f.turning || f.goal is .None { return 1.0 }
+    if !f.turning || f.wanted_facing is .None { return 1.0 }
     let i = f.active
     let other = f.feet[1-i]
     if other.swinging || f.feet[i].run_swing > 0.0 { return 1.0 }
@@ -273,7 +273,7 @@ priv fn walk_step(mut f: Footsteps, i: u64, x: f32, z: f32, yaw: f32, curvature:
     let flight = f.step * (share - 0.5) / 0.5
     let lead = (f.step - flight) * 0.5
     let swing = length + flight
-    if f.turning && f.goal is .Some(_) && flight == 0.0 {
+    if f.turning && f.wanted_facing is .Some(_) && flight == 0.0 {
         let (to, angle) = turn_target(f, i, x, z, swing)
             begin(mut f, i, to, angle)
         } else {
@@ -753,7 +753,7 @@ pub fn follow(mut f: Footsteps, x: f32, z: f32, facing: f32, dt: f32, idle_moves
         f.turning = false
     }
     let shown = if f.turning && f.mode == .Walk { limit_by_planted(f, yaw) } else { yaw }
-    f.goal = .Some(facing)
+    f.wanted_facing = .Some(facing)
     f.cruise = cruise
     if f.turning && f.mode == .Walk && dist > 0.000001 {
         let i = f.active
@@ -765,7 +765,7 @@ pub fn follow(mut f: Footsteps, x: f32, z: f32, facing: f32, dt: f32, idle_moves
         }
     }
     update(mut f, x, z, shown, dt, idle_moves)
-    f.goal = .None
+    f.wanted_facing = .None
     f.cruise = 0.0
 }
 
