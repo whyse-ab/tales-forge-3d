@@ -140,6 +140,7 @@ pub fn generate(seed: u32, tree_count: u32, leaves: f32, shadows: bool, characte
         })
     }
     spread(mut walkers, paths)
+    spread_figures(mut walkers)
     let trees: Vec<Tree> = []
     let count = if tree_count > MAX_TREES { MAX_TREES } else { tree_count }
     for n in 0..count.to_u64() {
@@ -220,6 +221,77 @@ priv fn spread(mut walkers: Vec<Walker>, paths: u64) {
         }
         for k in 0..m {
             walkers[path + k * paths].phase = best_start + std.f32.TAU * k.to_f32() / m.to_f32()
+        }
+    }
+}
+
+// The camera under the trees looks towards -x and +z, at almost the height of the crowns.
+priv fn under_visible(p: rules.place.Spot, centre: rules.place.Spot) -> bool {
+    let dx = p.x - centre.x
+    let dz = p.z - centre.z
+    std.f32.abs(-0.8 * dx - 0.6 * dz) < 5.2 && 0.6 * dx - 0.8 * dz < 5.0
+}
+
+// Measures how much one character covers other characters on the ground and in both review views.
+priv fn placement_cost(walkers: [Walker], i: u64, w: Walker) -> f32 {
+    let p = spot(w, 0.0)
+    let centre = spot(walkers[0], 0.0)
+    let visible = under_visible(p, centre)
+    let cost: f32 = 0.0
+    for j in 0..walkers.len() {
+        if j == i { continue }
+        let q = spot(walkers[j], 0.0)
+        let dx = p.x - q.x
+        let dz = p.z - q.z
+        if dx * dx + dz * dz < 0.95 * 0.95 { return 100000.0 }
+        let x = std.f32.abs(-0.789 * dx - 0.614 * dz) / 0.75
+        let y = std.f32.abs(-0.414 * dx + 0.532 * dz) / 1.65
+        cost += 2.0 * std.f32.max(0.0, 1.0 - std.f32.max(x, y))
+        if visible && under_visible(q, centre) {
+            cost += 6.0 * std.f32.max(0.0, 1.0 - std.f32.abs(-0.8 * dx - 0.6 * dz) / 0.85)
+        }
+    }
+    cost
+}
+
+// Moves individual characters along the existing paths, and between them,
+// so that each figure reads on its own from the low camera as well as from above.
+priv fn spread_figures(mut walkers: Vec<Walker>) {
+    let total = walkers.len()
+    if total <= PATHS || total > 100 { return }
+    let capacity = (total + PATHS - 1) / PATHS + 1
+    for _ in 0..2 {
+        for i in 1..total {
+            let original = walkers[i]
+            let pace = original.speed * original.radius
+            let best = original
+            let best_cost = placement_cost(walkers, i, original)
+            let movable = i >= PATHS
+            let choices = if movable { PATHS } else { 1u64 }
+            for choice in 0..choices {
+                let path = if movable { walkers[choice] } else { original }
+                let occupants: u64 = 0
+                if movable {
+                    for j in 0..total {
+                        if j != i && walkers[j].x == path.x && walkers[j].z == path.z { occupants += 1 }
+                    }
+                }
+                if occupants >= capacity { continue }
+                for k in 0..8 {
+                    let candidate = original
+                    candidate.x = path.x
+                    candidate.z = path.z
+                    candidate.radius = path.radius
+                    candidate.speed = pace / path.radius
+                    candidate.phase = std.f32.TAU * k.to_f32() / 8.0
+                    let cost = placement_cost(walkers, i, candidate)
+                    if cost < best_cost {
+                        best = candidate
+                        best_cost = cost
+                    }
+                }
+            }
+            walkers[i] = best
         }
     }
 }

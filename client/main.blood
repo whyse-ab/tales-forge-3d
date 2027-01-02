@@ -219,6 +219,8 @@ fn set_cut(p: u32, g: Game, cam: rules.camera.Cam, on: bool) needs { client.host
     let flag = if on { 1.0f32 } else { 0.0f32 }
     client.host.Gl.set(p, std.bytes.of_str("u_character"), s.x, rules.camera.CHEST, s.z, flag)
     client.host.Gl.set(p, std.bytes.of_str("u_camera"), e.x, e.y, e.z, 0.0)
+    let canopy = g.place.clearing.active && (!g.review || g.view == 11)
+    client.host.Gl.set(p, std.bytes.of_str("u_canopy"), if canopy { 1.0f32 } else { 0.0f32 }, 0.0, 0.0, 0.0)
     // The static surfaces also clear the view of the serving stranger.
     let cut_at = drawn_stranger_spot(g)
     match cut_at {

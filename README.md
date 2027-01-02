@@ -49,7 +49,7 @@ Open `?scene=stress` to see 50 characters walking and running among 30 trees in 
 - `leaves` multiplies the leaf density, from 0 to 8. The default is 1, and 2 gives double density.
 - `seed` sets the seed of the clearing. The default is 1.
 - `shadows=0` turns off the sun shadows and skips the shadow pass.
-- `asset=stress&seed=1` shows the fixed normal camera. `asset=stress-under&seed=1&light=neutral` shows a view from under the trees in neutral light.
+- `asset=stress&seed=1` shows the whole clearing from the play camera, with the canopy cut away over the characters. `asset=stress-under&seed=1&light=neutral` shows a view from under the trees in neutral light.
 - Run `node tools/contact_sheet.mjs stress` to make a contact sheet with only these two views.
 
 The counter shows fps, CPU time, GPU time for the scene, shadow and glow passes, triangles and draw calls. In the stress scene, the counter also shows the number of characters. The triangle and draw call counts include every pass in the frame. The counter shows **GPU n/a** when the browser has no timer queries.

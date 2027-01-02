@@ -364,7 +364,7 @@ try {
       ["south-wall", "character beside the low south wall"],
       ["bar", "character behind the bar"],
       ["brenna-talk", "play view / middle zoom / Brenna talking behind the bar"],
-      ["stress", "stress scene / normal camera"],
+      ["stress", "stress scene / play camera / whole clearing"],
       ["stress-under", "stress scene / under the trees"],
     ]);
     const name = names.get(asset) ?? (asset.startsWith("camera-")

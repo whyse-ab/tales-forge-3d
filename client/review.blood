@@ -15,6 +15,10 @@ pub fn drawn_camera(g: client.Game) -> rules.camera.Cam {
             .Some(spot) => rules.camera.brenna(spot)
             .None => client.current_camera(g)
         }
+    } else if g.view == 11 && g.place.clearing.active {
+        // Show the whole clearing from the play camera.
+        rules.camera.play(g.place.width, g.place.depth, g.focus, g.aspect,
+            rules.camera_control.fixed(0, rules.camera_control.WHOLE))
     } else if g.view == 12 {
         rules.camera.under_tree(g.place.clearing)
     } else if g.view == 13 && g.gait_change == 3 {
@@ -53,8 +57,8 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
             let characters = g.place.clearing.walkers.len()
             client.set_clearing(mut g, seed, trees, leaves, shadows, characters)
         }
-        g.player.spot = rules.stress.spot(g.place.clearing.walkers[0], 1.0)
-        g.player.yaw = rules.stress.yaw(g.place.clearing.walkers[0], 1.0)
+        g.player.spot = rules.stress.spot(g.place.clearing.walkers[0], 0.0)
+        g.player.yaw = rules.stress.yaw(g.place.clearing.walkers[0], 0.0)
         client.centre_camera(mut g)
     } else if g.seed != seed {
         g.place = rules.place.create(seed)
@@ -62,7 +66,8 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
     let changed = g.seed != seed || previous_view != view
     g.seed = seed
     g.neutral = neutral != 0
-    g.time = 1.0
+    // The stress review shows the characters at their spread start positions.
+    g.time = if g.place.clearing.active { 0.0f32 } else { 1.0f32 }
     if view == 5 {
         g.player.spot = rules.place.Spot { x: g.place.width * 13.1 / 15.0, z: 0.85 }
         g.player.yaw = 3.1416

@@ -85,11 +85,14 @@ test "success: 50 characters start clear of trees and each other with varied loo
         }
         for j in (i + 1)..scene.walkers.len() {
             let q = rules.stress.spot(scene.walkers[j], 0.0)
-            assert std.f32.hypot(p.x - q.x, p.z - q.z) >= 0.64
+            assert std.f32.hypot(p.x - q.x, p.z - q.z) >= 0.95
         }
         let later = rules.stress.spot(w, 0.5)
         assert std.f32.hypot(later.x - p.x, later.z - p.z) > 0.5
         let look = rules.characters.stress_look(w.seed)
+        let palette: Vec<u32> = [rules.mesh.CLOAK, rules.mesh.DUSK, rules.mesh.EMBER, rules.mesh.RUBRIC, rules.mesh.OAK, rules.mesh.SMOKE, rules.mesh.PARCHMENT]
+        assert palette.contains(look.dress) && palette.contains(look.sleeves)
+        assert palette.contains(look.cloak) && palette.contains(look.apron_colour)
         match rules.motion.body_of(look) {
             .Man => { men += 1 }
             .Woman => { women += 1 }
