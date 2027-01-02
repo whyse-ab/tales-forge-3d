@@ -214,7 +214,8 @@ test "edge: walk-to-run with Shift keeps feet in step with no jump" {
         assert met.max_slide <= MAX_SLIDE_RATIO
         assert met.max_vertical <= MAX_VERTICAL_RATIO
         assert met.max_twist <= MAX_FOOT_TWIST
-        assert met.max_jump < 0.35
+        // The authored run moves a swinging foot up to about 0.50 m in one 30 Hz frame.
+        assert met.max_jump < 0.55
     }
 }
 
@@ -255,4 +256,27 @@ test "disabled-rule check: time-driven phase slides when walking slowly" {
     }
     let met = evaluate(samples, look)
     assert met.max_slide > MAX_SLIDE_RATIO
+}
+
+priv fn steps_per_second(look: rules.characters.Look, speed: f32, clip: Clip) -> f32 {
+    let m = at(0.0, 0.0, 0.0, clip, 0.0)
+    m.speed = speed
+    let cycles = 0.0f32
+    let frames: u64 = 90
+    for _ in 0..frames {
+        let before = m.stride_phase
+        step_character(mut m, 0.0, 1.0, speed, clip, look)
+        cycles += wrap_phase(m.stride_phase - before)
+    }
+    2.0 * cycles / (frames.to_f32() * DT)
+}
+
+test "success: walk and run keep a steady cadence" {
+    for look in character_looks() {
+        let walk = steps_per_second(look, WALK_SPEED, .Walk)
+        assert walk >= 1.6 && walk <= 2.2
+        let run = steps_per_second(look, RUN_SPEED, .Run)
+        let authored = 2.0 / rules.character_clips_data.RUN_SECONDS
+        assert run >= authored * 0.85 && run <= authored * 1.15
+    }
 }

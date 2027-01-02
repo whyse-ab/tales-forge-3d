@@ -6,7 +6,7 @@ pub const TURN_RATE: f32 = 6.2831853 // 360 degrees per second
 pub const RAMP_TIME: f32 = 0.2
 pub const BLEND_TIME: f32 = 0.2
 pub const WALK_SPEED: f32 = 1.35
-pub const RUN_SPEED: f32 = 3.20
+pub const RUN_SPEED: f32 = 5.96641 // 1.75 m player: run stride / Jog_Fwd_Loop duration
 
 @derive(Copy, Eq)
 pub enum Body { Man, Woman }
