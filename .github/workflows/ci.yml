@@ -9,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.pages.outputs.deploy }}
     permissions:
       contents: read
       pull-requests: read
@@ -25,6 +27,35 @@ jobs:
         run: python3 -m unittest tools/test_convert_model.py
       - name: Build and test
         run: ./build.sh
+      - name: Check changed files for Pages
+        id: pages
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          base="$BEFORE"
+          if [ "$base" = "0000000000000000000000000000000000000000" ]; then
+            # A new branch is compared with the point where it left the default branch.
+            base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$DEFAULT_BRANCH...$GITHUB_SHA" --jq .merge_base_commit.sha)
+          fi
+          deploy=true
+          if git fetch --no-tags --depth=1 origin "$base"; then
+            git diff --name-only --no-renames -z FETCH_HEAD "$GITHUB_SHA" > "$RUNNER_TEMP/pages-files"
+            if [ -s "$RUNNER_TEMP/pages-files" ]; then
+              deploy=false
+              while IFS= read -r -d '' file; do
+                case "$file" in
+                  docs/*) ;;
+                  *) deploy=true ;;
+                esac
+              done < "$RUNNER_TEMP/pages-files"
+            fi
+          fi
+          echo "Deploy Pages: $deploy"
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
       - name: Label the build
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
         env:
@@ -60,7 +91,7 @@ jobs:
           if-no-files-found: error
 
   deploy:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && needs.build.outputs.deploy == 'true'
     needs: build
     runs-on: ubuntu-latest
     concurrency:

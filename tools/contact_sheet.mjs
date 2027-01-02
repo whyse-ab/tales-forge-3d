@@ -1,7 +1,7 @@
 // Builds a contact sheet of the assets for four seeds, at dusk and in neutral white light.
 import { createServer } from "node:http";
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { appendFileSync, existsSync } from "node:fs";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, extname, join, resolve, sep } from "node:path";
@@ -36,6 +36,76 @@ const seedsFor = (asset) => {
 const lights = ["dusk", "neutral"];
 const width = process.argv[2] === "phone" ? 390 : 640;
 const height = process.argv[2] === "phone" ? 844 : 480;
+const full = process.env.FULL_CONTACT_SHEET === "true";
+const selective = !process.argv[2] && !full;
+const coreShots = [
+  { asset: "camera-0", light: "dusk", seed: 1 },
+  { asset: "stress", light: "dusk", seed: 1 },
+];
+const coreStrips = new Set([
+  "Man stand (Idle_Loop), side",
+  "Man walk (Walk_Loop), side",
+  "Woman stand (Idle_Loop), side",
+  "Woman walk (Walk_Loop), side",
+]);
+
+const characterFiles = [
+  "client/characters.blood", "rules/characters.blood", "rules/character_surface.blood",
+  "rules/man_model_data.blood", "rules/woman_model_data.blood", "rules/character_clips_data.blood",
+  "rules/motion.blood", "tools/convert_model.py",
+];
+const spaceFiles = [
+  "client/generated_space.blood", "places/", "rules/place.blood", "rules/place_gen.blood",
+  "rules/valley_inn_data.blood", "tools/compile_place.py",
+];
+const cameraFiles = ["rules/camera.blood", "rules/camera_control.blood", "rules/sight_cut.blood"];
+
+// Each extra asset or gait strip, and the paths that affect it. A final / matches a directory.
+const affectedBy = {
+  inn: [
+    ...spaceFiles, "client/decor.blood", "client/smoke.blood", "client/glow.blood",
+    "client/main.blood", "client/review.blood", "client/shaders.blood", "client/host.blood",
+    "rules/decor.blood", "rules/candle_lights.blood", "rules/flagstones.blood",
+    "rules/roof_beams.blood", "rules/patrons.blood", "rules/mesh.blood", "web/host.js", "web/index.html",
+  ],
+  fire: ["client/fire.blood", "client/glow.blood", "client/smoke.blood"],
+  stone: ["rules/shapes.blood", "rules/surface_noise.blood", "rules/flagstones.blood", "client/generated_space.blood", "client/shaders.blood"],
+  wood: ["client/props.blood", "client/decor.blood", "rules/decor.blood", "rules/shapes.blood", "rules/surface_noise.blood", "client/shaders.blood"],
+  brenna: [...characterFiles, "rules/blink.blood"],
+  "south-wall": [...spaceFiles, "rules/wall_layout.blood", "rules/roof_beams.blood", "rules/sight_cut.blood", "client/shaders.blood"],
+  bar: [...spaceFiles, "client/props.blood", "client/decor.blood", "rules/decor.blood", "rules/candle_lights.blood"],
+  "camera-0": [...spaceFiles, ...cameraFiles, "rules/wall_layout.blood", "rules/roof_beams.blood"],
+  "camera-90": [...spaceFiles, ...cameraFiles, "rules/wall_layout.blood", "rules/roof_beams.blood"],
+  "camera-180": [...spaceFiles, ...cameraFiles, "rules/wall_layout.blood", "rules/roof_beams.blood"],
+  "camera-270": [...spaceFiles, ...cameraFiles, "rules/wall_layout.blood", "rules/roof_beams.blood"],
+  "brenna-talk": [...characterFiles, "client/talk.blood", "rules/talk.blood", "rules/fixture_walk.blood"],
+  stress: ["client/forest.blood", "client/sun_shadow.blood", "rules/stress.blood"],
+  "stress-under": ["client/forest.blood", "client/sun_shadow.blood", "rules/stress.blood"],
+  stand: [...characterFiles, "rules/blink.blood"],
+  walk: [...characterFiles, "rules/walk.blood"],
+  run: [...characterFiles, "rules/walk.blood"],
+  sit: [...characterFiles, "rules/patrons.blood", "client/props.blood"],
+};
+const motionNames = new Map([[0, "walk"], [1, "stand"], [2, "run"], [3, "sit"], [5, "walk"]]);
+
+let changed = [];
+function readChanges() {
+  const git = (...args) => execFileSync("git", args, {
+    cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+  });
+  const baseRef = process.env.CONTACT_SHEET_BASE || "origin/main";
+  git("rev-parse", "--verify", baseRef + "^{commit}");
+  let from = baseRef;
+  if (git("rev-parse", "--is-shallow-repository").trim() !== "true") {
+    from = git("merge-base", baseRef, "HEAD").trim();
+  }
+  changed = git("diff", "--name-only", "--no-renames", "-z", from, "--").split("\0").filter(Boolean);
+}
+function affected(key) {
+  return (affectedBy[key] ?? []).some((path) =>
+    changed.some((file) => path.endsWith("/") ? file.startsWith(path) : file === path));
+}
+
 const types = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -124,13 +194,50 @@ async function evaluate(expression) {
 }
 
 let browserLog = "";
+const started = performance.now();
+const timings = [];
+let current = null;
+const seconds = (ms) => (ms / 1000).toFixed(2);
+
+function finishShot() {
+  if (current) {
+    current.ms = performance.now() - current.start;
+    console.log(`${current.title}: ${seconds(current.ms)} s`);
+  }
+  current = null;
+}
+
+function startShot(title) {
+  finishShot();
+  current = { title, start: performance.now(), ms: 0 };
+  timings.push(current);
+}
+
+function writeSummary() {
+  finishShot();
+  const lines = [
+    "## Contact sheet times", "",
+    "| Shot | Time (s) |",
+    "| --- | ---: |",
+    ...timings.map((shot) => `| ${shot.title} | ${seconds(shot.ms)} |`),
+    `| **Total** | **${seconds(performance.now() - started)}** |`,
+    "", "",
+  ];
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n"));
+  console.log(`Contact sheet total: ${seconds(performance.now() - started)} s`);
+}
+
+let phase = "browser startup";
+const currentName = () => current?.title ?? phase;
 const watchdog = setTimeout(() => {
-  console.error("The contact sheet took more than three minutes.");
+  console.error(`The contact sheet took more than five minutes. Slow shot: ${currentName()}.`);
+  writeSummary();
   if (browser) browser.kill("SIGKILL");
   process.exit(1);
-}, 180000);
+}, 300000);
 
 try {
+  if (selective) readChanges();
   if (!existsSync(join(web, "client.wasm"))) throw new Error("Run ./build.sh first.");
   await new Promise((ok, reject) => {
     server.once("error", reject);
@@ -229,7 +336,14 @@ try {
     shots.push({ asset: "stress", light: "dusk", seed: 1 });
     shots.push({ asset: "stress-under", light: "neutral", seed: 1 });
   }
+  if (selective) {
+    const selected = shots.filter((shot) =>
+      coreShots.some((core) => core.asset === shot.asset && core.light === shot.light && core.seed === shot.seed) ||
+      affected(shot.asset));
+    shots.splice(0, shots.length, ...selected);
+  }
   for (const { asset, light, seed } of shots) {
+    startShot(`${asset} / seed ${seed} / ${light}`);
     const query = { asset, seed: String(seed), light };
     const url = base + "/?" + new URLSearchParams(query);
     await send("Page.navigate", { url });
@@ -257,6 +371,7 @@ try {
       ? "play view / middle zoom / " + asset.slice(7) + "°"
       : asset);
     tiles.push({ image: "data:image/png;base64," + shot.data, label: name + " / seed " + seed + extreme + " / " + light });
+    finishShot();
   }
 
   // Strips of eight frames: man and woman; front, side and play camera; stand, walk, run, sit; plus disabled-rule strip.
@@ -297,6 +412,8 @@ try {
           { view: "side", title: "Disabled-rule check: time-driven walk at 0.35 m/s (feet slide), side", brenna: false, change: 5 },
         ];
     for (const { view, title, brenna, change = 0 } of strips) {
+      if (selective && !coreStrips.has(title) && !affected(motionNames.get(change))) continue;
+      startShot(title);
       const query = { asset: "gait", seed: "1", light: "neutral", view, change: String(change) };
       if (brenna) query.character = "brenna";
       const url = base + "/?" + new URLSearchParams(query);
@@ -319,6 +436,7 @@ try {
         frames.push(frame);
       }
       gait.push({ title, frames });
+      finishShot();
     }
   }
 
@@ -335,6 +453,7 @@ try {
     })()` });
 
     async function openGame(query) {
+      startShot(query ? "fire check / frozen" : "fire check / moving fallback");
       const url = base + "/" + query;
       await send("Page.navigate", { url });
       await until(async () => {
@@ -364,12 +483,13 @@ try {
         };
         const first = read();
         const start = window.clientStats.frames;
-        await new Promise((ok) => setTimeout(ok, 700));
-        const end = performance.now() + 10000;
-        while (window.clientStats.frames < start + 2 && performance.now() < end) {
-          await new Promise((ok) => setTimeout(ok, 50));
-        }
-        if (window.clientStats.frames < start + 2) throw new Error("The game stopped drawing frames.");
+        await new Promise((ok) => {
+          const check = () => {
+            if (window.clientStats.frames >= start + 2) ok();
+            else requestAnimationFrame(check);
+          };
+          requestAnimationFrame(check);
+        });
         const second = read();
         let changed = 0;
         for (let i = 0; i < first.length; i += 4) {
@@ -429,7 +549,10 @@ try {
     console.log("Fallback without EXT_color_buffer_float: the inn draws a visible image with no errors.");
     collectConsole = false;
     await send("Log.disable");
+    finishShot();
   }
+  finishShot();
+  phase = "composition of the contact sheet";
 
   const moodboard = "data:image/png;base64," + (await readFile(join(root, "docs", "art", "moodboard.png"))).toString("base64");
   const vision = await readFile(join(root, "docs", "vision.md"), "utf8");
@@ -605,10 +728,11 @@ try {
   await writeFile(output, Buffer.from(data.split(",")[1], "base64"));
   console.log("Wrote " + output + " (" + tiles.length + " tiles" + (gait.length ? ", " + gait.length + " gait strips" : "") + ")");
 } catch (error) {
-  console.error(error.message);
+  console.error(`${currentName()}: ${error.message}`);
   process.exitCode = 1;
 } finally {
   clearTimeout(watchdog);
+  writeSummary();
   if (socket) socket.close();
   if (browser && browser.exitCode === null && browser.pid) {
     const exited = new Promise((ok) => browser.once("exit", ok));

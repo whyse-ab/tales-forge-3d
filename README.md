@@ -22,7 +22,7 @@ You need Blood 0.0.28, `clang` and `wasm-ld`. If `clang` or `wasm-ld` is not on 
 
 The script runs `blood test`, `blood check` and `blood lint`, then writes `web/client.wasm`.
 
-While trying a look, use `./build.sh --quick` and render the one view you are changing. Run the full `./build.sh` once before pushing. CI makes the full contact sheet.
+While trying a look, use `./build.sh --quick` and render the one view you are changing. Run the full `./build.sh` once before pushing. CI makes a contact sheet with the core views and the views affected by the changed files.
 
 To render one asset, run `node tools/contact_sheet.mjs <asset>`. Valid names: `inn`, `fire`, `stone`, `wood`, `brenna`, `south-wall`, `bar`, `camera-0`, `camera-90`, `camera-180`, `camera-270`, `stress`, `stress-under`, `gait`.
 
@@ -77,6 +77,8 @@ To make a sheet locally, use Node 24 and Chrome or Chromium:
 ./build.sh
 node tools/contact_sheet.mjs
 ```
+
+Without an asset name, the script draws the core views and the views affected by files changed from `origin/main`. The table in `tools/contact_sheet.mjs` maps each view to those files. Run `FULL_CONTACT_SHEET=true node tools/contact_sheet.mjs` to draw every view. In CI, the `full-contact-sheet` pull request label does the same.
 
 The script writes `contact-sheet.png` in the repository root. It shows the inn, the generated inn, the fire, the stone, the wood and Brenna, at dusk and in neutral light. Each asset has four seeds. One tile is labelled **extreme** and uses an existing seed at the edge of the asset's range. The seed definitions are in `tools/contact_sheet.mjs`. You can open each extreme seed in the browser like any other seed. The strip above the tiles shows the [mood board](docs/art/moodboard.png) and its palette as a reference. The palette comes from `docs/vision.md`.
 

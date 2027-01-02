@@ -2,6 +2,7 @@ name: Contact sheet
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - 'client/**'
       - 'places/**'
@@ -28,7 +29,7 @@ on:
       - 'build.sh'
 
 concurrency:
-  group: contact-sheet-${{ github.event.pull_request.number }}
+  group: contact-sheet-${{ github.event.pull_request.number }}${{ (github.event.action == 'labeled' && github.event.label.name != 'full-contact-sheet') && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -36,6 +37,7 @@ permissions:
 
 jobs:
   contact-sheet:
+    if: github.event.action != 'labeled' || github.event.label.name == 'full-contact-sheet'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -43,6 +45,9 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The pull request merge commit and its parents; the first parent is the base.
+          fetch-depth: 2
       - name: Install clang and wasm-ld
         run: sudo apt-get update && sudo apt-get install -y clang lld
       - name: Install Blood 0.0.28
@@ -56,6 +61,9 @@ jobs:
       - name: Build and test
         run: ./build.sh
       - name: Make the contact sheet
+        env:
+          CONTACT_SHEET_BASE: HEAD^1
+          FULL_CONTACT_SHEET: ${{ contains(github.event.pull_request.labels.*.name, 'full-contact-sheet') }}
         run: node tools/contact_sheet.mjs
       - name: Upload the contact sheet
         uses: actions/upload-artifact@v7
