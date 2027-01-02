@@ -124,3 +124,33 @@ test "Quaternius bodies match the code-built body at the same gait phase" {
         }
     }
 }
+
+// Standing and mid-stride, each hand of a Quaternius body is on the same side of the body
+// and near the same forward offset from the pelvis as the hand of the code-built body.
+// The bodies have different arm and torso lengths, which changes the size of the forward swing.
+@timeout(ms: 120000)
+test "Quaternius hands are beside the pelvis like the code-built body when standing and mid-stride" {
+    for who in 0u64..3u64 {
+        let player = who > 0
+        let look = if player { rules.characters.player_look() } else { rules.characters.brenna_look(1) }
+        let scale = rules.characters.scale_of(look.stature)
+        let speed = if who == 2 { rules.gait_curves_data.RUN_SPEED } else { rules.footsteps.WALK_SPEED }
+        for k in 0..9 {
+            let standing = k == 8
+            let phase = k.to_f32() / 8.0
+            let steps = if standing { rules.characters.new_footsteps(0.0, 0.0, 0.0, look) } else { rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, phase, speed, look.stature) }
+            let q = if player { rules.brenna_model.player_pose(steps, 0.0, 0.0, 0.0, true) } else { rules.brenna_model.pose(steps, 0.0, 0.0, 0.0, true, 0.0, 0.0) }
+            let old = rules.characters.walking_pose(steps, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look, 0.0, 0.0, true)
+            let w = rules.skeleton.solve(rules.characters.body_plan(look), old)
+            let hands = [10u64, 34u64]
+            let old_hands = [rules.skeleton.LEFT_HAND, rules.skeleton.RIGHT_HAND]
+            let tolerance = if standing { 0.03f32 } else { 0.12f32 }
+            for side in 0u64..2u64 {
+                let q_hand = sub3(q[hands[side]].pos, q[rules.brenna_model_data.PELVIS].pos)
+                let old_hand = sub3(w[old_hands[side]].origin, w[rules.skeleton.HIPS].origin)
+                assert q_hand.x * old_hand.x > 0.0
+                std.test.assert_msg(std.f32.abs(q_hand.z - old_hand.z) < tolerance, "body $who, pose $k, hand $side: forward offset ${q_hand.z}, code-built ${old_hand.z}")
+            }
+        }
+    }
+}

@@ -223,9 +223,14 @@ priv fn pose_model(model: Model, steps: rules.footsteps.Footsteps, x: f32, z: f3
                 out.push(Posed { pos: add(p, shift), rot: base.rot })
             } else {
                 let k = source.to_u64()
-                let child = match i { 10 => 15, 34 => 39, _ => i + 1 }
-                let align = if k >= 4 && k <= 9 { between(sub(rest_of(child, player), rest_of(i, player)), rules.mesh.v3(0.0, -1.0, 0.0)) } else { ONE }
-                let local = blend(ONE, turns[k], source_share(i))
+                let align = if i == 8 || i == 32 { between(sub(rest_of(i + 1, player), rest_of(i, player)), rules.mesh.v3(0.0, -1.0, 0.0)) } else { ONE }
+                let turn = blend(ONE, turns[k], source_share(i))
+                // Forearm and hand turns are in the old arm's frame, before the upper arm's rest turn.
+                let local = if k == 5 || k == 6 || k == 8 || k == 9 {
+                    let upper = if k < 7 { 8u64 } else { 32u64 }
+                    let rest_turn = between(sub(rest_of(upper + 1, player), rest_of(upper, player)), rules.mesh.v3(0.0, -1.0, 0.0))
+                    qmul(qmul(conj(rest_turn), turn), rest_turn)
+                } else { turn }
                 out.push(Posed { pos: add(p, shift), rot: qnorm(qmul(qmul(base.rot, local), align)) })
             }
         }
