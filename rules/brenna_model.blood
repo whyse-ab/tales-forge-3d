@@ -1,4 +1,4 @@
-// Poses Brenna's 65-bone model. Each rotation is a change from the rest pose.
+// Poses the 65-bone Quaternius models from the shared character rig. Each rotation is a change from the rest pose.
 namespace rules.brenna_model
 
 @derive(Copy)
@@ -93,39 +93,6 @@ pub fn point(p: Posed, bone: u64, v: rules.mesh.V3, player: bool = false) -> rul
     add(p.pos, rotate(p.rot, sub(v, rest_of(bone, player))))
 }
 
-@derive(Copy)
-priv struct Sample { a: u64, b: u64, t: f32 }
-
-priv fn sample(frames: u64, phase: f32) -> Sample {
-    let p = rules.gait_curves.cycle(phase) * frames.to_f32()
-    let a = p.to_u64() % frames
-    Sample { a: a * FRAME, b: ((a + 1) % frames) * FRAME, t: p - std.f32.floor(p) }
-}
-
-priv fn get(data: [f32], s: Sample, i: u64) -> Q {
-    let a = s.a + i * 4
-    let b = s.b + i * 4
-    blend(
-        Q { x: data[a], y: data[a + 1], z: data[a + 2], w: data[a + 3] },
-        Q { x: data[b], y: data[b + 1], z: data[b + 2], w: data[b + 3] },
-        s.t,
-    )
-}
-
-priv fn pelvis(data: [f32], s: Sample) -> rules.mesh.V3 {
-    let a = s.a + rules.brenna_model_data.BONES * 4
-    let b = s.b + rules.brenna_model_data.BONES * 4
-    rules.mesh.v3(
-        std.f32.lerp(data[a], data[b], s.t),
-        std.f32.lerp(data[a + 1], data[b + 1], s.t),
-        std.f32.lerp(data[a + 2], data[b + 2], s.t),
-    )
-}
-
-priv fn mix(a: rules.mesh.V3, b: rules.mesh.V3, t: f32) -> rules.mesh.V3 {
-    add(a, mul(sub(b, a), t))
-}
-
 // Vertical drop that lets a leg reach its ankle.
 priv fn drop(hip: rules.mesh.V3, ankle: rules.mesh.V3, reach: f32) -> f32 {
     let h = std.f32.hypot(ankle.x - hip.x, ankle.z - hip.z)
@@ -133,67 +100,137 @@ priv fn drop(hip: rules.mesh.V3, ankle: rules.mesh.V3, reach: f32) -> f32 {
     std.f32.max(0.0, hip.y - height)
 }
 
+priv fn conj(q: Q) -> Q { Q { x: -q.x, y: -q.y, z: -q.z, w: q.w } }
+
+// Quaternion of a solved bone's world rotation, whose columns are right, up and forward.
+priv fn from_basis(tf: rules.skeleton.BoneTransform) -> Q {
+    let m00 = tf.right.x
+    let m10 = tf.right.y
+    let m20 = tf.right.z
+    let m01 = tf.up.x
+    let m11 = tf.up.y
+    let m21 = tf.up.z
+    let m02 = tf.forward.x
+    let m12 = tf.forward.y
+    let m22 = tf.forward.z
+    let trace = m00 + m11 + m22
+    if trace > 0.0 {
+        let s = std.f32.sqrt(trace + 1.0) * 2.0
+        return qnorm(Q { x: (m21 - m12) / s, y: (m02 - m20) / s, z: (m10 - m01) / s, w: 0.25 * s })
+    }
+    if m00 > m11 && m00 > m22 {
+        let s = std.f32.sqrt(1.0 + m00 - m11 - m22) * 2.0
+        return qnorm(Q { x: 0.25 * s, y: (m01 + m10) / s, z: (m02 + m20) / s, w: (m21 - m12) / s })
+    }
+    if m11 > m22 {
+        let s = std.f32.sqrt(1.0 + m11 - m00 - m22) * 2.0
+        return qnorm(Q { x: (m01 + m10) / s, y: 0.25 * s, z: (m12 + m21) / s, w: (m02 - m20) / s })
+    }
+    let s = std.f32.sqrt(1.0 + m22 - m00 - m11) * 2.0
+    qnorm(Q { x: (m02 + m20) / s, y: (m12 + m21) / s, z: 0.25 * s, w: (m10 - m01) / s })
+}
+
+// Local turn of each old bone away from its rest pose, in the character's own frame.
+priv fn old_turns(world: [rules.skeleton.BoneTransform], plan: rules.skeleton.BodyPlan, yaw: f32) -> Vec<Q> {
+    let unyaw = conj(yaw_q(yaw))
+    let out: Vec<Q> = []
+    for i in 0u64..world.len() {
+        let turn = qmul(unyaw, from_basis(world[i]))
+        let attached = plan.bones[i].attached_to
+        if attached < 0 {
+            out.push(ONE)
+        } else {
+            out.push(qnorm(qmul(conj(qmul(unyaw, from_basis(world[attached.to_u64()]))), turn)))
+        }
+    }
+    move out
+}
+
+// Old bone whose turn a Quaternius bone takes, or -1 when the bone stays at rest with its parent.
+priv fn source_bone(i: u64) -> i32 {
+    match i {
+        1 => 1
+        2 | 3 | 4 => 2
+        5 | 6 => 3
+        8 => 4
+        9 => 5
+        10 => 6
+        32 => 7
+        33 => 8
+        34 => 9
+        _ => -1
+    }
+}
+
+// Share of the old bone's turn that this Quaternius bone takes: the chest splits across three spine
+// bones and the head across neck_01 and Head.
+priv fn source_share(i: u64) -> f32 {
+    match i {
+        2 | 3 | 4 => 1.0 / 3.0
+        5 | 6 => 0.5
+        _ => 1.0
+    }
+}
+
 @derive(Copy, Eq)
 pub enum Model { Brenna, Player }
 
-// Samples idle, walk and talk, then places both legs on the foot targets of rules.footsteps.
-pub fn pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, time: f32, frozen: bool, talk_weight: f32, talk_time: f32) -> Vec<Posed> {
-    pose_model(.Brenna, steps, x, z, yaw, time, frozen, talk_weight, talk_time)
+// Poses Brenna from the shared gait, with both legs on the foot targets of rules.footsteps.
+pub fn pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, frozen: bool, talk_weight: f32, talk_phase: f32) -> Vec<Posed> {
+    pose_model(.Brenna, steps, x, z, yaw, frozen, talk_weight, talk_phase)
 }
 
-// The player plays idle, walk and run by speed, with the same foot planting as Brenna.
-pub fn player_pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, time: f32, frozen: bool) -> Vec<Posed> {
-    pose_model(.Player, steps, x, z, yaw, time, frozen, 0.0, 0.0)
+// The player uses the same gait and foot planting as Brenna.
+pub fn player_pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, frozen: bool) -> Vec<Posed> {
+    pose_model(.Player, steps, x, z, yaw, frozen, 0.0, 0.0)
 }
 
-priv fn pose_model(model: Model, steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, time: f32, frozen: bool, talk_weight: f32, talk_time: f32) -> Vec<Posed> {
+// Drives the Quaternius skeleton from rules.characters.walking_pose, the pose of the stress walkers.
+// Each mapped bone takes the old bone's turn away from its rest pose. The arms also turn from
+// their T-pose rest direction down to the old arm's rest direction. The legs then reach the footsteps targets.
+priv fn pose_model(model: Model, steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, frozen: bool, talk_weight: f32, talk_phase: f32) -> Vec<Posed> {
     let player = model == .Player
-    let idle_data = if player { rules.player_model_data.IDLE[0..rules.player_model_data.IDLE.len()] } else { rules.brenna_model_data.IDLE[0..rules.brenna_model_data.IDLE.len()] }
-    let walk_data = if player { rules.player_model_data.WALK[0..rules.player_model_data.WALK.len()] } else { rules.brenna_model_data.WALK[0..rules.brenna_model_data.WALK.len()] }
-    let idle_frames = if player { rules.player_model_data.IDLE_FRAMES } else { rules.brenna_model_data.IDLE_FRAMES }
-    let idle_seconds = if player { rules.player_model_data.IDLE_SECONDS } else { rules.brenna_model_data.IDLE_SECONDS }
-    let walk_frames = if player { rules.player_model_data.WALK_FRAMES } else { rules.brenna_model_data.WALK_FRAMES }
-    let walk_swing = if player { rules.player_model_data.WALK_LEFT_SWING } else { rules.brenna_model_data.WALK_LEFT_SWING }
-    let idle_phase = if frozen { 0.0f32 } else { time / idle_seconds }
-    let walk_phase = steps.phase + walk_swing - rules.gait_curves_data.LEFT_SWING_START
-    let run_phase = steps.phase + rules.player_model_data.RUN_LEFT_SWING - rules.gait_curves_data.LEFT_SWING_START
-    let idle = sample(idle_frames, idle_phase)
-    let walk = sample(walk_frames, walk_phase)
-    let run = sample(rules.player_model_data.RUN_FRAMES, run_phase)
-    let talk = sample(rules.brenna_model_data.TALK_FRAMES, talk_time / rules.brenna_model_data.TALK_SECONDS)
-    let w = std.f32.clamp(steps.blend, 0.0, 1.0)
-    let rw = if player { rules.gait_curves.run_amount(steps.speed) } else { 0.0f32 }
-    let tw = std.f32.clamp(talk_weight, 0.0, 1.0)
-    let talk_w = if frozen || player { 0.0f32 } else { tw * tw * (3.0 - 2.0 * tw) }
-    let moving = pelvis(walk_data, walk)
-    if rw > 0.0 { moving = mix(moving, pelvis(rules.player_model_data.RUN, run), rw) }
-    let offset = mix(pelvis(idle_data, idle), moving, w)
+    let look = if player { rules.characters.player_look() } else { rules.characters.brenna_look(0) }
+    let old = rules.characters.walking_pose(steps, x, z, yaw, 0.0, 0.0, 0.0, look, 0.0, 0.0, frozen, talk_weight, talk_phase)
+    let plan = rules.characters.body_plan(look)
+    let world = rules.skeleton.solve(plan, old)
+    let turns = old_turns(world, plan, yaw)
+
+    // Hips offset in metres, in the character's own frame.
+    let s = std.f32.sin(yaw)
+    let c = std.f32.cos(yaw)
+    let hx = world[rules.skeleton.HIPS].origin.x - x
+    let hz = world[rules.skeleton.HIPS].origin.z - z
+    let hips_rest = plan.bones[rules.skeleton.HIPS].rest
+    let offset = rules.mesh.v3(
+        c * hx - s * hz - hips_rest.x,
+        world[rules.skeleton.HIPS].origin.y - world[rules.skeleton.ROOT].origin.y - hips_rest.y,
+        s * hx + c * hz - hips_rest.z,
+    )
 
     let out: Vec<Posed> = Vec.with_capacity<Posed>(rules.brenna_model_data.BONES)
     for i in 0u64..rules.brenna_model_data.BONES {
-        let local = get(idle_data, idle, i)
-        if w > 0.0 {
-            let movement = get(walk_data, walk, i)
-            if rw > 0.0 { movement = blend(movement, get(rules.player_model_data.RUN, run, i), rw) }
-            local = blend(local, movement, w)
-        }
-        if talk_w > 0.0 && rules.brenna_model_data.UPPER_BODY[i] == 1 {
-            local = blend(local, get(rules.brenna_model_data.TALK, talk, i), talk_w)
-        }
         let attached = rules.brenna_model_data.ATTACHED_TO[i]
         if attached < 0 {
             out.push(Posed { pos: rest_of(i, player), rot: ONE })
         } else {
             let b = attached.to_u64()
             let base = out[b]
-            let p = add(base.pos, rotate(base.rot, sub(rest_of(i, player), rest_of(b, player))))
+            let source = source_bone(i)
             let shift = if i == rules.brenna_model_data.PELVIS { offset } else { rules.mesh.v3(0.0, 0.0, 0.0) }
-            out.push(Posed { pos: add(p, shift), rot: qnorm(qmul(base.rot, local)) })
+            let p = add(base.pos, rotate(base.rot, sub(rest_of(i, player), rest_of(b, player))))
+            if source < 0 {
+                out.push(Posed { pos: add(p, shift), rot: base.rot })
+            } else {
+                let k = source.to_u64()
+                let child = match i { 10 => 15, 34 => 39, _ => i + 1 }
+                let align = if k >= 4 && k <= 9 { between(sub(rest_of(child, player), rest_of(i, player)), rules.mesh.v3(0.0, -1.0, 0.0)) } else { ONE }
+                let local = blend(ONE, turns[k], source_share(i))
+                out.push(Posed { pos: add(p, shift), rot: qnorm(qmul(qmul(base.rot, local), align)) })
+            }
         }
     }
 
-    let s = std.f32.sin(yaw)
-    let c = std.f32.cos(yaw)
     let targets: Vec<rules.mesh.V3> = []
     let thighs = [rules.brenna_model_data.LEFT_THIGH, rules.brenna_model_data.RIGHT_THIGH]
     let lower = 0.0f32
@@ -208,14 +245,6 @@ priv fn pose_model(model: Model, steps: rules.footsteps.Footsteps, x: f32, z: f3
         targets.push(target)
         let reach = len(sub(rest_of(calf, player), rest_of(thigh, player))) + len(sub(rest_of(foot, player), rest_of(calf, player))) - 0.002
         lower = std.f32.max(lower, drop(out[thigh].pos, target, reach))
-    }
-    if rw > 0.0 {
-        let flight = std.f32.min(std.f32.max(0.0, steps.feet[0].pos.y), std.f32.max(0.0, steps.feet[1].pos.y)) * rw * w
-        if flight > 0.0 {
-            for i in 1u64..rules.brenna_model_data.BONES {
-                out[i].pos.y += flight
-            }
-        }
     }
     if lower > 0.0 {
         for i in 1u64..rules.brenna_model_data.BONES {

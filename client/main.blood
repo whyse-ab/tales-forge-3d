@@ -261,15 +261,15 @@ priv fn add_brenna(g: Game, mut out: Vec<f32>, mut characters: Vec<rules.charact
             }
             return
         }
-        let talk_time = if review_talk { g.gait_phase * rules.brenna_model_data.TALK_SECONDS } else { g.talk_gesture.time }
+        let talk_phase = if review_talk { g.gait_phase } else { rules.motion_clips.talk_phase(g.talk_gesture) }
         let at = (out.len() / rules.mesh.STRIDE).to_u32()
         if g.view == 4 {
             let steps = rules.characters.new_footsteps(x, z, 3.1416, look)
-            let posed = rules.brenna_model.pose(steps, x, z, 3.1416, 0.0, true, 0.0, 0.0)
+            let posed = rules.brenna_model.pose(steps, x, z, 3.1416, true, 0.0, 0.0)
             rules.brenna_model.append(mut characters, at, x, z, 3.1416, look, move posed, false)
         } else {
             let hold = frozen || (client.review.is_gait(g) && !review_talk)
-            let posed = rules.brenna_model.pose(st.steps, x, z, yaw, g.time, hold, talk_w, talk_time)
+            let posed = rules.brenna_model.pose(st.steps, x, z, yaw, hold, talk_w, talk_phase)
             rules.brenna_model.append(mut characters, at, x, z, yaw, look, move posed, talk_w > 0.0)
         }
     }
@@ -316,7 +316,7 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
         } else {
             let at = (out.len() / rules.mesh.STRIDE).to_u32()
             let hold = !g.talk.keep_moving || client.review.is_gait(g)
-            let posed = rules.brenna_model.player_pose(g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, g.time, hold)
+            let posed = rules.brenna_model.player_pose(g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, hold)
             rules.brenna_model.append(mut characters, at, g.player.spot.x, g.player.spot.z, g.player.yaw, look, move posed, false, true)
         }
     }

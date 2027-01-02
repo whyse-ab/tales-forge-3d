@@ -11,7 +11,7 @@ test "skinned Brenna keeps her feet on the floor when she stops mid-stride and t
         let z = std.f32.min(t, 0.8) * 1.4
         let yaw = if t < 2.0 { 0.0f32 } else { std.f32.min(t - 2.0, 1.0) * 1.5707964 }
         rules.footsteps.update(mut steps, 0.0, z, yaw, dt)
-        let p = rules.brenna_model.pose(steps, 0.0, z, yaw, t, false, 0.0, 0.0)
+        let p = rules.brenna_model.pose(steps, 0.0, z, yaw, false, 0.0, 0.0)
         for side in 0u64..2u64 {
             let f = steps.feet[side]
             let bone = feet[side]
@@ -42,7 +42,7 @@ test "skinned player keeps his feet on the foot targets when walking, running, t
                 z += std.f32.cos(yaw) * speed * dt
             }
             rules.footsteps.update(mut steps, x, z, yaw, dt)
-            let p = rules.brenna_model.player_pose(steps, x, z, yaw, t, false)
+            let p = rules.brenna_model.player_pose(steps, x, z, yaw, false)
             for side in 0u64..2u64 {
                 let f = steps.feet[side]
                 let bone = feet[side]
@@ -75,4 +75,52 @@ test "skinned player and Brenna share the skeleton hierarchy and the player is 1
         v += rules.player_model_data.STRIDE
     }
     assert std.f32.abs(top - rules.characters.MAN_STATURE) < 0.001
+}
+
+priv fn sub3(a: rules.mesh.V3, b: rules.mesh.V3) -> rules.mesh.V3 { rules.mesh.v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+priv fn dot3(a: rules.mesh.V3, b: rules.mesh.V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+priv fn len3(a: rules.mesh.V3) -> f32 { std.f32.sqrt(dot3(a, a)) }
+
+// Bend of a knee in degrees: 0 when the leg is straight.
+priv fn bend(hip: rules.mesh.V3, knee: rules.mesh.V3, ankle: rules.mesh.V3) -> f32 {
+    let a = sub3(hip, knee)
+    let b = sub3(ankle, knee)
+    180.0 - std.f32.acos(std.f32.clamp(dot3(a, b) / (len3(a) * len3(b)), -1.0, 1.0)) * 57.29578
+}
+
+// Head pitch in degrees, positive when the face points down.
+priv fn pitch(forward: rules.mesh.V3) -> f32 {
+    std.f32.atan2(-forward.y, std.f32.hypot(forward.x, forward.z)) * 57.29578
+}
+
+// At the same gait phase, the Quaternius body follows the code-built body:
+// head pitch, pelvis side sway and knee bend stay within small tolerances.
+@timeout(ms: 120000)
+test "Quaternius bodies match the code-built body at the same gait phase" {
+    for who in 0u64..3u64 {
+        let player = who > 0
+        let look = if player { rules.characters.player_look() } else { rules.characters.brenna_look(1) }
+        let scale = rules.characters.scale_of(look.stature)
+        let speed = if who == 2 { rules.gait_curves_data.RUN_SPEED } else { rules.footsteps.WALK_SPEED }
+        for k in 0..8 {
+            let phase = k.to_f32() / 8.0
+            let steps = rules.footsteps.review(0.0, 0.0, 0.0, scale, look.build_width, phase, speed, look.stature)
+            let q = if player { rules.brenna_model.player_pose(steps, 0.0, 0.0, 0.0, true) } else { rules.brenna_model.pose(steps, 0.0, 0.0, 0.0, true, 0.0, 0.0) }
+            let old = rules.characters.walking_pose(steps, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, look, 0.0, 0.0, true)
+            let w = rules.skeleton.solve(rules.characters.body_plan(look), old)
+            let q_pitch = pitch(rules.brenna_model.direction(q[rules.brenna_model_data.HEAD], rules.mesh.v3(0.0, 0.0, 1.0)))
+            assert std.f32.abs(q_pitch - pitch(w[rules.skeleton.HEAD].forward)) < 1.0
+            let q_sway = q[rules.brenna_model_data.PELVIS].pos.x - rules.brenna_model.rest_of(rules.brenna_model_data.PELVIS, player).x
+            assert std.f32.abs(q_sway - w[rules.skeleton.HIPS].origin.x) < 0.01
+            let thighs = [rules.brenna_model_data.LEFT_THIGH, rules.brenna_model_data.RIGHT_THIGH]
+            let old_thighs = [rules.skeleton.LEFT_THIGH, rules.skeleton.RIGHT_THIGH]
+            for side in 0u64..2u64 {
+                let t = thighs[side]
+                let o = old_thighs[side]
+                let q_knee = bend(q[t].pos, q[t + 1].pos, q[t + 2].pos)
+                let o_knee = bend(w[o].origin, w[o + 1].origin, w[o + 2].origin)
+                assert std.f32.abs(q_knee - o_knee) < 25.0
+            }
+        }
+    }
 }
