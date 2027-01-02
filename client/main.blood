@@ -345,7 +345,7 @@ pub fn draw(mut g: Game) needs { client.host.Gl } {
     let flicker = 0.92 + 0.08 * std.f32.sin(fire_time * 9.0) * std.f32.sin(fire_time * 5.3)
     set_lighting(p, g, vp, h, flicker)
     if outdoor { client.sun_shadow.set(p, g.place, sun_vp) }
-    let cut = !g.review || (g.view >= 5 && g.view <= 11)
+    let cut = !g.review || (g.view >= 5 && g.view <= 11) || g.view == 16
     set_cut(p, g, cam, cut)
     client.host.Gl.bind_layout(g.static_vao)
     client.host.Gl.draw(g.static_count)
@@ -366,11 +366,14 @@ pub fn draw(mut g: Game) needs { client.host.Gl } {
             let blink_seed = if outdoor { g.place.clearing.walkers[i].seed } else { g.seed }
             let opened = if g.talk.keep_moving { rules.blink.openness(g.time, blink_seed, id) } else { 1.0 }
             set_cut(cp, g, cam, cut && ((outdoor && id != 0) || (!outdoor && id >= 2)))
-            if id == 0 {
-                client.host.Gl.set(cp, std.bytes.of_str("u_player"), 1.0, 0.0, 0.0, 0.0)
+            let serving = !outdoor && !client.review.is_gait(g) && id == 1
+            if id == 0 || serving {
+                let player = if id == 0 { 1.0f32 } else { 0.0f32 }
+                let stranger_light = if serving { 1.0f32 } else { 0.0f32 }
+                client.host.Gl.set(cp, std.bytes.of_str("u_player"), player, stranger_light, 0.0, 0.0)
             }
             client.characters.draw(cp, mesh_for(g, character.kind), character, opened)
-            if id == 0 {
+            if id == 0 || serving {
                 client.host.Gl.set(cp, std.bytes.of_str("u_player"), 0.0, 0.0, 0.0, 0.0)
             }
         }

@@ -89,7 +89,7 @@ pub fn guest_look() -> Look {
 }
 
 pub fn player_look() -> Look {
-    Look { dress: 0x3b4a63, sleeves: 0x3b4a63, cloak: rules.mesh.CLOAK, hair: 0x3a2a1c, skin: 0xdcb08e, apron: false, apron_colour: rules.mesh.PARCHMENT, skirt: false, stature: MAN_STATURE }
+    Look { dress: rules.mesh.DUSK, sleeves: rules.mesh.DUSK, cloak: rules.mesh.TIMBER, hair: 0x3a2a1c, skin: 0xdcb08e, apron: false, apron_colour: rules.mesh.PARCHMENT, skirt: false, stature: MAN_STATURE }
 }
 
 // A look chosen by one character's own seed. The index keeps neighbouring characters different.
