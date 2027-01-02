@@ -450,8 +450,8 @@ test "Brenna walking to the hearth uses the woman walk and keeps her boots on th
     let arm_high = [-100.0f32, -100.0f32]
     let arrived = false
     for _ in 0..1800 {
-        rules.walk.step(mut w, inn, rules.footsteps.WALK_SPEED * dt)
-        rules.footsteps.update(mut f, w.spot.x, w.spot.z, w.yaw, dt)
+        rules.walk.control(mut w, inn, rules.place.Spot { x: 0.0, z: 0.0 }, f.yaw, dt)
+        rules.footsteps.follow(mut f, w.spot.x, w.spot.z, w.yaw, dt)
         feet_on_floor(f, look)
         if f.mode == .Walk && f.blend == 1.0 {
             let p = character(f, look)

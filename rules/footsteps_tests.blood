@@ -346,17 +346,25 @@ priv struct Watch {
     episodes: u64 = 0
 }
 
-priv fn advance(mut watch: Watch, mut f: Footsteps, look: rules.characters.Look, x: f32, z: f32, yaw: f32, dt: f32) {
+priv fn advance(mut watch: Watch, mut f: Footsteps, look: rules.characters.Look, x: f32, z: f32, yaw: f32, dt: f32, shared: bool = false) {
     let saved = f.feet
     let saved_progress = f.progress
-    let was_catching = f.catching
-    update(mut f, x, z, yaw, dt)
-    // Walking feet recover in the frame in which they go beyond reach.
-    if f.catching {
-        let i = f.active
-        if !was_catching || gap(f.feet[i].from, saved[i].from) > 0.00001 || !saved[i].swinging {
-            watch.episodes += 1
+    let saved_active = f.active
+    if shared {
+        follow(mut f, x, z, yaw, dt)
+    } else {
+        update(mut f, x, z, yaw, dt)
+    }
+    // A recovery step lifts a foot early or changes the landing spot of a swing.
+    let i = f.active
+    let previous = saved[saved_active]
+    if previous.swinging && f.mode == .Walk {
+        let early = if i == saved_active {
+            f.feet[i].swinging && (f.progress < saved_progress || gap(f.feet[i].to, previous.to) > 0.00001)
+        } else {
+            saved_progress < 0.5 && f.feet[i].swinging && f.progress == 0.0
         }
+        if early { watch.episodes += 1 }
     }
     let plan = rules.characters.body_plan(look)
     let pose = rules.characters.walking_pose(f, f.x, f.z, f.yaw, 0.0, 0.0, 0.0, look)
@@ -425,8 +433,8 @@ test "a steady walk across the inn keeps hips high and feet within reach" {
         let watch = Watch {}
         let frames: u64 = 0
         while w.phase == .Walking && frames < 1200 {
-            rules.walk.step(mut w, inn, WALK_SPEED * dt)
-            advance(mut watch, mut f, look, w.spot.x, w.spot.z, w.yaw, dt)
+            rules.walk.control(mut w, inn, rules.place.Spot { x: 0.0, z: 0.0 }, f.yaw, dt)
+            advance(mut watch, mut f, look, w.spot.x, w.spot.z, w.yaw, dt, true)
             assert watch.longest <= 1
             frames += 1
         }

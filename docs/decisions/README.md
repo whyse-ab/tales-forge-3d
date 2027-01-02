@@ -44,3 +44,4 @@ One short file per decision, numbered in order: `NNNN-short-title.md`. Each file
 | [0038](0038-strangers-fixtures-and-arrivals-from-place-data.md) | Strangers, fixtures and arrivals come from place data |
 | [0039](0039-blended-gaits-from-fitted-curves.md) | Blended gaits from fitted curves |
 | [0040](0040-inn-action-clips-and-talk-gestures.md) | Inn action clips and upper-body talk gestures |
+| [0041](0041-smooth-turns-and-planted-feet.md) | Smooth turns and planted feet for every walker |

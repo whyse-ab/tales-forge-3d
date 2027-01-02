@@ -142,15 +142,7 @@ fn prepare(mut g: Game) needs { client.host.Gl } {
 
 fn step_move(mut g: Game, dt: f32) {
     let d = rules.camera.walk_direction(current_camera(g), g.keys)
-    if d.x != 0.0 || d.z != 0.0 {
-        rules.walk.cancel(mut g.player)
-        let dx = d.x
-        let dz = d.z
-        g.player.spot = rules.collision.walk(g.place, g.player.spot, dx * SPEED * dt, dz * SPEED * dt)
-        g.player.yaw = std.f32.atan2(dx, dz)
-        return
-    }
-    rules.walk.step(mut g.player, g.place, SPEED * dt)
+    rules.walk.control(mut g.player, g.place, d, g.player_steps.yaw, dt)
 }
 
 // The camera of the current frame, for drawing, walking and taps.
@@ -244,7 +236,7 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
             let steps = g.stress_steps[i]
             let look = rules.characters.stress_look(w.seed, i)
             let offset = (i + 2).to_f32() * 0.6180339887
-            rules.characters.walking(mut out, steps, p.x, p.z, rules.stress.yaw(w, t), 0.0, 0.0, 0.0, look, mut characters, 0.0, offset)
+            rules.characters.walking(mut out, steps, p.x, p.z, steps.yaw, 0.0, 0.0, 0.0, look, mut characters, 0.0, offset)
         }
         return (move out, move characters)
     }
@@ -264,7 +256,7 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
         return (move out, move characters)
     }
     if g.view != 4 && !(client.review.is_gait(g) && g.gait_brenna) {
-        rules.characters.walking(mut out, g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, 0.0, 0.0, 0.0, rules.characters.player_look(), mut characters)
+        rules.characters.walking(mut out, g.player_steps, g.player.spot.x, g.player.spot.z, g.player_steps.yaw, 0.0, 0.0, 0.0, rules.characters.player_look(), mut characters)
     }
 
     // The serving stranger: idle loop, or an upper-body talk clip while waiting and showing.
@@ -293,9 +285,9 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
                 let arm_sway = sway * arm_rest
                 let arm_gesture = gesture * arm_rest
                 let face = if st.walk.phase != .Walking && talking {
-                    stranger_face(g, st.walk)
+                    st.steps.yaw
                 } else {
-                    stranger_face(g, st.walk) + sway * 0.5
+                    st.steps.yaw + sway * 0.5
                 }
                 if g.view == 4 {
                     rules.characters.standing(mut out, b.x, b.z, 3.1416, 0.0, 0.0, 0.0, rules.characters.brenna_look(g.seed), mut characters)
@@ -476,7 +468,7 @@ pub fn stress_steps_at(mut g: Game, time: f32, warmup: u32) {
         for k in 0..warmup {
             let t = if k + 1 == warmup { time } else { t0 + dt * (k + 1).to_f32() }
             let q = rules.stress.spot(w, t)
-            rules.footsteps.update(mut steps, q.x, q.z, rules.stress.yaw(w, t), dt)
+            rules.footsteps.follow(mut steps, q.x, q.z, rules.stress.yaw(w, t), dt, true, w.radius * w.speed)
         }
         g.stress_steps.push(steps)
     }
@@ -593,7 +585,7 @@ priv fn step(mut g: Game, dt_in: f32) {
         step_move(mut g, dt)
         match g.stranger.take() {
             .Some(st) => {
-                rules.walk.step(mut st.walk, g.place, SPEED * dt)
+                rules.walk.control(mut st.walk, g.place, rules.place.Spot { x: 0.0, z: 0.0 }, st.steps.yaw, dt)
                 g.stranger = .Some(move st)
             }
             .None => {}
@@ -603,10 +595,10 @@ priv fn step(mut g: Game, dt_in: f32) {
         for i in 0..g.place.clearing.walkers.len() {
             let w = g.place.clearing.walkers[i]
             let p = rules.stress.spot(w, g.time)
-            rules.footsteps.update(mut g.stress_steps[i], p.x, p.z, rules.stress.yaw(w, g.time), dt, idle_moves)
+            rules.footsteps.follow(mut g.stress_steps[i], p.x, p.z, rules.stress.yaw(w, g.time), dt, idle_moves, w.radius * w.speed)
         }
     } else {
-        rules.footsteps.update(mut g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, dt, idle_moves)
+        rules.footsteps.follow(mut g.player_steps, g.player.spot.x, g.player.spot.z, g.player.yaw, dt, idle_moves)
     }
     if angle_before.c != angle_after.c || angle_before.s != angle_after.s {
         g.focus = rules.camera.orbit(g.focus, g.player.spot, angle_before, angle_after)
@@ -623,7 +615,7 @@ priv fn step(mut g: Game, dt_in: f32) {
         match g.stranger.take() {
             .Some(st) => {
                 let face = stranger_face(g, st.walk)
-                rules.footsteps.update(mut st.steps, st.walk.spot.x, st.walk.spot.z, face, dt, idle_moves)
+                rules.footsteps.follow(mut st.steps, st.walk.spot.x, st.walk.spot.z, face, dt, idle_moves)
                 g.stranger = .Some(move st)
             }
             .None => {}

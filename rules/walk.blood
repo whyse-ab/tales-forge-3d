@@ -104,6 +104,10 @@ pub struct FixtureWalk {
     pub points: Vec<rules.place.Spot>
     pub next: u64
     pub pending: Target
+    // Current walking speed in metres per second.
+    pub speed: f32 = 0.0
+    // Direction of the last movement from the keys, used while the character slows down.
+    priv coast: f32 = 0.0
 }
 
 pub fn new(spot: rules.place.Spot, yaw: f32) -> FixtureWalk {
@@ -171,6 +175,63 @@ pub fn step(mut w: FixtureWalk, inn: rules.place_gen.GeneratedPlace, travel: f32
         left -= amount
     }
     arrive(mut w, inn)
+}
+
+// Distance left along the path of a walk.
+priv fn remaining(w: FixtureWalk) -> f32 {
+    let total = 0.0f32
+    let from = w.spot
+    for i in w.next..w.points.len() {
+        let to = w.points[i]
+        total += std.f32.hypot(to.x - from.x, to.z - from.z)
+        from = to
+    }
+    total
+}
+
+// Speed at the end of a frame that lets the character slow down and stop at the end of its path.
+priv fn path_speed(speed: f32, left: f32, dt: f32) -> f32 {
+    let accel = rules.footsteps.WALK_SPEED / rules.footsteps.RAMP_TIME
+    let a = 1.0 / (2.0 * accel)
+    let b = dt * 0.5
+    let c = speed * dt * 0.5 - left
+    let disc = b * b - 4.0 * a * c
+    let up = rules.footsteps.ramp(speed, rules.footsteps.WALK_SPEED, dt)
+    let down = rules.footsteps.ramp(speed, 0.0, dt)
+    if disc < 0.0 { return down }
+    let allowed = (-b + std.f32.sqrt(disc)) / (2.0 * a)
+    std.f32.clamp(allowed, down, up)
+}
+
+// Moves any character for one frame from the keys or along its path.
+// facing is the current facing of the body. The character walks along a curve while it turns.
+pub fn control(mut w: FixtureWalk, inn: rules.place_gen.GeneratedPlace, d: rules.place.Spot, facing: f32, dt: f32) {
+    if dt <= 0.0 { return }
+    let before = w.speed
+    if d.x != 0.0 || d.z != 0.0 {
+        cancel(mut w)
+        w.yaw = std.f32.atan2(d.x, d.z)
+        w.speed = rules.footsteps.ramp(before, rules.footsteps.WALK_SPEED, dt)
+        let next = rules.footsteps.turn_toward(facing, w.yaw, dt)
+        let turn = std.f32.rem_euclid(next - facing + std.f32.PI, std.f32.TAU) - std.f32.PI
+        w.coast = facing + turn * 0.5
+        let travel = (before + w.speed) * 0.5 * dt
+        w.spot = rules.collision.walk(inn, w.spot, std.f32.sin(w.coast) * travel, std.f32.cos(w.coast) * travel)
+        return
+    }
+    if w.phase == .Walking {
+        w.speed = path_speed(before, remaining(w), dt)
+        let travel = std.f32.max((before + w.speed) * 0.5 * dt, 0.000001)
+        step(mut w, inn, travel)
+        w.coast = w.yaw
+        if w.phase != .Walking { w.speed = 0.0 }
+        return
+    }
+    if before > 0.0 {
+        w.speed = rules.footsteps.ramp(before, 0.0, dt)
+        let travel = (before + w.speed) * 0.5 * dt
+        w.spot = rules.collision.walk(inn, w.spot, std.f32.sin(w.coast) * travel, std.f32.cos(w.coast) * travel)
+    }
 }
 
 // Gives the arrival once. The host sends it or drops it when the server is offline.

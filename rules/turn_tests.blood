@@ -1,0 +1,286 @@
+// Turns, starts and stops of the player and the stranger at the character boundary.
+namespace rules.turn_tests
+
+priv const DT: f32 = 1.0 / 30.0
+
+priv struct Actor {
+    look: rules.characters.Look
+    walk: rules.walk.FixtureWalk
+    feet: rules.footsteps.Footsteps
+}
+
+priv fn angle(a: f32) -> f32 {
+    std.f32.rem_euclid(a + std.f32.PI, std.f32.TAU) - std.f32.PI
+}
+
+priv fn flat(a: rules.mesh.V3, b: rules.mesh.V3) -> f32 {
+    std.f32.hypot(a.x - b.x, a.z - b.z)
+}
+
+// The inn with an open floor, so walls do not change the measured walk.
+priv fn open_inn() -> rules.place_gen.GeneratedPlace {
+    let inn = rules.place.default_inn()
+    inn.colliders.clear()
+    inn.width = std.f32.max(inn.width, 40.0)
+    inn.depth = std.f32.max(inn.depth, 40.0)
+    inn
+}
+
+priv fn actor(inn: rules.place_gen.GeneratedPlace, who: u64, yaw: f32) -> Actor {
+    let look = if who == 0 {
+        rules.characters.player_look()
+    } else {
+        assert inn.serving_stranger is .Some(_)
+        rules.characters.brenna_look(inn.seed)
+    }
+    let start = rules.place.Spot { x: inn.width * 0.5, z: inn.depth * 0.5 }
+    Actor {
+        look: look,
+        walk: rules.walk.new(start, yaw),
+        feet: rules.characters.new_footsteps(start.x, start.z, yaw, look),
+    }
+}
+
+priv fn drive(mut a: Actor, inn: rules.place_gen.GeneratedPlace, d: rules.place.Spot) {
+    rules.walk.control(mut a.walk, inn, d, a.feet.yaw, DT)
+    rules.footsteps.follow(mut a.feet, a.walk.spot.x, a.walk.spot.z, a.walk.yaw, DT)
+}
+
+// Samples the solved skeleton of planted feet at 30 Hz.
+priv struct Check {
+    planted: [bool; 2]
+    anchor: [rules.mesh.V3; 2]
+    anchor_yaw: [f32; 2]
+    slide: f32 = 0.0
+    lift: f32 = 0.0
+    turned: f32 = 0.0
+    twist: f32 = 0.0
+    shortest: f32 = 100.0
+    steps: u64 = 0
+    travelled: f32 = 0.0
+    last_landing: f32 = 0.0
+}
+
+priv fn solved(a: Actor) -> Vec<rules.skeleton.BoneTransform> {
+    let f = a.feet
+    let pose = rules.characters.walking_pose(f, f.x, f.z, f.yaw, 0.0, 0.0, 0.0, a.look)
+    rules.skeleton.solve(rules.characters.body_plan(a.look), pose)
+}
+
+priv fn start_check(a: Actor) -> Check {
+    let w = solved(a)
+    let f = a.feet
+    Check {
+        planted: [!f.feet[0].swinging, !f.feet[1].swinging],
+        anchor: [w[rules.skeleton.LEFT_FOOT].origin, w[rules.skeleton.RIGHT_FOOT].origin],
+        anchor_yaw: [f.feet[0].yaw, f.feet[1].yaw],
+    }
+}
+
+priv fn sample(mut c: Check, a: Actor, before: [rules.footsteps.Foot; 2], moved: f32, measure: bool) {
+    let f = a.feet
+    let plan = rules.characters.body_plan(a.look)
+    let pose = rules.characters.walking_pose(f, f.x, f.z, f.yaw, 0.0, 0.0, 0.0, a.look)
+    let w = rules.skeleton.solve(plan, pose)
+    c.travelled += moved
+    for i in 0u64..2u64 {
+        let bone = if i == 0 { rules.skeleton.LEFT_FOOT } else { rules.skeleton.RIGHT_FOOT }
+        let thigh = bone - 2
+        let leg = plan.bones[thigh].length + plan.bones[thigh + 1].length
+        let p = w[bone]
+        let yaw = std.f32.atan2(p.forward.x, p.forward.z)
+        if measure {
+            c.twist = std.f32.max(c.twist, std.f32.abs(angle(yaw - f.yaw)))
+            c.twist = std.f32.max(c.twist, std.f32.abs(angle(f.feet[i].yaw - f.yaw)))
+        }
+        if !f.feet[i].swinging {
+            if c.planted[i] {
+                c.slide = std.f32.max(c.slide, flat(p.origin, c.anchor[i]) / leg)
+                c.turned = std.f32.max(c.turned, std.f32.abs(angle(yaw - c.anchor_yaw[i])))
+            } else {
+                c.anchor[i] = p.origin
+                c.anchor_yaw[i] = yaw
+            }
+            let boot = rules.gait_curves.boot_y(pose, a.look, bone)
+            c.lift = std.f32.max(c.lift, std.f32.abs(boot) / leg)
+            if measure && before[i].swinging && f.mode == .Walk {
+                let normal = rules.footsteps.step_length(f.scale, rules.footsteps.WALK_SPEED, f.stature)
+                c.shortest = std.f32.min(c.shortest, (c.travelled - c.last_landing) / normal)
+                c.steps += 1
+            }
+            c.planted[i] = true
+        } else {
+            c.planted[i] = false
+        }
+        if before[i].swinging && !f.feet[i].swinging {
+            c.last_landing = c.travelled
+        }
+    }
+}
+
+priv fn assert_slide(c: Check) {
+    assert c.slide <= 0.017
+    assert c.lift <= 0.030
+    assert c.turned <= 0.01
+}
+
+// 0: D, 1: S, 2: Q, 3: E, 4: stop mid-stride and start again.
+priv fn scenario(who: u64, kind: u64, start: u64) {
+    let inn = open_inn()
+    let ctl = rules.camera_control.new()
+    let focus = rules.place.Spot { x: inn.width * 0.5, z: inn.depth * 0.5 }
+    let initial = rules.camera.walk_direction(rules.camera.play(inn.width, inn.depth, focus, 1.5, rules.camera_control.pose(ctl)), 1)
+    let a = actor(inn, who, std.f32.atan2(initial.x, initial.z))
+    let c = start_check(a)
+    let target = a.feet.yaw
+    let end = start + 75
+    for frame in 1..=end {
+        rules.camera_control.step(mut ctl, DT)
+        let keys = 1u32
+        if frame > start {
+            if kind == 0 { keys = 8u32 }
+            else if kind == 1 { keys = 2u32 }
+            else if kind == 2 || kind == 3 {
+                if frame == start + 1 {
+                    rules.camera_control.turn(mut ctl, if kind == 2 { -1 } else { 1 })
+                }
+            } else if frame <= start + 20 {
+                keys = 0u32
+            }
+        }
+        let cam = rules.camera.play(inn.width, inn.depth, focus, 1.5, rules.camera_control.pose(ctl))
+        let d = rules.camera.walk_direction(cam, keys)
+        if d.x != 0.0 || d.z != 0.0 { target = std.f32.atan2(d.x, d.z) }
+        let before = a.feet.feet
+        let old = a.walk.spot
+        drive(mut a, inn, d)
+        let moved = std.f32.hypot(a.walk.spot.x - old.x, a.walk.spot.z - old.z)
+        // The first landing can end a step that began before the change.
+        let measure = frame > start
+        sample(mut c, a, before, moved, measure)
+        if (kind == 0 || kind == 2 || kind == 3) && frame == start + 15 {
+            assert std.f32.abs(angle(a.feet.yaw - target)) < 0.02
+        }
+    }
+    assert c.steps >= 3
+    assert c.twist <= 45.0 * std.f32.PI / 180.0 + 0.001
+    assert c.shortest >= (if kind == 0 { 0.70f32 } else { 0.50f32 })
+    assert std.f32.abs(angle(a.feet.yaw - target)) < 0.02
+    assert_slide(c)
+}
+
+@timeout(ms: 120000)
+test "player and stranger turn 90 degrees with D and take full steps" {
+    for who in 0u64..2u64 {
+        scenario(who, 0, 90)
+    }
+}
+
+@timeout(ms: 120000)
+test "player and stranger turn 180 degrees with S" {
+    for who in 0u64..2u64 {
+        scenario(who, 1, 90)
+    }
+}
+
+@timeout(ms: 120000)
+test "player and stranger turn with the camera on Q and E" {
+    for who in 0u64..2u64 {
+        scenario(who, 2, 90)
+        scenario(who, 3, 95)
+    }
+}
+
+@timeout(ms: 120000)
+test "player and stranger stop mid-stride and start again" {
+    for who in 0u64..2u64 {
+        scenario(who, 4, 90)
+        scenario(who, 4, 96)
+    }
+}
+
+test "player and stranger gain and lose walking speed over 0.2 seconds" {
+    let inn = open_inn()
+    let forward = rules.place.Spot { x: 0.0, z: 1.0 }
+    let none = rules.place.Spot { x: 0.0, z: 0.0 }
+    for who in 0u64..2u64 {
+        let a = actor(inn, who, 0.0)
+        let last = 0.0f32
+        for frame in 1..=6 {
+            drive(mut a, inn, forward)
+            assert a.walk.speed > last
+            last = a.walk.speed
+            if frame < 6 { assert a.walk.speed < rules.footsteps.WALK_SPEED }
+        }
+        assert std.f32.abs(a.walk.speed - rules.footsteps.WALK_SPEED) < 0.001
+        for frame in 1..=6 {
+            drive(mut a, inn, none)
+            assert a.walk.speed < last
+            last = a.walk.speed
+            if frame < 6 { assert a.walk.speed > 0.0 }
+        }
+        assert a.walk.speed == 0.0
+        let stopped = a.walk.spot
+        drive(mut a, inn, none)
+        assert a.walk.spot.x == stopped.x && a.walk.spot.z == stopped.z
+    }
+}
+
+test "player and stranger turn gradually on the first frame" {
+    let inn = open_inn()
+    for who in 0u64..2u64 {
+        let a = actor(inn, who, 0.0)
+        for _ in 0..30 {
+            drive(mut a, inn, rules.place.Spot { x: 0.0, z: 1.0 })
+        }
+        drive(mut a, inn, rules.place.Spot { x: 1.0, z: 0.0 })
+        assert a.feet.yaw > 0.0
+        assert a.feet.yaw <= rules.footsteps.TURN_RATE * DT + 0.0001
+        assert a.feet.yaw < std.f32.PI * 0.5
+    }
+}
+
+test "stress walkers keep their steps and pace on circles" {
+    let inn = rules.place.default_inn()
+    let place = rules.stress.place(inn.seed, 0, 1.0, false)
+    assert place.clearing.walkers.len() > 0
+    for i in 0..place.clearing.walkers.len() {
+        let w = place.clearing.walkers[i]
+        let look = rules.characters.stress_look(w.seed, i)
+        let p = rules.stress.spot(w, 0.0)
+        let f = rules.characters.new_footsteps(p.x, p.z, rules.stress.yaw(w, 0.0), look)
+        let speed = w.radius * w.speed
+        let normal = rules.footsteps.step_length(f.scale, speed, f.stature)
+        let distance = 0.0f32
+        let last = 0.0f32
+        let landings = 0u64
+        let first = 0.0f32
+        let pace = 0.0f32
+        for frame in 1..=180 {
+            let t = frame.to_f32() * DT
+            let q = rules.stress.spot(w, t)
+            let before = f.feet[0].swinging
+            let moved = std.f32.hypot(q.x - f.x, q.z - f.z)
+            rules.footsteps.follow(mut f, q.x, q.z, rules.stress.yaw(w, t), DT, true, speed)
+            if frame > 60 {
+                distance += moved
+                pace += moved / DT
+                if before && !f.feet[0].swinging {
+                    if landings == 0 {
+                        first = distance
+                    } else {
+                        // The left foot lands after two steps.
+                        assert std.f32.abs(distance - last - 2.0 * normal) <= 2.0 * speed * DT + 0.02
+                    }
+                    last = distance
+                    landings += 1
+                }
+            }
+            assert std.f32.abs(angle(f.yaw - rules.stress.yaw(w, t))) < 0.001
+        }
+        assert landings >= 3
+        let stride = (last - first) / (landings - 1).to_f32()
+        assert std.f32.abs(stride - 2.0 * normal) < 0.04
+        assert std.f32.abs(pace / 120.0 - speed) < 0.01
+    }
+}

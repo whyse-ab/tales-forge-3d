@@ -463,10 +463,12 @@ pub fn reach_feet(mut pose: Vec<Joint>, plan: BodyPlan, scale: f32, left: rules.
         let shin = thigh + 1
         let foot = thigh + 2
         let hip = rules.mesh.v3(hips[i].x, hips[i].y - drop, hips[i].z)
-        let leg = two_joint(hip, ankles[i], frame.forward, plan.bones[thigh].length, plan.bones[shin].length)
-        let upper = basis(unit(sub(hip, leg.knee)), frame.forward)
-        let bottom = basis(unit(sub(leg.knee, leg.foot)), frame.forward)
+        // Each leg turns at the hip toward the direction of its foot.
         let fy = yaws[i]
+        let forward = rules.mesh.v3(std.f32.sin(fy), 0.0, std.f32.cos(fy))
+        let leg = two_joint(hip, ankles[i], forward, plan.bones[thigh].length, plan.bones[shin].length)
+        let upper = basis(unit(sub(hip, leg.knee)), forward)
+        let bottom = basis(unit(sub(leg.knee, leg.foot)), forward)
         let flat = BoneTransform {
             origin: root.offset,
             right: rules.mesh.v3(std.f32.cos(fy), 0.0, -std.f32.sin(fy)),
