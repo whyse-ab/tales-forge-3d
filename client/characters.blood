@@ -2,6 +2,9 @@
 namespace client.characters
 
 pub const SHADER: str = """
+#ifdef CHARACTER_DETAIL
+uniform vec4 u_skinned;
+#endif
 uniform vec4 u_skin;
 uniform vec4 u_hair;
 uniform vec4 u_dress;

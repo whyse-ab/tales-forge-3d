@@ -206,8 +206,9 @@ try {
     width, height, deviceScaleFactor: 1, mobile: false,
   });
 
+  let lookSheet = null;
   lookTest: {
-  if (process.argv[2] === "brenna-quaternius" || process.argv[2] === "brenna-phone") {
+  if (!process.argv[2] || process.argv[2] === "brenna-quaternius" || process.argv[2] === "brenna-phone") {
     let captureNumber = 0;
     async function open(query) {
       query.capture = String(++captureNumber);
@@ -247,9 +248,9 @@ try {
       { change: 0, phase: 0.25, label: "Mid-walk 2" },
       { change: 0, phase: 0.5, label: "Mid-walk 3" },
     ];
-    async function capture(view, look, selected) {
+    async function capture(view, look, selected, light = "neutral") {
       mainWasm = look === "original" && Boolean(process.argv[3]);
-      const query = { asset: "gait", seed: "1", light: "neutral", view, character: "brenna", change: String(selected[0].change) };
+      const query = { asset: "gait", seed: "1", light, view, character: "brenna", change: String(selected[0].change) };
       if (look === "rigid" || (look === "original" && !mainWasm)) query.look = look;
       await open(query);
       const frames = [];
@@ -272,9 +273,8 @@ try {
         current: await capture(view, "current", poses),
         original: await capture(view, "original", comparison),
       };
-      rows.push({ title: "Brenna-Quaternius / " + title, frames: captured[view].current });
     }
-    for (const { view, title } of views) {
+    for (const { view, title } of [views[2], views[0], views[1]]) {
       const { current, original } = captured[view];
       const named = (frame, name) => ({ ...frame, label: name + " / " + frame.label });
       rows.push({
@@ -284,6 +284,21 @@ try {
           named(original[1], originalName), named(current[2], "Quaternius"),
         ],
       });
+    }
+    const face = [{ change: 14, phase: 0, label: "Face" }];
+    const faces = [];
+    for (const [look, light, label] of [
+      ["original", "neutral", originalName + " / neutral"],
+      ["current", "neutral", "Quaternius / neutral"],
+      ["original", "dusk", originalName + " / dusk"],
+      ["current", "dusk", "Quaternius / dusk"],
+    ]) {
+      const [frame] = await capture("front", look, face, light);
+      faces.push({ ...frame, label, original: look === "original" });
+    }
+    rows.push({ title: "Face / neutral light and dusk", frames: faces });
+    for (const { view, title } of [views[2], views[0], views[1]]) {
+      rows.push({ title: "Brenna-Quaternius / " + title, frames: captured[view].current });
     }
     rows.push({ title: "Talk / front view", frames: await capture("front", "current", [{ change: 11, phase: 0.4, label: "Idle_Talking_Loop" }]) });
     const rigid = await capture("front", "rigid", [{ change: 0, phase: 0.25, label: "Skinning off" }]);
@@ -297,6 +312,16 @@ try {
         close[0],
       ],
     });
+
+    rows.splice(3, 0, rows.pop());
+    if (!process.argv[2]) {
+      // The full sheet shows the comparisons and keeps its front and side walking strips below.
+      const essential = rows.filter((row) =>
+        !row.title.startsWith("Talk /") &&
+        row.title !== "Brenna-Quaternius / Front view" &&
+        row.title !== "Brenna-Quaternius / Side view");
+      rows.splice(0, rows.length, ...essential);
+    }
 
     await send("Page.navigate", { url: base + "/__contact_sheet" });
     await until(() => evaluate(`location.pathname === "/__contact_sheet" && document.readyState === "complete"`), "the contact sheet page");
@@ -328,12 +353,14 @@ try {
           await image.decode();
           const x = i * fw;
           // The play camera is farther away: enlarge the same area around each character.
-          const sw = row.title.includes("Play camera") ? 290 : row.title.startsWith("Disabled-rule") ? 210 : 384;
+          const face = row.title.startsWith("Face /");
+          const sw = face ? 120 : row.title.includes("Play camera") ? 290 : row.title.startsWith("Disabled-rule") ? 210 : 384;
           const sh = sw * fh / fw;
           const centreX = (frame.data[2] + frame.data[5]) * 0.5 * frame.width;
           const feetY = (frame.data[1]) * frame.height;
-          const sx = centreX - sw / 2;
-          const sy = feetY - sh * (row.title.startsWith('Disabled-rule') ? 1.55 : 0.90);
+          // In the front review, the original Brenna holds her head behind the centre of her feet.
+          const sx = centreX - sw / 2 - (face && frame.original ? 46 : 0);
+          const sy = feetY - sh * (face ? 2.98 : row.title.startsWith('Disabled-rule') ? 1.55 : 0.90);
           ctx.save();
           ctx.beginPath();
           ctx.rect(x, y + top, fw - 1, fh);
@@ -351,9 +378,13 @@ try {
       return result[0];
     };
     const data = await evaluate("(" + renderer.toString() + ")(" + JSON.stringify(rows) + ")");
-    await writeFile(output, Buffer.from(data.split(",")[1], "base64"));
-    console.log("Wrote " + output + " (" + rows.length + " Brenna-Quaternius strips)");
-    break lookTest;
+    if (!process.argv[2]) {
+      lookSheet = data;
+    } else {
+      await writeFile(output, Buffer.from(data.split(",")[1], "base64"));
+      console.log("Wrote " + output + " (" + rows.length + " Brenna-Quaternius strips)");
+      break lookTest;
+    }
   }
   const tiles = [];
   const shots = [];
@@ -745,7 +776,27 @@ try {
     await drawGait(ctx, canvas.width, gaitTop);
     window.sheet = canvas.toDataURL("image/png");
   })()`);
-  const data = await evaluate("window.sheet");
+  let data = await evaluate("window.sheet");
+  if (lookSheet) {
+    const combine = async (sources) => {
+      const images = await Promise.all(sources.map(async (src) => {
+        const image = new Image();
+        image.src = src;
+        await image.decode();
+        return image;
+      }));
+      const [look, full] = images;
+      const top = Math.round(look.height * full.width / look.width);
+      const canvas = document.createElement("canvas");
+      canvas.width = full.width;
+      canvas.height = top + full.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(look, 0, 0, full.width, top);
+      ctx.drawImage(full, 0, top);
+      return canvas.toDataURL("image/png");
+    };
+    data = await evaluate("(" + combine.toString() + ")(" + JSON.stringify([lookSheet, data]) + ")");
+  }
   await writeFile(output, Buffer.from(data.split(",")[1], "base64"));
   console.log("Wrote " + output + " (" + tiles.length + " tiles" + (gait.length ? ", " + gait.length + " gait strips" : "") + ")");
   }

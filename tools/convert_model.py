@@ -419,7 +419,121 @@ def select_triangles(model, name, primitive, part):
         pos[1] >= 1.50 or (pos[1] >= 1.30 and abs(pos[0]) <= 0.17)
         for pos in positions
     ]
-    return [t for t in triangles if all(keep[v] for v in t)]
+    result = []
+    for t in triangles:
+        if all(keep[v] for v in t):
+            result.append(t)
+        else:
+            # The rolled sleeves show the forearms of the base character.
+            x = sum(abs(positions[v][0]) for v in t) / 3.0
+            y = sum(positions[v][1] for v in t) / 3.0
+            if 0.34 <= x <= 0.61 and y > 1.25:
+                result.append(t)
+    return result
+
+
+def smooth(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def fuller(p, weight, skeleton):
+    """Makes the torso, arms and legs fuller around their bones."""
+    x, y, z = p
+    out = [0.0, 0.0, 0.0]
+
+    def centre(a, b, axis, value):
+        a = skeleton[a]["source"]
+        b = skeleton[b]["source"]
+        va = abs(a[axis]) if axis == 0 else a[axis]
+        vb = abs(b[axis]) if axis == 0 else b[axis]
+        t = min(1.0, max(0.0, (value - va) / (vb - va)))
+        return tuple(a[k] + (b[k] - a[k]) * t for k in range(3))
+
+    for name, w in zip(*weight):
+        if not w or name is None:
+            continue
+        side = name[-2:]
+        d = (0.0, 0.0, 0.0)
+        if name.startswith(("upperarm_", "lowerarm_")):
+            if abs(x) < abs(skeleton["lowerarm" + side]["source"][0]):
+                c = centre("upperarm" + side, "lowerarm" + side, 0, abs(x))
+            else:
+                c = centre("lowerarm" + side, "hand" + side, 0, abs(x))
+            sign = 1.0 if side == "_l" else -1.0
+            shoulder = 0.022 * (1.0 - smooth(0.13, 0.40, abs(x)))
+            d = (sign * shoulder, (y - c[1]) * 0.30, (z - c[2]) * 0.30)
+        elif name.startswith(("thigh_", "calf_")):
+            if y > skeleton["calf" + side]["source"][1]:
+                c = centre("thigh" + side, "calf" + side, 1, y)
+            else:
+                c = centre("calf" + side, "foot" + side, 1, y)
+            d = ((x - c[0]) * 0.22, 0.0, (z - c[2]) * 0.22)
+        elif name.startswith(("foot_", "ball_")):
+            c = skeleton["foot" + side]["source"]
+            d = ((x - c[0]) * 0.12, 0.0, 0.0)
+        elif is_hand(name) or name == "Head":
+            pass
+        else:
+            fade = 1.0 - smooth(1.43, 1.51, y)
+            middle = math.exp(-((y - 1.12) / 0.24) ** 2)
+            d = (x * (0.23 + 0.14 * middle) * fade, 0.0,
+                 (z + 0.025) * (0.23 + 0.27 * middle) * fade)
+        for k in range(3):
+            out[k] += d[k] * w
+    return tuple(p[k] + out[k] for k in range(3))
+
+
+def friendly_face(p, part):
+    """Rounds the face, relaxes the brows and lifts the corners of the mouth."""
+    x, y, z = p
+    ax = abs(x)
+    front = smooth(-0.085, 0.005, z)
+    active = smooth(1.49, 1.53, y)
+    jaw = active * (1.0 - smooth(1.575, 1.66, y))
+    x *= 1.0 + active * 0.08 + jaw * 0.30 * (0.60 + 0.40 * front)
+    if part == "hair":
+        # Move the hair beside the cheeks outward to show the fuller face.
+        x *= 1.0 + 0.08 * jaw
+        return x, y, z
+    cheek = math.exp(-((ax - 0.046) / 0.027) ** 2 - ((y - 1.578) / 0.030) ** 2)
+    z += 0.012 * cheek * smooth(0.0, 0.035, p[2])
+    mouth = math.exp(-((y - 1.550) / 0.016) ** 2) * smooth(0.015, 0.038, p[2])
+    corner = smooth(0.003, 0.023, ax) * (1.0 - smooth(0.030, 0.047, ax))
+    y += 0.0075 * mouth * corner
+    x += x * 0.12 * mouth * (1.0 - smooth(0.028, 0.045, ax))
+    brow = (1.0 if part == "brows" else
+            0.55 * math.exp(-((p[1] - 1.630) / 0.010) ** 2) * smooth(0.0, 0.03, p[2]))
+    lift = 0.0080 * (1.0 - smooth(0.012, 0.043, ax)) - 0.0025 * smooth(0.043, 0.058, ax)
+    y += brow * lift
+    if part == "brows":
+        original = 1.620 + 0.014 * min(1.0, max(0.0, (ax - 0.008) / 0.040))
+        y = original + brow * lift + (y - original - brow * lift) * 0.72
+        z += 0.0008
+    return x, y, z
+
+
+def cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+
+
+def transformed_normal(n, p, moved, deform):
+    columns = []
+    for k in range(3):
+        q = list(p)
+        q[k] += 0.0001
+        f = deform(tuple(q))
+        columns.append(tuple((f[i] - moved[i]) / 0.0001 for i in range(3)))
+    cofactors = [
+        cross(columns[1], columns[2]),
+        cross(columns[2], columns[0]),
+        cross(columns[0], columns[1]),
+    ]
+    result = tuple(sum(n[k] * cofactors[k][i] for k in range(3)) for i in range(3))
+    length = math.sqrt(sum(v * v for v in result))
+    return tuple(v / length for v in result) if length > 1e-8 else n
 
 
 class Surface:
@@ -484,6 +598,31 @@ def add_model(surface, model, skeleton, wanted):
             c = sample_image(image, uv)
             return tuple(c[i] * factor[i] for i in range(3))
 
+        shaped = {}
+
+        def shape(v):
+            if v not in shaped:
+                p, n = points[v]
+                weight = weights[v]
+
+                def deform(q):
+                    if part in ("eyes", "brows", "lashes", "hair"):
+                        return friendly_face(q, part)
+                    if part == "head":
+                        f = friendly_face(q, part)
+                        b = fuller(q, weight, skeleton)
+                        face = smooth(1.46, 1.51, q[1])
+                        return tuple(
+                            q[k] + (b[k] - q[k]) * (1.0 - face) + (f[k] - q[k]) * face
+                            for k in range(3)
+                        )
+                    return fuller(q, weight, skeleton)
+
+                moved = deform(p)
+                normal = transformed_normal(n, p, moved, deform)
+                shaped[v] = (moved, normal)
+            return shaped[v]
+
         for triangle in triangles:
             centre = None
             if uvs is not None:
@@ -499,7 +638,9 @@ def add_model(surface, model, skeleton, wanted):
             if part in ("head",):
                 material = SKIN
                 # Keep the lips of the source face as a darker skin colour.
-                if image is not None and c[0] > 0.25 and c[1] < c[0] * 0.56 and c[2] > c[1] * 0.75:
+                mouth = tuple(sum(points[v][0][k] for v in triangle) / 3.0 for k in range(3))
+                if (image is not None and 1.532 < mouth[1] < 1.566 and abs(mouth[0]) < 0.035
+                        and c[0] > 0.25 and c[1] < c[0] * 0.56 and c[2] > c[1] * 0.75):
                     material = PLAIN
                     fixed = colour(0xB86F5B)
             elif part == "hair":
@@ -523,9 +664,28 @@ def add_model(surface, model, skeleton, wanted):
                 else:
                     material = DRESS
 
+            if part.startswith("Female_Peasant"):
+                middle = tuple(sum(points[v][0][k] for v in triangle) / 3.0 for k in range(3))
+                # Remove the lower sleeves and their leather cuffs; keep the hands.
+                if part == "Female_Peasant_Arms" and abs(middle[0]) > 0.395:
+                    on_hand = any(
+                        sum(w for n, w in zip(*weights[v]) if is_hand(n)) >= 0.5
+                        for v in triangle
+                    )
+                    if not (material == SKIN and (on_hand or abs(middle[0]) > 0.555)):
+                        continue
+                # Hide the lower hem of the bodice under the waist of the skirt.
+                if part == "Female_Peasant_Body" and middle[1] < 1.10:
+                    continue
+                # The long skirt covers the trousers and the upper parts of the boots.
+                if part == "Female_Peasant_Legs":
+                    continue
+                if part == "Female_Peasant_Feet" and middle[1] > 0.16:
+                    continue
+
             output = []
             for v in triangle:
-                p, n = points[v]
+                p, n = shape(v)
                 vc = tex(uvs[v]) if sampled else fixed
                 if material != PLAIN:
                     vc = (0.0, 0.0, 0.0)
@@ -539,6 +699,101 @@ def add_model(surface, model, skeleton, wanted):
     missing = set(wanted.parts) - found
     if missing:
         fail(model.path, "missing mesh parts: " + ", ".join(sorted(missing)) + ".")
+
+
+def add_innkeeper_clothes(surface, skeleton):
+    """Generates a long skirt, a linen apron and rolled linen cuffs."""
+
+    def packed(weight):
+        items = [(name, w) for name, w in weight.items() if w > 1e-6]
+        total = sum(w for _, w in items)
+        joints = [float(skeleton[name]["index"]) for name, _ in items]
+        values = [w / total for _, w in items]
+        missing = [0.0] * (4 - len(items))
+        return (*joints, *missing, *values, *missing)
+
+    def skirt_weight(x, y):
+        # Hang the long skirt from the pelvis so both legs stay under one outline.
+        down = smooth(1.10, 0.70, y)
+        left = 0.30 + 0.40 * smooth(-0.16, 0.16, x)
+        legs = 0.40 * down
+        return {
+            "pelvis": 1.0 - legs,
+            "thigh_l": legs * left,
+            "thigh_r": legs * (1.0 - left),
+        }
+
+    def skirt_point(angle, y, extra=0.0):
+        t = min(1.0, max(0.0, (1.13 - y) / 1.04))
+        flare = t ** 0.65
+        rx = 0.158 + 0.112 * flare + extra
+        rz = 0.138 + 0.112 * flare + extra
+        cz = -0.025 * flare
+        fold = 1.0 + 0.035 * t * math.cos(angle * 12.0)
+        return (math.sin(angle) * rx * fold, y, cz + math.cos(angle) * rz * fold)
+
+    def grid(columns, rows, sample, material, reverse=False, closed=True):
+        data = [[sample(i / columns, j / rows) for i in range(columns + 1)] for j in range(rows + 1)]
+        vertices = []
+        for j in range(rows + 1):
+            row = []
+            for i in range(columns + 1):
+                p, w = data[j][i]
+                a = data[j][min(columns, i + 1)][0]
+                b = data[j][max(0, i - 1)][0]
+                c = data[min(rows, j + 1)][i][0]
+                d = data[max(0, j - 1)][i][0]
+                if closed and i in (0, columns):
+                    a = data[j][1][0]
+                    b = data[j][columns - 1][0]
+                n = cross(tuple(a[k] - b[k] for k in range(3)), tuple(c[k] - d[k] for k in range(3)))
+                if reverse:
+                    n = tuple(-v for v in n)
+                length = math.sqrt(sum(v * v for v in n)) or 1.0
+                n = tuple(v / length for v in n)
+                vertex = (*mirrored_point(p), *mirrored_point(n), 0.0, 0.0, 0.0, material, *packed(w))
+                row.append(surface.add(vertex))
+            vertices.append(row)
+        for j in range(rows):
+            for i in range(columns):
+                a, b = vertices[j][i], vertices[j][i + 1]
+                c, d = vertices[j + 1][i], vertices[j + 1][i + 1]
+                for t in ((a, b, d), (a, d, c)):
+                    if reverse:
+                        t = (t[0], t[2], t[1])
+                    surface.indices.extend((t[0], t[2], t[1]))
+
+    def skirt(u, v):
+        y = 1.13 - 1.04 * v
+        p = skirt_point(2.0 * math.pi * u, y)
+        return p, skirt_weight(p[0], y)
+
+    def apron(u, v):
+        y = 1.15 - 0.91 * v
+        angle = (u - 0.5) * 2.05
+        p = skirt_point(angle, y, 0.012)
+        return p, skirt_weight(p[0], y)
+
+    grid(48, 16, skirt, DRESS, reverse=True)
+    grid(16, 14, apron, LINEN, reverse=True, closed=False)
+
+    for side, sign in (("_l", 1.0), ("_r", -1.0)):
+        elbow = skeleton["lowerarm" + side]["source"]
+        wrist = skeleton["hand" + side]["source"]
+
+        def cuff(u, v, side=side, sign=sign, elbow=elbow, wrist=wrist):
+            x = 0.350 + 0.090 * v
+            t = (x - abs(elbow[0])) / (abs(wrist[0]) - abs(elbow[0]))
+            cy = elbow[1] + (wrist[1] - elbow[1]) * t
+            cz = elbow[2] + (wrist[2] - elbow[2]) * t
+            radius = 0.052 + 0.025 * max(0.0, math.sin(math.pi * v)) ** 0.5
+            radius -= 0.009 * math.exp(-((v - 0.5) / 0.10) ** 2)
+            angle = 2.0 * math.pi * u
+            p = (sign * x, cy + math.cos(angle) * radius, cz + math.sin(angle) * radius)
+            lower = smooth(0.35, 0.41, x)
+            return p, {"upperarm" + side: 1.0 - lower, "lowerarm" + side: lower}
+
+        grid(24, 8, cuff, LINEN, reverse=(sign < 0))
 
 
 class Parts:
@@ -735,6 +990,8 @@ def convert(base_path, outfit_path, anim_path, read_external=None):
     }))
     pieces = ["Female_Peasant_Arms", "Female_Peasant_Body", "Female_Peasant_Feet", "Female_Peasant_Legs"]
     add_model(surface, outfit, skeleton, Parts({name: name for name in pieces}))
+
+    add_innkeeper_clothes(surface, skeleton)
 
     floor = min(v[1] for v in surface.vertices)
     top = max(v[1] for v in surface.vertices)

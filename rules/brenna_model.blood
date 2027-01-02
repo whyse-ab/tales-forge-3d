@@ -247,6 +247,8 @@ pub fn append(mut characters: Vec<rules.characters.Character>, at: u32, x: f32, 
     let painted = look
     painted.apron = false
     painted.hair_style = .Down
+    painted.hair = rules.mesh.TIMBER
+    painted.skin = 0xf0a366
     let lf = rules.mesh.v3(l.x, std.f32.max(0.0, l.y - rest(rules.brenna_model_data.LEFT_FOOT).y), l.z)
     let rf = rules.mesh.v3(r.x, std.f32.max(0.0, r.y - rest(rules.brenna_model_data.RIGHT_FOOT).y), r.z)
     characters.push(rules.characters.Character {

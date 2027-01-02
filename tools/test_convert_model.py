@@ -46,6 +46,11 @@ class Fixture:
             node = {"name": name, "translation": [0.0, 0.0 if name == "root" else 0.05, 0.0]}
             if name == "pelvis":
                 node["translation"] = [0.0, 1.0, 0.0]
+            for side, sign in (("_l", 1.0), ("_r", -1.0)):
+                if name in ("upperarm" + side, "lowerarm" + side, "hand" + side):
+                    node["translation"] = [sign * 0.2, 0.0, 0.0]
+                elif name in ("calf" + side, "foot" + side):
+                    node["translation"] = [0.0, -0.4, 0.0]
             self.bone[name] = len(self.doc["nodes"])
             self.doc["nodes"].append(node)
             self.doc["skins"][0]["joints"].append(self.bone[name])
