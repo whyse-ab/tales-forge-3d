@@ -1,0 +1,560 @@
+// Shared character motion and posing on the 65-bone Quaternius skeleton.
+// One implementation drives every character; characters differ only in data.
+namespace rules.motion
+
+pub const TURN_RATE: f32 = 6.2831853 // 360 degrees per second
+pub const RAMP_TIME: f32 = 0.2
+pub const BLEND_TIME: f32 = 0.2
+pub const WALK_SPEED: f32 = 1.35
+pub const RUN_SPEED: f32 = 3.20
+
+@derive(Copy, Eq)
+pub enum Body { Man, Woman }
+
+@derive(Copy, Eq)
+pub enum Clip { Idle, Walk, Run, Sit, Talk }
+
+@derive(Copy)
+priv struct Q { x: f32, y: f32, z: f32, w: f32 }
+
+@derive(Copy)
+pub struct Posed {
+    pub pos: rules.mesh.V3
+    priv rot: Q
+}
+
+@derive(Copy)
+priv struct Print {
+    active: bool
+    pos: rules.mesh.V3
+    land_yaw: f32
+}
+
+@derive(Copy)
+pub struct Motion {
+    pub x: f32
+    pub z: f32
+    pub yaw: f32
+    pub speed: f32
+    pub stride_phase: f32
+    pub idle_time: f32
+    pub clip: Clip
+    pub w_idle: f32
+    pub w_walk: f32
+    pub w_run: f32
+    pub w_sit: f32
+    pub w_talk: f32
+    priv left_print: Print
+    priv right_print: Print
+    // Disabled-rule toggle: when true, walk and run phase follows time instead of distance.
+    pub time_phase: bool = false
+}
+
+priv const ONE: Q = Q { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+priv const FRAME: u64 = rules.character_clips_data.BONES * 4 + 3
+
+priv fn add(a: rules.mesh.V3, b: rules.mesh.V3) -> rules.mesh.V3 { rules.mesh.v3(a.x + b.x, a.y + b.y, a.z + b.z) }
+priv fn sub(a: rules.mesh.V3, b: rules.mesh.V3) -> rules.mesh.V3 { rules.mesh.v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+priv fn mul(a: rules.mesh.V3, s: f32) -> rules.mesh.V3 { rules.mesh.v3(a.x * s, a.y * s, a.z * s) }
+priv fn dot(a: rules.mesh.V3, b: rules.mesh.V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+priv fn len(a: rules.mesh.V3) -> f32 { std.f32.sqrt(dot(a, a)) }
+priv fn unit(a: rules.mesh.V3) -> rules.mesh.V3 {
+    let n = len(a)
+    if n > 0.000001 { mul(a, 1.0 / n) } else { rules.mesh.v3(0.0, -1.0, 0.0) }
+}
+
+priv fn qmul(a: Q, b: Q) -> Q {
+    Q {
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    }
+}
+
+priv fn conj(q: Q) -> Q { Q { x: -q.x, y: -q.y, z: -q.z, w: q.w } }
+
+priv fn qnorm(a: Q) -> Q {
+    let n = std.f32.sqrt(a.x * a.x + a.y * a.y + a.z * a.z + a.w * a.w)
+    if n > 0.000001 { Q { x: a.x / n, y: a.y / n, z: a.z / n, w: a.w / n } } else { ONE }
+}
+
+priv fn qblend(a: Q, b: Q, t: f32) -> Q {
+    if t <= 0.0 { return a }
+    if t >= 1.0 { return b }
+    let d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+    let s = if d < 0.0 { -t } else { t }
+    qnorm(Q {
+        x: a.x * (1.0 - t) + b.x * s,
+        y: a.y * (1.0 - t) + b.y * s,
+        z: a.z * (1.0 - t) + b.z * s,
+        w: a.w * (1.0 - t) + b.w * s,
+    })
+}
+
+priv fn rotate(q: Q, v: rules.mesh.V3) -> rules.mesh.V3 {
+    let tx = 2.0 * (q.y * v.z - q.z * v.y)
+    let ty = 2.0 * (q.z * v.x - q.x * v.z)
+    let tz = 2.0 * (q.x * v.y - q.y * v.x)
+    rules.mesh.v3(
+        v.x + q.w * tx + q.y * tz - q.z * ty,
+        v.y + q.w * ty + q.z * tx - q.x * tz,
+        v.z + q.w * tz + q.x * ty - q.y * tx,
+    )
+}
+
+priv fn between(a: rules.mesh.V3, b: rules.mesh.V3) -> Q {
+    let u = unit(a)
+    let v = unit(b)
+    let d = dot(u, v)
+    if d < -0.9999 { return Q { x: 1.0, y: 0.0, z: 0.0, w: 0.0 } }
+    qnorm(Q {
+        x: u.y * v.z - u.z * v.y,
+        y: u.z * v.x - u.x * v.z,
+        z: u.x * v.y - u.y * v.x,
+        w: 1.0 + d,
+    })
+}
+
+priv fn yaw_q(yaw: f32) -> Q {
+    Q { x: 0.0, y: std.f32.sin(yaw * 0.5), z: 0.0, w: std.f32.cos(yaw * 0.5) }
+}
+
+pub fn wrap_angle(a: f32) -> f32 {
+    let out = a
+    while out > std.f32.PI { out -= std.f32.TAU }
+    while out < -std.f32.PI { out += std.f32.TAU }
+    out
+}
+
+pub fn turn_toward(current: f32, target: f32, max_step: f32) -> f32 {
+    let diff = wrap_angle(target - current)
+    if std.f32.abs(diff) <= max_step {
+        target
+    } else if diff > 0.0 {
+        wrap_angle(current + max_step)
+    } else {
+        wrap_angle(current - max_step)
+    }
+}
+
+priv fn wrap_phase(p: f32) -> f32 {
+    let out = p - std.f32.floor(p)
+    if out < 0.0 { out + 1.0 } else if out >= 1.0 { 0.0 } else { out }
+}
+
+priv fn part(x: f32) -> f32 { std.f32.clamp(x, 0.0, 1.0) }
+
+pub fn body_of(look: rules.characters.Look) -> Body {
+    if look.skirt { .Woman } else { .Man }
+}
+
+pub fn base_height(body: Body) -> f32 {
+    match body {
+        .Man => rules.man_model_data.HEIGHT
+        .Woman => rules.woman_model_data.HEIGHT
+    }
+}
+
+pub fn stature_scale(look: rules.characters.Look) -> f32 {
+    let h = if look.stature >= rules.characters.MIN_STATURE { look.stature } else { rules.characters.MIN_STATURE }
+    h / base_height(body_of(look))
+}
+
+pub fn rest_raw(i: u64, body: Body) -> rules.mesh.V3 {
+    match body {
+        .Man => rules.mesh.v3(rules.man_model_data.REST[i * 3], rules.man_model_data.REST[i * 3 + 1], rules.man_model_data.REST[i * 3 + 2])
+        .Woman => rules.mesh.v3(rules.woman_model_data.REST[i * 3], rules.woman_model_data.REST[i * 3 + 1], rules.woman_model_data.REST[i * 3 + 2])
+    }
+}
+
+pub fn rest_of(i: u64, look: rules.characters.Look) -> rules.mesh.V3 {
+    mul(rest_raw(i, body_of(look)), stature_scale(look))
+}
+
+pub fn leg_length(look: rules.characters.Look) -> f32 {
+    let t = rest_of(rules.character_clips_data.LEFT_THIGH, look)
+    let c = rest_of(rules.character_clips_data.LEFT_CALF, look)
+    let f = rest_of(rules.character_clips_data.LEFT_FOOT, look)
+    len(sub(c, t)) + len(sub(f, c))
+}
+
+pub fn walk_stride(look: rules.characters.Look) -> f32 {
+    rules.character_clips_data.WALK_STRIDE_PER_PELVIS * rest_of(rules.character_clips_data.PELVIS, look).y
+}
+
+pub fn run_stride(look: rules.characters.Look) -> f32 {
+    rules.character_clips_data.RUN_STRIDE_PER_PELVIS * rest_of(rules.character_clips_data.PELVIS, look).y
+}
+
+pub fn direction(p: Posed, v: rules.mesh.V3) -> rules.mesh.V3 { rotate(p.rot, v) }
+
+pub fn point(p: Posed, bone: u64, v: rules.mesh.V3, look: rules.characters.Look) -> rules.mesh.V3 {
+    add(p.pos, rotate(p.rot, sub(v, rest_of(bone, look))))
+}
+
+// Creates a character motion state at rest with the requested initial clip.
+pub fn at(x: f32, z: f32, yaw: f32, clip: Clip = .Idle, idle_time: f32 = 0.0) -> Motion {
+    let empty = Print { active: false, pos: rules.mesh.v3(0.0, 0.0, 0.0), land_yaw: yaw }
+    Motion {
+        x: x,
+        z: z,
+        yaw: yaw,
+        speed: 0.0,
+        stride_phase: 0.0,
+        idle_time: idle_time,
+        clip: clip,
+        w_idle: if clip == .Idle { 1.0 } else { 0.0 },
+        w_walk: if clip == .Walk { 1.0 } else { 0.0 },
+        w_run: if clip == .Run { 1.0 } else { 0.0 },
+        w_sit: if clip == .Sit { 1.0 } else { 0.0 },
+        w_talk: if clip == .Talk { 1.0 } else { 0.0 },
+        left_print: empty,
+        right_print: empty,
+        time_phase: false,
+    }
+}
+
+priv fn weight_of(m: Motion, clip: Clip) -> f32 {
+    match clip {
+        .Idle => m.w_idle
+        .Walk => m.w_walk
+        .Run => m.w_run
+        .Sit => m.w_sit
+        .Talk => m.w_talk
+    }
+}
+
+priv fn fade_to(mut m: Motion, target: Clip, dt: f32) {
+    m.clip = target
+    if dt <= 0.0 { return }
+    let step = dt / BLEND_TIME
+    let was = weight_of(m, target)
+    let now = if was + step >= 0.9999 { 1.0 } else { was + step }
+    let scale = if was < 0.9999 { (1.0 - now) / (1.0 - was) } else { 0.0 }
+    m.w_idle = if target == .Idle { now } else { m.w_idle * scale }
+    m.w_walk = if target == .Walk { now } else { m.w_walk * scale }
+    m.w_run = if target == .Run { now } else { m.w_run * scale }
+    m.w_sit = if target == .Sit { now } else { m.w_sit * scale }
+    m.w_talk = if target == .Talk { now } else { m.w_talk * scale }
+}
+
+// Steers speed (0.2 s ramp) and facing (TURN_RATE) toward a desired travel direction.
+// Returns the displacement to pass through collision before calling follow.
+pub fn steer(mut m: Motion, dir_x: f32, dir_z: f32, target_speed: f32, dt: f32) -> rules.place.Spot {
+    if dt <= 0.0 { return rules.place.Spot { x: 0.0, z: 0.0 } }
+    let dir_len = std.f32.hypot(dir_x, dir_z)
+    if dir_len > 0.0001 {
+        let want_yaw = std.f32.atan2(dir_x, dir_z)
+        m.yaw = turn_toward(m.yaw, want_yaw, TURN_RATE * dt)
+    }
+    let want_speed = if dir_len > 0.0001 { target_speed } else { 0.0 }
+    let rate = std.f32.max(WALK_SPEED, std.f32.max(target_speed, m.speed)) / RAMP_TIME
+    let diff = want_speed - m.speed
+    if std.f32.abs(diff) <= rate * dt {
+        m.speed = want_speed
+    } else if diff > 0.0 {
+        m.speed += rate * dt
+    } else {
+        m.speed -= rate * dt
+    }
+    rules.place.Spot { x: std.f32.sin(m.yaw) * m.speed * dt, z: std.f32.cos(m.yaw) * m.speed * dt }
+}
+
+priv fn effective_stride(m: Motion, look: rules.characters.Look) -> f32 {
+    let w = m.w_walk + m.w_run
+    if w > 0.0001 {
+        (m.w_walk * walk_stride(look) + m.w_run * run_stride(look)) / w
+    } else {
+        walk_stride(look)
+    }
+}
+
+// Advances clip blend, stride phase, facing, and planted-foot turn pins from the new world position.
+pub fn follow(mut m: Motion, new_x: f32, new_z: f32, target_yaw: f32, dt: f32, look: rules.characters.Look, wanted: Clip, advance_idle: bool = true) {
+    let dx = new_x - m.x
+    let dz = new_z - m.z
+    let dist = std.f32.hypot(dx, dz)
+    m.x = new_x
+    m.z = new_z
+    if dt > 0.0 {
+        m.yaw = turn_toward(m.yaw, target_yaw, TURN_RATE * dt)
+        if advance_idle {
+            m.idle_time += dt
+        }
+        fade_to(mut m, wanted, dt)
+        if m.time_phase {
+            if wanted == .Walk || wanted == .Run || m.w_walk + m.w_run > 0.01 {
+                let sec = if m.w_run > m.w_walk { rules.character_clips_data.RUN_SECONDS } else { rules.character_clips_data.WALK_SECONDS }
+                m.stride_phase = wrap_phase(m.stride_phase + dt / sec)
+            }
+        } else if dist > 0.00001 {
+            let stride = effective_stride(m, look)
+            if stride > 0.0001 {
+                m.stride_phase = wrap_phase(m.stride_phase + dist / stride)
+            }
+        }
+    }
+    update_prints(mut m, look)
+}
+
+// Samples one clip at normalised phase u in [0, 1).
+priv fn clip_frames(clip: Clip) -> u64 {
+    match clip {
+        .Idle => rules.character_clips_data.IDLE_FRAMES
+        .Walk => rules.character_clips_data.WALK_FRAMES
+        .Run => rules.character_clips_data.RUN_FRAMES
+        .Sit => rules.character_clips_data.SIT_FRAMES
+        .Talk => rules.character_clips_data.TALK_FRAMES
+    }
+}
+
+priv fn clip_val(clip: Clip, idx: u64) -> f32 {
+    match clip {
+        .Idle => rules.character_clips_data.IDLE[idx]
+        .Walk => rules.character_clips_data.WALK[idx]
+        .Run => rules.character_clips_data.RUN[idx]
+        .Sit => rules.character_clips_data.SIT[idx]
+        .Talk => rules.character_clips_data.TALK[idx]
+    }
+}
+
+priv fn clip_phase(m: Motion, clip: Clip) -> f32 {
+    match clip {
+        .Idle => wrap_phase(m.idle_time / rules.character_clips_data.IDLE_SECONDS)
+        .Walk => wrap_phase(rules.character_clips_data.WALK_LEFT_LAND + m.stride_phase)
+        .Run => wrap_phase(rules.character_clips_data.RUN_LEFT_LAND + m.stride_phase)
+        .Sit => wrap_phase(m.idle_time / rules.character_clips_data.SIT_SECONDS)
+        .Talk => wrap_phase(m.idle_time / rules.character_clips_data.TALK_SECONDS)
+    }
+}
+
+priv fn sample_bone(clip: Clip, f0: u64, f1: u64, u: f32, bone: u64) -> Q {
+    let i0 = f0 * FRAME + bone * 4
+    let i1 = f1 * FRAME + bone * 4
+    let q0 = Q { x: clip_val(clip, i0), y: clip_val(clip, i0 + 1), z: clip_val(clip, i0 + 2), w: clip_val(clip, i0 + 3) }
+    let q1 = Q { x: clip_val(clip, i1), y: clip_val(clip, i1 + 1), z: clip_val(clip, i1 + 2), w: clip_val(clip, i1 + 3) }
+    qblend(q0, q1, u)
+}
+
+priv fn sample_pelvis(clip: Clip, f0: u64, f1: u64, u: f32) -> rules.mesh.V3 {
+    let o = rules.character_clips_data.BONES * 4
+    let i0 = f0 * FRAME + o
+    let i1 = f1 * FRAME + o
+    rules.mesh.v3(
+        clip_val(clip, i0) + (clip_val(clip, i1) - clip_val(clip, i0)) * u,
+        clip_val(clip, i0 + 1) + (clip_val(clip, i1 + 1) - clip_val(clip, i0 + 1)) * u,
+        clip_val(clip, i0 + 2) + (clip_val(clip, i1 + 2) - clip_val(clip, i0 + 2)) * u,
+    )
+}
+
+// Forward kinematics of the blended library clips in character-local space (before turn foot pinning).
+priv fn pose_local_raw(m: Motion, look: rules.characters.Look) -> Vec<Posed> {
+    let bones = rules.character_clips_data.BONES
+    let clips = [Clip.Idle, Clip.Walk, Clip.Run, Clip.Sit, Clip.Talk]
+    let ws = [m.w_idle, m.w_walk, m.w_run, m.w_sit, m.w_talk]
+    let f0s: [u64; 5] = [0, 0, 0, 0, 0]
+    let f1s: [u64; 5] = [0, 0, 0, 0, 0]
+    let us: [f32; 5] = [0.0, 0.0, 0.0, 0.0, 0.0]
+    for c in 0u64..5u64 {
+        if ws[c] > 0.0001 {
+            let frames = clip_frames(clips[c])
+            let scaled = clip_phase(m, clips[c]) * frames.to_f32()
+            let f0 = std.f32.floor(scaled).to_u64() % frames
+            f0s[c] = f0
+            f1s[c] = (f0 + 1) % frames
+            us[c] = scaled - std.f32.floor(scaled)
+        }
+    }
+
+    let pel_x = 0.0f32
+    let pel_y = 0.0f32
+    let pel_z = 0.0f32
+    let total_w = 0.0f32
+    for c in 0u64..5u64 {
+        if ws[c] > 0.0001 {
+            let p = sample_pelvis(clips[c], f0s[c], f1s[c], us[c])
+            pel_x += p.x * ws[c]
+            pel_y += p.y * ws[c]
+            pel_z += p.z * ws[c]
+            total_w += ws[c]
+        }
+    }
+    let pel_scale = rest_of(rules.character_clips_data.PELVIS, look).y
+    let pelvis_offset = if total_w > 0.0001 {
+        rules.mesh.v3(pel_x / total_w * pel_scale, pel_y / total_w * pel_scale, pel_z / total_w * pel_scale)
+    } else {
+        rules.mesh.v3(0.0, 0.0, 0.0)
+    }
+
+    let out: Vec<Posed> = Vec.with_capacity<Posed>(bones)
+    for i in 0u64..bones {
+        // Weighted nlerp across active clips for bone i.
+        let qx = 0.0f32
+        let qy = 0.0f32
+        let qz = 0.0f32
+        let qw = 0.0f32
+        let has_ref = false
+        let rx = 0.0f32
+        let ry = 0.0f32
+        let rz = 0.0f32
+        let rw = 1.0f32
+        for c in 0u64..5u64 {
+            let w = ws[c]
+            if w > 0.0001 {
+                let q = sample_bone(clips[c], f0s[c], f1s[c], us[c], i)
+                if !has_ref {
+                    rx = q.x ; ry = q.y ; rz = q.z ; rw = q.w
+                    has_ref = true
+                    qx += q.x * w ; qy += q.y * w ; qz += q.z * w ; qw += q.w * w
+                } else {
+                    let sign = if q.x * rx + q.y * ry + q.z * rz + q.w * rw < 0.0 { -w } else { w }
+                    qx += q.x * sign ; qy += q.y * sign ; qz += q.z * sign ; qw += q.w * sign
+                }
+            }
+        }
+        let local = if has_ref { qnorm(Q { x: qx, y: qy, z: qz, w: qw }) } else { ONE }
+        let attached = rules.character_clips_data.ATTACHED_TO[i]
+        if attached < 0 {
+            out.push(Posed { pos: rest_of(i, look), rot: local })
+        } else {
+            let b = attached.to_u64()
+            let base = out[b]
+            let p = add(base.pos, rotate(base.rot, sub(rest_of(i, look), rest_of(b, look))))
+            let pos = if i == rules.character_clips_data.PELVIS { add(p, pelvis_offset) } else { p }
+            out.push(Posed { pos: pos, rot: qnorm(qmul(base.rot, local)) })
+        }
+    }
+    move out
+}
+
+priv fn update_prints(mut m: Motion, look: rules.characters.Look) {
+    let local = pose_local_raw(m, look)
+    let leg = leg_length(look)
+    let turn = yaw_q(m.yaw)
+    let root = rules.mesh.v3(m.x, 0.0, m.z)
+
+    let l_ball = rules.character_clips_data.LEFT_BALL
+    let l_up = (local[l_ball].pos.y - rest_of(l_ball, look).y) / leg
+    if l_up < 0.025 {
+        if !m.left_print.active || std.f32.abs(wrap_angle(m.yaw - m.left_print.land_yaw)) <= 0.001 {
+            m.left_print = Print { active: true, pos: add(root, rotate(turn, local[l_ball].pos)), land_yaw: m.yaw }
+        }
+    } else if l_up > 0.05 {
+        m.left_print.active = false
+    }
+
+    let r_ball = rules.character_clips_data.RIGHT_BALL
+    let r_up = (local[r_ball].pos.y - rest_of(r_ball, look).y) / leg
+    if r_up < 0.025 {
+        if !m.right_print.active || std.f32.abs(wrap_angle(m.yaw - m.right_print.land_yaw)) <= 0.001 {
+            m.right_print = Print { active: true, pos: add(root, rotate(turn, local[r_ball].pos)), land_yaw: m.yaw }
+        }
+    } else if r_up > 0.05 {
+        m.right_print.active = false
+    }
+}
+
+// Rotates one leg about its hip while its foot is planted during a turn,
+// releasing smoothly as the foot lifts (after ORC BLOOD figure/feet.blood).
+priv fn keep_print(mut out: Vec<Posed>, pr: Print, thigh: u64, ball: u64, m: Motion, look: rules.characters.Look, leg: f32) {
+    if !pr.active || m.time_phase { return }
+    let yaw_diff = std.f32.abs(wrap_angle(m.yaw - pr.land_yaw))
+    if yaw_diff <= 0.001 { return }
+    let foot = out[ball].pos
+    let up = (foot.y - rest_of(ball, look).y) / leg
+    let hold = part((0.05 - up) / 0.025)
+    if hold <= 0.0 { return }
+    let back = conj(yaw_q(m.yaw))
+    let print_local = rotate(back, sub(pr.pos, rules.mesh.v3(m.x, 0.0, m.z)))
+    let off = sub(print_local, foot)
+    off.y = 0.0
+    let hip = out[thigh].pos
+    let from = sub(foot, hip)
+    let off_len = len(off)
+    let from_len = len(from)
+    if off_len <= 0.0001 || from_len <= 0.0001 { return }
+    let reach = part(0.35 * from_len / off_len)
+    let to = add(from, mul(off, hold * reach))
+    let scale = std.f32.clamp(len(to) / from_len, 0.92, 1.08)
+    let fix = between(from, to)
+    // Rotate the 5 contiguous bones of this leg chain: thigh, calf, foot, ball, ball_leaf.
+    for j in thigh..(thigh + 5) {
+        let rel = sub(out[j].pos, hip)
+        out[j] = Posed {
+            pos: add(hip, mul(rotate(fix, rel), scale)),
+            rot: qnorm(qmul(fix, out[j].rot)),
+        }
+    }
+}
+
+// Computes the 65 world-space bone poses for any character.
+pub fn pose(m: Motion, look: rules.characters.Look) -> Vec<Posed> {
+    let out = pose_local_raw(m, look)
+    let leg = leg_length(look)
+    keep_print(mut out, m.left_print, rules.character_clips_data.LEFT_THIGH, rules.character_clips_data.LEFT_BALL, m, look, leg)
+    keep_print(mut out, m.right_print, rules.character_clips_data.RIGHT_THIGH, rules.character_clips_data.RIGHT_BALL, m, look, leg)
+    let turn = yaw_q(m.yaw)
+    let root = rules.mesh.v3(m.x, 0.0, m.z)
+    for i in 0u64..out.len() {
+        let p = out[i]
+        out[i] = Posed {
+            pos: add(root, rotate(turn, p.pos)),
+            rot: qnorm(qmul(turn, p.rot)),
+        }
+    }
+    move out
+}
+
+// Three rows of each affine bone matrix: rotation, stature scale and translation from the rest mesh to the world.
+pub fn matrices(posed: [Posed], look: rules.characters.Look) -> Vec<f32> {
+    let body = body_of(look)
+    let s = stature_scale(look)
+    let out: Vec<f32> = Vec.with_capacity<f32>(posed.len() * 12)
+    for i in 0u64..posed.len() {
+        let p = posed[i]
+        let a = mul(rotate(p.rot, rules.mesh.v3(1.0, 0.0, 0.0)), s)
+        let b = mul(rotate(p.rot, rules.mesh.v3(0.0, 1.0, 0.0)), s)
+        let c = mul(rotate(p.rot, rules.mesh.v3(0.0, 0.0, 1.0)), s)
+        let r = rest_raw(i, body)
+        let t = sub(p.pos, mul(rotate(p.rot, r), s))
+        out.push(a.x) ; out.push(b.x) ; out.push(c.x) ; out.push(t.x)
+        out.push(a.y) ; out.push(b.y) ; out.push(c.y) ; out.push(t.y)
+        out.push(a.z) ; out.push(b.z) ; out.push(c.z) ; out.push(t.z)
+    }
+    move out
+}
+
+// Returns the horizontal yaw of a foot bone in world space.
+pub fn foot_yaw(p: Posed) -> f32 {
+    let fwd = direction(p, rules.mesh.v3(0.0, 0.0, 1.0))
+    std.f32.atan2(fwd.x, fwd.z)
+}
+
+// One function builds every character (player, Brenna, strangers, patrons, stress walkers).
+pub fn build_character(mut characters: Vec<rules.characters.Character>, m: Motion, look: rules.characters.Look) {
+    let posed = pose(m, look)
+    let head_bone = rules.character_clips_data.HEAD
+    let h = posed[head_bone]
+    let hr = rest_of(head_bone, look)
+    let head = point(h, head_bone, rules.mesh.v3(hr.x, hr.y + 0.075, hr.z + 0.055), look)
+    let facing = direction(h, rules.mesh.v3(0.0, 0.0, 1.0))
+    let lb = rules.character_clips_data.LEFT_BALL
+    let rb = rules.character_clips_data.RIGHT_BALL
+    let l = posed[lb].pos
+    let r = posed[rb].pos
+    let lf = rules.mesh.v3(l.x, std.f32.max(0.0, l.y - rest_of(lb, look).y), l.z)
+    let rf = rules.mesh.v3(r.x, std.f32.max(0.0, r.y - rest_of(rb, look).y), r.z)
+    characters.push(rules.characters.Character {
+        head: head,
+        facing: facing,
+        look: look,
+        body: rules.character_surface.frame(m.x, 0.0, m.z, m.yaw),
+        seated: m.clip == .Sit,
+        left_foot: lf,
+        right_foot: rf,
+        clip: m.clip,
+        skin_pose: move posed,
+        kind: body_of(look),
+    })
+}

@@ -91,7 +91,7 @@ pub fn generate(seed: u32, tree_count: u32, leaves: f32, shadows: bool) -> Clear
     for i in 0..CHARACTERS {
         let radius = 2.0 + random(i, 3, seed) * 0.1
         // Linear speed matches WALK_SPEED with a random spread of at most +/-5%.
-        let pace = rules.footsteps.WALK_SPEED * (0.95 + random(i, 5, seed) * 0.10)
+        let pace = rules.motion.WALK_SPEED * (0.95 + random(i, 5, seed) * 0.10)
         walkers.push(Walker {
             x: xs[i] + (random(i, 1, seed) - 0.5) * 0.4,
             z: zs[i] + (random(i, 2, seed) - 0.5) * 0.4,

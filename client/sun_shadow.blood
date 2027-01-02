@@ -43,7 +43,11 @@ void main() {
 """
 
 pub fn create(vs: str) -> u32 needs { client.host.Gl } {
-    client.host.Gl.program(std.bytes.of_str(vs), std.bytes.of_str(FS))
+    let vertex = std.text.replace(vs, "void main() {\n", client.characters.SKIN_VS)
+    let skinned = std.text.replace(vertex, "    v_n = a_normal;\n    v_c = a_colour;\n    v_w = a_pos;",
+        "    vec3 position = a_pos;\n    vec3 normal = a_normal;\n    skin(position, normal);\n    v_n = normal;\n    v_c = a_colour;\n    v_w = position;")
+    let final_vertex = std.text.replace(skinned, "gl_Position = u_view_proj * vec4(a_pos, 1.0);", "gl_Position = u_view_proj * vec4(position, 1.0);")
+    client.host.Gl.program(std.bytes.of_str(final_vertex), std.bytes.of_str(FS))
 }
 
 // Sets the sun and its shadow map for a program that draws the scene.

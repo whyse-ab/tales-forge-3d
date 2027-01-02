@@ -16,6 +16,8 @@ pub extern service Gl {
     fn clear(r: f32, g: f32, b: f32) = "gl_clear"
     fn draw(count: u32) = "gl_draw"
     fn draw_range(first: u32, count: u32) = "gl_draw_range"
+    fn upload_indices(b: u32, d: [u32]) = "gl_upload_indices"
+    fn draw_indexed(count: u32) = "gl_draw_indexed"
     fn begin(w: u32, h: u32) -> u32 = "gl_begin"
     fn additive(on: u32) = "gl_additive"
     fn post(target: u32) = "gl_post"

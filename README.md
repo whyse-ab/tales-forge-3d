@@ -34,7 +34,7 @@ cd web && python3 -m http.server 8123
 
 Open http://localhost:8123/.
 
-- Desktop: walk with WASD or the arrow keys. Click to go to a spot. Press Q or E to turn the camera by 90°. Use the scroll wheel or + and − to change between three zoom steps: the whole space, the middle view and the close view. Press R to centre the camera on the character.
+- Desktop: walk with WASD or the arrow keys. Hold Shift to run. Click to go to a spot. The Run button on the screen changes between walking and running for keyboard and click movement. Press Q or E to turn the camera by 90°. Use the scroll wheel or + and − to change between three zoom steps: the whole space, the middle view and the close view. Press R to centre the camera on the character.
 - Phone: tap to go to a spot. Pinch to change the zoom. The ↺ and ↻ buttons turn the camera.
 - Walk up to the bar to talk to Brenna.
 - When you are connected to Tales Forge, click or tap the hearth or the bar counter to walk to it.
@@ -104,4 +104,4 @@ Pull requests that change assets, the mood board, its palette or their tools run
 
 ## Credits
 
-The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+Quaternius: Universal Base Characters, Modular Character Outfits - Fantasy and Universal Animation Library (Standard), https://quaternius.com. See [credits/quaternius](credits/quaternius/README.md).

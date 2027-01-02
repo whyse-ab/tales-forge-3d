@@ -17,7 +17,7 @@ pub fn drawn_camera(g: client.Game) -> rules.camera.Cam {
         }
     } else if g.view == 12 {
         rules.camera.under_tree(g.place.clearing)
-    } else if g.view == 13 && (g.gait_change == 7 || g.gait_change == 13) {
+    } else if g.view == 13 && g.gait_change == 3 {
         // Frame both the chair and the table in front of the seated character.
         rules.camera.gait(rules.place.Spot { x: g.focus.x, z: g.focus.z + 0.25 }, false)
     } else if g.view == 13 || g.view == 14 {
@@ -27,10 +27,8 @@ pub fn drawn_camera(g: client.Game) -> rules.camera.Cam {
     }
 }
 
-// Chooses the point in the stride, from 0 to 1, and the character of the gait review.
-// change: 0 = steady walk, 1 = start, 2 = stop, 3 = turn in place, 4 = slow walk, 5 = run, 6 = woman walk,
-// 7 = sit 143_18, 10 = serve 80_27, 11 = talk 18_08,
-// 13 = sit 143_18 at 1.65 m.
+// Chooses the point in the cycle, from 0 to 1, and the character of the gait review.
+// change: 0 = walk, 1 = stand (idle), 2 = run, 3 = sit, 4 = talk, 5 = disabled-rule walk (time-driven phase).
 @export("gait")
 pub fn gait(h: u64, phase: f32, brenna: u32, change: u32) {
     let g = std.hot.box_take<client.Game>(h)
@@ -65,13 +63,11 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
     g.neutral = neutral != 0
     g.time = 1.0
     if view == 5 {
-        // Just north of the low south wall, on its east part.
         g.player.spot = rules.place.Spot { x: g.place.width * 13.1 / 15.0, z: 0.85 }
         g.player.yaw = 3.1416
         client.centre_camera(mut g)
     } else if view >= 7 && view <= 10 {
         g.camera.quarter = view - 7
-        // Show the middle of the common space.
         g.player.spot = rules.place.Spot { x: g.place.width * 8.0 / 15.0, z: g.place.depth * 0.5 }
         g.player.yaw = 3.1416
         client.centre_camera(mut g)
@@ -87,46 +83,51 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
             0.0f32
         }
         let look = if g.gait_brenna { rules.characters.brenna_look(g.seed) } else { rules.characters.player_look() }
-        let scale = rules.characters.scale_of(look.stature)
-        let speed = if g.gait_change == 4 {
-            rules.gait_curves_data.SLOW_WALK_SPEED
-        } else if g.gait_change == 5 {
-            rules.gait_curves_data.RUN_SPEED
-        } else if g.gait_change == 6 {
-            rules.gait_curves_data.WOMAN_WALK_SPEED
-        } else {
-            client.SPEED
-        }
-        // The camera stays fixed while the character walks across one full stride.
-        let offset = if g.gait_change >= 7 { 0.0f32 } else { (g.gait_phase - 0.5) * 2.0 * rules.footsteps.step_length(scale, speed, look.stature) }
-        let at = rules.place.Spot { x: spot.x + std.f32.sin(walk_yaw) * offset, z: spot.z + std.f32.cos(walk_yaw) * offset }
-        let review_steps = if g.gait_change == 1 || g.gait_change == 2 {
-            rules.footsteps.review_change(spot.x, spot.z, walk_yaw, scale, look.build_width, g.gait_phase, g.gait_change == 2, look.stature)
+        let m = if g.gait_change == 1 {
+            rules.motion.at(spot.x, spot.z, walk_yaw, .Idle, g.gait_phase * rules.character_clips_data.IDLE_SECONDS)
         } else if g.gait_change == 3 {
-            rules.footsteps.review_turn(spot.x, spot.z, walk_yaw, scale, look.build_width, g.gait_phase, 1.5707964, look.stature)
+            rules.motion.at(spot.x, spot.z, walk_yaw, .Sit, g.gait_phase * rules.character_clips_data.SIT_SECONDS)
+        } else if g.gait_change == 4 {
+            rules.motion.at(spot.x, spot.z, walk_yaw, .Talk, g.gait_phase * rules.character_clips_data.TALK_SECONDS)
+        } else if g.gait_change == 5 {
+            // Disabled-rule check: phase follows time at 1x while walking slowly (0.35 m/s), so feet visibly slide.
+            let dist = (g.gait_phase - 0.5) * 0.35 * rules.character_clips_data.WALK_SECONDS
+            let ax = spot.x + std.f32.sin(walk_yaw) * dist
+            let az = spot.z + std.f32.cos(walk_yaw) * dist
+            let mm = rules.motion.at(ax, az, walk_yaw, .Walk, 0.0)
+            mm.stride_phase = g.gait_phase
+            mm.time_phase = true
+            mm
         } else {
-            rules.footsteps.review(at.x, at.z, walk_yaw, scale, look.build_width, g.gait_phase, speed, look.stature)
+            let is_run = g.gait_change == 2
+            let stride = if is_run { rules.motion.run_stride(look) } else { rules.motion.walk_stride(look) }
+            let offset = (g.gait_phase - 0.5) * std.f32.min(stride, 1.5)
+            let ax = spot.x + std.f32.sin(walk_yaw) * offset
+            let az = spot.z + std.f32.cos(walk_yaw) * offset
+            let clip: rules.motion.Clip = if is_run { .Run } else { .Walk }
+            let mm = rules.motion.at(ax, az, walk_yaw, clip, 0.0)
+            mm.stride_phase = g.gait_phase
+            mm
         }
-        g.player.spot = rules.place.Spot { x: review_steps.x, z: review_steps.z }
-        g.player.yaw = review_steps.yaw
+        g.player.spot = rules.place.Spot { x: m.x, z: m.z }
+        g.player.yaw = m.yaw
         if g.gait_brenna {
-            // The gait review shows its character at the point chosen for this stride.
             match g.stranger.take() {
                 .Some(st) => {
-                    st.walk.spot = rules.place.Spot { x: review_steps.x, z: review_steps.z }
-                    st.walk.yaw = review_steps.yaw
+                    st.walk.spot = rules.place.Spot { x: m.x, z: m.z }
+                    st.walk.yaw = m.yaw
                     st.walk.phase = .Walking
-                    st.steps = move review_steps
+                    st.motion = m
                     g.stranger = .Some(move st)
                 }
                 .None => {
-                    let walk = rules.walk.new(rules.place.Spot { x: review_steps.x, z: review_steps.z }, review_steps.yaw)
+                    let walk = rules.walk.new(rules.place.Spot { x: m.x, z: m.z }, m.yaw)
                     walk.phase = .Walking
-                    g.stranger = .Some(client.Stranger { walk: move walk, steps: move review_steps })
+                    g.stranger = .Some(client.Stranger { walk: move walk, motion: m })
                 }
             }
         } else {
-            g.player_steps = review_steps
+            g.player_motion = m
         }
     } else if view == 16 {
         let b = rules.place.bar(g.place)
@@ -134,43 +135,36 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
         g.player.yaw = 0.0
         match rules.place.serving_spot(g.place) {
             .Some(spot) => {
-                let walk = rules.walk.new(spot, 3.1416)
-                let steps = rules.characters.new_footsteps(spot.x, spot.z, 3.1416, rules.characters.brenna_look(g.seed))
-                g.stranger = .Some(client.Stranger { walk: move walk, steps: move steps })
-                g.player.spot = rules.place.Spot {
-                    x: std.f32.clamp(spot.x + 1.0, b.x0 + 0.2, b.x1 - 0.2),
-                    z: b.z0 - 0.6,
-                }
+                g.player.spot = rules.place.Spot { x: spot.x, z: b.z0 - 0.55 }
                 g.focus = spot
+                match g.stranger.take() {
+                    .Some(st) => {
+                        st.walk.spot = spot
+                        st.walk.phase = .Standing
+                        st.motion = rules.motion.at(spot.x, spot.z, 3.1416, .Talk, 0.7)
+                        g.stranger = .Some(move st)
+                    }
+                    .None => {}
+                }
             }
-            .None => { client.centre_camera(mut g) }
+            .None => client.centre_camera(mut g)
         }
-        if client.talk.can_talk(g) {
-            g.talk = rules.talk.step(rules.talk.new(g.talk.keep_moving), true, 0.0, 2.0)
-            // Both arms are open, with the hands between the waist and the shoulders.
-            g.talk_gesture = rules.motion_clips.TalkGesture { weight: 1.0, time: 0.80 }
-            g.time = 1.40
-        }
-    } else if view == 6 {
-        // Behind the bar, on its north side.
-        let b = rules.place.bar(g.place)
-        g.player.spot = rules.place.Spot { x: b.x0 + 0.55, z: (b.z1 + g.place.depth - rules.place_gen.WALL_T) * 0.5 }
-        g.player.yaw = 3.1416
-        client.centre_camera(mut g)
+        g.talk.phase = .Showing
     }
     if g.place.clearing.active {
         client.stress_steps_at(mut g, g.time, 30)
     } else if !is_gait(g) {
-        g.player_steps = rules.characters.new_footsteps(g.player.spot.x, g.player.spot.z, g.player.yaw, rules.characters.player_look())
-        // A gait review can show its own character in a place with no serving spot.
+        g.player_motion = rules.motion.at(g.player.spot.x, g.player.spot.z, g.player.yaw, .Idle, 0.0)
         if rules.place.serving_spot(g.place) is .None { g.stranger = .None }
-        match g.stranger.take() {
-            .Some(st) => {
-                let face = if st.walk.phase != .Standing { st.walk.yaw } else { 3.1416f32 }
-                st.steps = rules.characters.new_footsteps(st.walk.spot.x, st.walk.spot.z, face, rules.characters.brenna_look(g.seed))
-                g.stranger = .Some(move st)
+        if view != 16 {
+            match g.stranger.take() {
+                .Some(st) => {
+                    let face = if st.walk.phase != .Standing { st.walk.yaw } else { 3.1416f32 }
+                    st.motion = rules.motion.at(st.walk.spot.x, st.walk.spot.z, face, .Idle, 0.0)
+                    g.stranger = .Some(move st)
+                }
+                .None => {}
             }
-            .None => {}
         }
     }
     provide { client.host.Gl } {
@@ -184,12 +178,12 @@ pub fn review(h: u64, seed: u32, neutral: u32, view: u32) {
 
 // Overlay data for the gait review, as fractions of the screen.
 // 0, 1 = ground point; 2 to 4 = left foot x, y and contact; 5 to 7 = right foot x, y and contact;
-// 8 = character height in metres. A foot is on the ground when its sole is at most 5 mm above it.
+// 8 = character height in metres. A foot is on the ground when its sole is at most 15 mm above it.
 @export("gait_data")
 pub fn gait_data(h: u64, index: u32) -> f32 {
     let g = std.hot.box_take<client.Game>(h)
     let cam = drawn_camera(g)
-    let (_, characters) = client.build_characters(g)
+    let characters = client.build_characters(g)
     let value = if characters.len() == 1 && is_gait(g) {
         let c = characters[0]
         let left_height = c.left_foot.y
@@ -203,15 +197,15 @@ pub fn gait_data(h: u64, index: u32) -> f32 {
             1 => gy
             2 => lx
             3 => ly
-            4 => if left_height <= 0.005 { 1.0f32 } else { 0.0f32 }
+            4 => if left_height <= 0.015 { 1.0 } else { 0.0 }
             5 => rx
             6 => ry
-            7 => if right_height <= 0.005 { 1.0f32 } else { 0.0f32 }
+            7 => if right_height <= 0.015 { 1.0 } else { 0.0 }
             8 => c.look.stature
-            _ => 0.0f32
+            _ => 0.0
         }
     } else {
-        0.0f32
+        0.0
     }
     std.hot.box_put<client.Game>(h, move g)
     value
