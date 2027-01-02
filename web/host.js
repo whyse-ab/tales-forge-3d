@@ -37,7 +37,7 @@ const seed = Number(seedText);
 function validStressSeed() {
   return /^\d+$/.test(seedText) && seed <= 4294967295 ? seed : 1;
 }
-const gaitViews = new Map([["side", 13], ["front", 14], ["play", 15]]);
+const gaitViews = new Map([["side", 13], ["front", 14], ["play", 15], ["above", 17]]);
 let gaitFrame = {
   view: gaitViews.get(params.get("view") ?? "side") ?? 13,
   phase: numberParam("phase", 0, /^(\d+(\.\d*)?|\.\d+)$/, 0, 1),

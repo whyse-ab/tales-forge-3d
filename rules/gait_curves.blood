@@ -253,12 +253,11 @@ pub fn swing_lift(i: u64, t: f32, speed: f32 = rules.gait_curves_data.WALK_SPEED
 // Lowest world Y of one boot box in a solved skeleton.
 priv fn solved_boot_y(world: [rules.skeleton.BoneTransform], look: rules.characters.Look, bone: u64) -> f32 {
     let scale = rules.characters.scale_of(look.stature)
-    let depth = rules.characters.body_depth(look.build_width)
     let cy = if look.skirt { -0.045f32 } else { -0.04f32 }
-    let cz = if look.skirt { 0.15f32 * depth } else { 0.035f32 }
+    let cz = if look.skirt { rules.characters.SKIRT_BOOT_Z } else { 0.035f32 }
     let hx = 0.055f32 * look.limb_size
     let hy = if look.skirt { 0.045f32 } else { 0.05f32 }
-    let hz = 0.11f32
+    let hz = if look.skirt { rules.characters.SKIRT_BOOT_LENGTH * 0.5 } else { 0.11f32 }
 
     let min_y = 1000.0f32
     let tf = world[bone]

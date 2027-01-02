@@ -77,7 +77,7 @@ priv fn start_check(a: Actor) -> Check {
     }
 }
 
-priv fn sample(mut c: Check, a: Actor, before: [rules.footsteps.Foot; 2], moved: f32, measure: bool) {
+priv fn sample(mut c: Check, a: Actor, before: [rules.footsteps.Foot; 2], moved: f32, measure: bool, measure_length: bool) {
     let f = a.feet
     let plan = rules.characters.body_plan(a.look)
     let pose = rules.characters.walking_pose(f, f.x, f.z, f.yaw, 0.0, 0.0, 0.0, a.look)
@@ -105,7 +105,9 @@ priv fn sample(mut c: Check, a: Actor, before: [rules.footsteps.Foot; 2], moved:
             c.lift = std.f32.max(c.lift, std.f32.abs(boot) / leg)
             if measure && before[i].swinging && f.mode == .Walk {
                 let normal = rules.footsteps.step_length(f.scale, rules.footsteps.WALK_SPEED, f.stature)
-                c.shortest = std.f32.min(c.shortest, (c.travelled - c.last_landing) / normal)
+                if measure_length {
+                    c.shortest = std.f32.min(c.shortest, (c.travelled - c.last_landing) / normal)
+                }
                 c.steps += 1
             }
             c.planted[i] = true
@@ -134,6 +136,7 @@ priv fn scenario(who: u64, kind: u64, start: u64) {
     let c = start_check(a)
     let target = a.feet.yaw
     let end = start + 75
+    let landed_after = false
     for frame in 1..=end {
         rules.camera_control.step(mut ctl, DT)
         let keys = 1u32
@@ -155,9 +158,23 @@ priv fn scenario(who: u64, kind: u64, start: u64) {
         let old = a.walk.spot
         drive(mut a, inn, d)
         let moved = std.f32.hypot(a.walk.spot.x - old.x, a.walk.spot.z - old.z)
-        // The first landing can end a step that began before the change.
         let measure = frame > start
-        sample(mut c, a, before, moved, measure)
+        // The first landing can end a step that began before the change.
+        // After a stop, the first steps follow the speed ramp and grow back to full steps.
+        let restart = start + 21
+        let measure_length = if kind == 4 {
+            frame <= start + 20 || frame > restart + 30
+        } else {
+            landed_after
+        }
+        sample(mut c, a, before, moved, measure, measure_length)
+        if measure {
+            for i in 0u64..2u64 {
+                if before[i].swinging && !a.feet.feet[i].swinging {
+                    landed_after = true
+                }
+            }
+        }
         if (kind == 0 || kind == 2 || kind == 3) && frame == start + 15 {
             assert std.f32.abs(angle(a.feet.yaw - target)) < 0.02
         }
@@ -282,5 +299,38 @@ test "stress walkers keep their steps and pace on circles" {
         let stride = (last - first) / (landings - 1).to_f32()
         assert std.f32.abs(stride - 2.0 * normal) < 0.04
         assert std.f32.abs(pace / 120.0 - speed) < 0.01
+    }
+}
+
+test "player and stranger take a short slow first step from rest" {
+    let inn = open_inn()
+    let forward = rules.place.Spot { x: 0.0, z: 1.0 }
+    for who in 0u64..2u64 {
+        let a = actor(inn, who, 0.0)
+        let normal = rules.footsteps.step_length(a.feet.scale, rules.footsteps.WALK_SPEED, a.feet.stature)
+        let from = [a.feet.feet[0].pos, a.feet.feet[1].pos]
+        let lengths: Vec<f32> = []
+        let first_time = 0.0f32
+        for frame in 1..=90 {
+            let before = a.feet.feet
+            drive(mut a, inn, forward)
+            if frame == 3 {
+                // At 0.1 seconds the lifted foot has moved only a small part of a stride.
+                let moved = std.f32.max(flat(a.feet.feet[0].pos, from[0]), flat(a.feet.feet[1].pos, from[1]))
+                assert moved > 0.0 && moved < normal * 0.25
+            }
+            for k in 0u64..2u64 {
+                if before[k].swinging && !a.feet.feet[k].swinging {
+                    lengths.push(flat(a.feet.feet[k].pos, from[k]))
+                    from[k] = a.feet.feet[k].pos
+                    if lengths.len() == 1 { first_time = frame.to_f32() * DT }
+                }
+            }
+        }
+        assert lengths.len() >= 4
+        assert first_time >= rules.footsteps.RAMP_TIME - DT
+        assert lengths[0] < lengths[1] * 0.6
+        assert lengths[1] < lengths[3]
+        assert lengths[0] < normal * 0.6
     }
 }

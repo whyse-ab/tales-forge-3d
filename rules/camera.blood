@@ -105,6 +105,19 @@ pub fn gait(character: rules.place.Spot, front: bool) -> Cam {
     looking(target, eye, half, half)
 }
 
+// A close review camera straight above a character, with the forward direction of the given camera up the screen.
+pub fn above(character: rules.place.Spot, c: Cam) -> Cam {
+    let (up, right) = ground_axes(c)
+    Cam {
+        eye: rules.shapes.point(character.x, 8.0, character.z),
+        right: rules.shapes.point(right.x, 0.0, right.z),
+        up: rules.shapes.point(up.x, 0.0, up.z),
+        fwd: rules.shapes.point(0.0, -1.0, 0.0),
+        half_h: 0.85,
+        min_half_w: 0.85,
+    }
+}
+
 // Position of a point on the screen, from 0 to 1 across and from 0 to 1 down.
 pub fn project(c: Cam, p: rules.mesh.V3, aspect: f32) -> (f32, f32) {
     let v = rules.shapes.point(p.x - c.eye.x, p.y - c.eye.y, p.z - c.eye.z)

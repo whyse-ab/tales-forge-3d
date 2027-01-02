@@ -11,6 +11,8 @@
 - `TURN_STEP` is 45 degrees. A settling foot turns at most 45 degrees in one step. During a sharp walking turn, the body turns only as far as its planted feet allow.
 - A walking foot beyond the reach of its leg takes a normal step. Running keeps its existing recovery, because running is outside the scope of #110.
 
+- From rest, the first step lasts as long as the 0.2 second speed ramp and is shorter than a steady step. The next steps grow to the full stride. A swing that has just begun continues instead of putting its foot down at once.
+
 ## Why
 
 - Instant turns, twisted feet and short catch-up steps made the walk look like shuffling.

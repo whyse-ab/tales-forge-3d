@@ -276,6 +276,13 @@ try {
         { view: "play", title: "Run 139_10, play camera, middle zoom", brenna: false, change: 5 },
         { view: "side", title: "Woman walk 144_33, side view", brenna: true, change: 6 },
         { view: "front", title: "Turning in place 90 degrees, front view", brenna: false, change: 3 },
+        ...[
+          { view: "play", title: "play camera, middle zoom" },
+          { view: "above", title: "from above" },
+        ].flatMap((camera) => [
+          { ...camera, title: "Walk forward, then D (90 degrees), " + camera.title, brenna: false, change: 8, seconds: 0.70 },
+          { ...camera, title: "Walk forward, then S (180 degrees), " + camera.title, brenna: false, change: 9, seconds: 1.05 },
+        ]),
         { view: "side", title: "Sit 143_18 on inn chair, side view", brenna: false, change: 7, seconds: 2.50 },
         { view: "side", title: "Sit 143_18 on inn chair, side view", brenna: false, change: 13, seconds: 2.50 },
         { view: "play", title: "Sit 143_18 on inn chair, play camera", brenna: false, change: 7, seconds: 2.50 },
@@ -304,15 +311,19 @@ try {
       }, url);
       const frames = [];
       for (let i = 0; i < 8; i++) {
-        const transition = change >= 1 && change <= 3;
+        const walkingTurn = change === 8 || change === 9;
+        const transition = (change >= 1 && change <= 3) || walkingTurn;
         const actionClip = change >= 7;
         const phase = transition || actionClip ? i / 7 : i / 8;
         const frame = await evaluate("window.clientDebug.gait(" + JSON.stringify(view) + ", " + phase + ", " + change + ")");
-        if (transition) frame.label = (phase * (change === 2 ? 0.50 : change === 3 ? 0.30 : 0.35)).toFixed(2) + " s";
+        if (walkingTurn) {
+          const t = phase * seconds;
+          frame.label = (t > 0.2001 ? (change === 8 ? "D " : "S ") : "W ") + t.toFixed(2) + " s";
+        } else if (transition) frame.label = (phase * (change === 2 ? 0.50 : change === 3 ? 0.30 : 0.35)).toFixed(2) + " s";
         else if (actionClip && seconds > 0) frame.label = (phase * seconds).toFixed(2) + " s";
         frames.push(frame);
       }
-      gait.push({ title, frames });
+      gait.push({ title, frames, above: view === "above" });
     }
   }
 
@@ -487,12 +498,14 @@ try {
           ctx.rect(x, topImage, fw - 1, fh);
           ctx.clip();
           ctx.drawImage(image, sx, sy, sw, sh, x, topImage, fw, fh);
-          ctx.strokeStyle = "#2a2016";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(x, py(frame.data[1]));
-          ctx.lineTo(x + fw, py(frame.data[1]));
-          ctx.stroke();
+          if (!strip.above) {
+            ctx.strokeStyle = "#2a2016";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x, py(frame.data[1]));
+            ctx.lineTo(x + fw, py(frame.data[1]));
+            ctx.stroke();
+          }
           for (const [offset, colour, letter, side] of [[2, "#4de8ff", "L", -1], [5, "#ffb000", "R", 1]]) {
             if (frame.data[offset + 2] !== 1) continue;
             const mx = px(frame.data[offset]);
@@ -507,7 +520,7 @@ try {
             ctx.lineTo(mx, my + depth);
             ctx.stroke();
             ctx.beginPath();
-            ctx.ellipse(mx, my, 9, 4, 0, 0, Math.PI * 2);
+            ctx.ellipse(mx, my, 9, strip.above ? 9 : 4, 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.font = "bold 16px sans-serif";
             ctx.textBaseline = "middle";

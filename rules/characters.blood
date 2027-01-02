@@ -370,6 +370,10 @@ pub fn walking_pose(steps: rules.footsteps.Footsteps, x: f32, z: f32, yaw: f32, 
     move pose
 }
 
+// Boots under a skirt are shorter, so their toes stay inside the front hem and their heels stay under the foot.
+pub const SKIRT_BOOT_Z: f32 = 0.065
+pub const SKIRT_BOOT_LENGTH: f32 = 0.13
+
 // Shifts the lower part of a skirt or apron with the boot on the same side.
 // The cloth stays fixed at the waist.
 priv fn skirt_hem(mut out: Vec<f32>, start: u64, world: [rules.skeleton.BoneTransform], scale: f32, look: Look, walk_amount: f32 = 0.0) {
@@ -385,6 +389,15 @@ priv fn skirt_hem(mut out: Vec<f32>, start: u64, world: [rules.skeleton.BoneTran
     let ldz = l.z - (root.origin.z - root.right.z * half)
     let rdx = r.x - (root.origin.x + root.right.x * half)
     let rdz = r.z - (root.origin.z + root.right.z * half)
+    // Measure the toes from the hips, which carry the skirt.
+    let toe = rules.mesh.v3(0.0, -0.045, SKIRT_BOOT_Z + SKIRT_BOOT_LENGTH * 0.5)
+    let lt = rules.skeleton.transform_point(world[rules.skeleton.LEFT_FOOT], toe, scale)
+    let rt = rules.skeleton.transform_point(world[rules.skeleton.RIGHT_FOOT], toe, scale)
+    let lfront = (lt.x - hips.origin.x) * root.forward.x + (lt.z - hips.origin.z) * root.forward.z
+    let rfront = (rt.x - hips.origin.x) * root.forward.x + (rt.z - hips.origin.z) * root.forward.z
+    // The lower hem is shallower beside its middle, where the feet pass.
+    let hem_room = 0.13 * body_depth(look.build_width) * scale
+    let front_cover = std.f32.max(lfront, rfront) + 0.025 * scale - hem_room
     for i in (start / rules.mesh.STRIDE)..(out.len() / rules.mesh.STRIDE) {
         let k = i * rules.mesh.STRIDE
         let dx = out[k] - hips.origin.x
@@ -399,8 +412,16 @@ priv fn skirt_hem(mut out: Vec<f32>, start: u64, world: [rules.skeleton.BoneTran
         let along = dx * root.forward.x + dz * root.forward.z
         let half_depth = 0.18 * body_depth(look.build_width) * scale
         let front = std.f32.clamp(0.5 + along / (2.0 * half_depth), 0.0, 1.0)
-        // The hem follows half of each step; its depth covers the ankles.
-        let shift = w * walk_amount * 0.5 * std.f32.lerp(std.f32.min(lf, rf), std.f32.max(lf, rf), front)
+        // The front of the lower hem stays ahead of the toes.
+        let low = std.f32.clamp((0.72 - height) / 0.52, 0.0, 1.0)
+        let lw = low * low * (3.0 - 2.0 * low)
+        let cover = std.f32.clamp(along / half_depth, 0.0, 1.0)
+        let middle = w * walk_amount * 0.5 * std.f32.lerp(std.f32.min(lf, rf), std.f32.max(lf, rf), front)
+        let shift = if along <= 0.0 {
+            middle
+        } else {
+            std.f32.lerp(middle, lw * walk_amount * std.f32.max(0.5 * std.f32.max(lf, rf), front_cover), cover)
+        }
         let side = std.f32.lerp(ldx * root.right.x + ldz * root.right.z, rdx * root.right.x + rdz * root.right.z, right)
         out[k] += w * walk_amount * 0.6 * side * root.right.x + shift * root.forward.x
         out[k + 2] += w * walk_amount * 0.6 * side * root.right.z + shift * root.forward.z
@@ -443,12 +464,12 @@ pub fn build_standing(
             rules.mesh.v3(0.0, 0.38 - rules.character_surface.HIP_Y, 0.0),
             rules.mesh.v3(0.46 * width, 0.68, 0.40 * depth), look.dress, rules.mesh.DRESS)
         skirt_hem(mut out, skirt_start, world, scale, look, walk_amount)
-        let left_boot_local = rules.mesh.v3(0.0, -0.045, 0.15 * depth)
-        let right_boot_local = rules.mesh.v3(0.0, -0.045, 0.15 * depth)
-        attached_part(mut out, world[rules.skeleton.LEFT_FOOT], scale, .Boot, left_boot_local, rules.mesh.v3(0.11 * limb, 0.09, 0.22), boots)
-        attached_part(mut out, world[rules.skeleton.RIGHT_FOOT], scale, .Boot, right_boot_local, rules.mesh.v3(0.11 * limb, 0.09, 0.22), boots)
-        left_foot = rules.skeleton.transform_point(world[rules.skeleton.LEFT_FOOT], rules.mesh.v3(0.0, -0.09, 0.15 * depth), scale)
-        right_foot = rules.skeleton.transform_point(world[rules.skeleton.RIGHT_FOOT], rules.mesh.v3(0.0, -0.09, 0.15 * depth), scale)
+        let left_boot_local = rules.mesh.v3(0.0, -0.045, SKIRT_BOOT_Z)
+        let right_boot_local = rules.mesh.v3(0.0, -0.045, SKIRT_BOOT_Z)
+        attached_part(mut out, world[rules.skeleton.LEFT_FOOT], scale, .Boot, left_boot_local, rules.mesh.v3(0.11 * limb, 0.09, SKIRT_BOOT_LENGTH), boots)
+        attached_part(mut out, world[rules.skeleton.RIGHT_FOOT], scale, .Boot, right_boot_local, rules.mesh.v3(0.11 * limb, 0.09, SKIRT_BOOT_LENGTH), boots)
+        left_foot = rules.skeleton.transform_point(world[rules.skeleton.LEFT_FOOT], rules.mesh.v3(0.0, -0.09, SKIRT_BOOT_Z), scale)
+        right_foot = rules.skeleton.transform_point(world[rules.skeleton.RIGHT_FOOT], rules.mesh.v3(0.0, -0.09, SKIRT_BOOT_Z), scale)
     } else {
         for side in [-1.0f32, 1.0] {
             let thigh_bone = if side < 0.0 { rules.skeleton.LEFT_THIGH } else { rules.skeleton.RIGHT_THIGH }

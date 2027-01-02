@@ -63,6 +63,10 @@ pub struct Footsteps {
     priv cruise: f32 = 0.0
     // True while a running foot recovers from beyond the reach of its leg.
     priv run_recovered: bool = false
+    // Current shortened step while the stride grows after a start from rest.
+    priv start_step: Option<f32> = .None
+    // Seconds since the character started to walk from rest.
+    priv start_time: f32 = 0.0
     // True during a sharp turn, until both feet align with the body again.
     priv turning: bool = false
     // Position in one full stride, from 0 to 1. Advances with the distance walked.
@@ -365,8 +369,12 @@ priv fn support(mut f: Footsteps, i: u64) {
     let p = f.feet[other]
     if p.swinging {
         let excess = rules.skeleton.foot_excess(home(f, other), p.pos, f.scale, f.amount)
+        let start_excess = rules.skeleton.foot_excess(home(f, other), p.from, f.scale, f.amount)
         let tolerance = 0.0005 * f.scale
-        if excess > tolerance {
+        if f.mode == .Walk && f.active == other && p.run_swing == 0.0 && p.from.y == 0.0 && f.progress < 0.15 && start_excess <= tolerance {
+            // A foot that has only just lifted returns to the place where it was planted.
+            f.feet[other] = planted(rules.mesh.v3(p.from.x, 0.0, p.from.z), p.from_yaw)
+        } else if excess > tolerance {
             f.feet[other] = planted(home(f, other), f.yaw)
         } else {
             f.feet[other] = planted(rules.mesh.v3(p.pos.x, 0.0, p.pos.z), p.yaw)
@@ -489,7 +497,12 @@ pub fn update(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32, idle_moves: b
     }
     if dist > 0.000001 {
         // Start over the first step: half a step from rest.
-        let first = std.f32.max(f.step * 0.5, 0.000001)
+        let blend_step = if f.start_step is .Some(_) && f.cruise > 0.0 {
+            step_length(f.scale, f.cruise, f.stature)
+        } else {
+            f.step
+        }
+        let first = std.f32.max(blend_step * 0.5, 0.000001)
         f.blend = std.f32.min(1.0, f.blend + dist / first)
         f.stop_left = 0.0
     } else if f.blend > 0.0 {
@@ -530,11 +543,28 @@ priv fn advance_body(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
         let sample = dist / dt
         if f.mode != .Walk {
             f.speed = sample
+        } else if f.start_step is .Some(_) && f.start_time + dt <= RAMP_TIME + 0.00001 {
+            // The pose and the lift follow the speed ramp.
+            f.speed = sample
         } else {
             f.speed += (sample - f.speed) * dt / (SPEED_TIME + dt)
         }
         let gait = if f.cruise > 0.0 { f.cruise } else { f.speed }
         let step = step_length(f.scale, gait, f.stature)
+        if f.mode != .Walk {
+            f.start_step = .None
+            f.start_time = 0.0
+            // The body covers the distance of the speed ramp in its first short step.
+            let initial = f.cruise * RAMP_TIME
+            if f.cruise > 0.0 && sample < f.cruise * 0.98 && initial < step {
+                f.start_step = .Some(initial)
+            }
+        } else if f.start_step is .Some(_) {
+            f.start_time += dt
+        }
+        if f.start_step is .Some(short) {
+            step = short
+        }
         f.step = step
         if late is .Some(i) {
             normal_step(mut f, i, old_x, old_z, yaw, curvature, direction)
@@ -550,7 +580,7 @@ priv fn advance_body(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
                 if (l.x - r.x) * dx + (l.z - r.z) * dz <= 0.0 { 0u64 } else { 1u64 }
             }
             // The first step is half a step: the other foot starts under the body.
-            let first = if was == .Rest { step * 0.5 } else { step }
+            let first = if was == .Rest || f.start_step is .Some(_) { step * 0.5 } else { step }
             walk_step(mut f, i, old_x, old_z, direction - bend * 0.5, curvature, first)
             let other = 1 - i
             if was == .Settle && f.feet[other].swinging {
@@ -591,15 +621,33 @@ priv fn advance_body(mut f: Footsteps, x: f32, z: f32, yaw: f32, dt: f32) {
                 // The walked direction of the frame is the middle of its path.
                 let dir = direction + bend * (u - 0.5)
                 let share = rules.gait_curves.swing_share(f.speed, f.stature)
+                if f.start_step is .Some(short) {
+                    // Later steps grow until the character walks with its full stride.
+                    let full = step_length(f.scale, if f.cruise > 0.0 { f.cruise } else { f.speed }, f.stature)
+                    let grown = std.f32.min(full, short + full * 0.30)
+                    if grown >= full {
+                        f.start_step = .None
+                    } else {
+                        f.start_step = .Some(grown)
+                    }
+                    step = grown
+                }
                 let next_length = if f.run_recovered && share > 0.5 { 2.0 * step * (1.0 - share) } else { step }
                 walk_step(mut f, next, old_x + dx * u, old_z + dz * u, dir, curvature, next_length)
             } else {
                 arc(mut f)
             }
         }
-        f.amount = std.f32.min(1.0, f.amount + dist / (step * 0.5))
+        let full_amount = if f.start_step is .Some(_) && f.cruise > 0.0 {
+            step_length(f.scale, f.cruise, f.stature)
+        } else {
+            step
+        }
+        f.amount = std.f32.min(1.0, f.amount + dist / (full_amount * 0.5))
         return
     }
+    f.start_step = .None
+    f.start_time = 0.0
 
     if late is .Some(i) {
         f.mode = .Settle
@@ -690,8 +738,16 @@ pub fn review_change(x: f32, z: f32, yaw: f32, scale: f32, build_width: f32, pha
     let count: u64 = 60
     if walking > 0.0 {
         for k in 1..=count {
-            let d = start + WALK_SPEED * walking * k.to_f32() / count.to_f32()
-            update(mut f, x + s * d, z + c * d, yaw, walking / count.to_f32())
+            let t = walking * k.to_f32() / count.to_f32()
+            if stopping {
+                let d = start + WALK_SPEED * t
+                update(mut f, x + s * d, z + c * d, yaw, walking / count.to_f32())
+            } else {
+                // Start as the game does: the speed rises from rest over RAMP_TIME.
+                let r = std.f32.min(t, RAMP_TIME)
+                let d = start + 0.5 * WALK_SPEED / RAMP_TIME * r * r + WALK_SPEED * std.f32.max(0.0, t - RAMP_TIME)
+                follow(mut f, x + s * d, z + c * d, yaw, walking / count.to_f32())
+            }
         }
     }
     if stopping && shown > 0.0 {

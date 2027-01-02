@@ -294,7 +294,11 @@ test "Brenna's boots and skirt hem follow her steps" {
         let left = w[rules.skeleton.LEFT_FOOT].origin.z
         let right = w[rules.skeleton.RIGHT_FOOT].origin.z
         assert front > back
-        // The front of the hem covers the forward ankle and the back covers the rear ankle.
+        // The front of the hem covers the forward boot's toe and the back covers the rear ankle.
+        let toe = rules.mesh.v3(0.0, -0.045, rules.characters.SKIRT_BOOT_Z + rules.characters.SKIRT_BOOT_LENGTH * 0.5)
+        for bone in [rules.skeleton.LEFT_FOOT, rules.skeleton.RIGHT_FOOT] {
+            assert front > rules.skeleton.transform_point(w[bone], toe, scale).z
+        }
         assert front >= std.f32.max(left, right) - 0.005
         assert back <= std.f32.min(left, right) + 0.005
         // The hem follows the steps: its front or back differs from the unshaped skirt.

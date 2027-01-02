@@ -45,6 +45,7 @@ pub struct Game {
     // 7 to 10 = the play view at the middle zoom, from each of the four angles.
     // 11 = the stress scene from the normal camera, 12 = under the trees.
     // 13 to 15 = the gait review: side, front and play camera. 16 = Brenna talking behind the bar.
+    // 17 = the gait review from above.
     view: u32
     review: bool
     gait_brenna: bool = false
@@ -240,7 +241,7 @@ pub fn build_characters(g: Game) -> (Vec<f32>, Vec<rules.characters.Character>) 
         }
         return (move out, move characters)
     }
-    if client.review.is_gait(g) && g.gait_change >= 7 {
+    if client.review.is_gait(g) && g.gait_change >= 7 && !client.review.is_walking_turn(g.gait_change) {
         let action = match g.gait_change {
             7 | 13 => rules.motion_clips.Action.Sit,
             10 => rules.motion_clips.Action.Serve,
