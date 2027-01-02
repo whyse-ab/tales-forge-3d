@@ -21,7 +21,7 @@ Fredrik opens `?scene=stress&characters=50`, then 100 and 200, with the default 
 
 **Fredrik measures on Mac**
 
-Measured on Pages, PR 119 build f6c7e11, 2027-01-02 15:56 CET. Both rows hold 120 fps (refresh cap), so the frame rate did not drop below 60 fps.
+Measured on Pages, PR 119 build f6c7e11, 2027-01-02 15:56 CET. 50 and 100 characters hold 120 fps (refresh cap), and 200 characters drop to 85 fps, so the frame rate did not drop below 60 fps.
 
 | Characters | fps | CPU ms | GPU scene ms | shadow ms | glow ms | triangles | draw calls |
 |---|---|---|---|---|---|---|---|
